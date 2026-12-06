@@ -712,6 +712,22 @@ def query_ai_assistant(
 # ------------------------------------------------------------------
 # Multi-User Dedicated Accounts & Per-User Saved Workspace Settings
 # ------------------------------------------------------------------
+def _ensure_builtin_accounts_ready(settings: Settings, repo: TradingRepository) -> None:
+    if not is_local_multiuser_enabled(settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Dedicated built-in account signup is disabled when Supabase Auth is active; please sign in via Supabase Auth.",
+        )
+    if settings.is_vercel and repo.db_mode != "POSTGRES":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Cloud PostgreSQL (DATABASE_URL) is not connected on Vercel yet. "
+                "Add Neon Postgres (Vercel Storage -> Create Database) or set DATABASE_URL in Vercel Environment Variables so trader accounts persist."
+            ),
+        )
+
+
 @router.post(
     "/auth/register",
     response_model=AccountAuthResponse,
@@ -723,11 +739,7 @@ def register_local_account(
     settings: Settings = Depends(get_settings),
     repo: TradingRepository = Depends(get_repo),
 ) -> AccountAuthResponse:
-    if not is_local_multiuser_enabled(settings) or repo.db_mode != "LOCAL_SQLITE":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dedicated local signup is active only in local SQLite mode; use Supabase Auth in cloud mode.",
-        )
+    _ensure_builtin_accounts_ready(settings, repo)
     profile = repo.create_local_account(req)
     token = issue_local_account_jwt(
         user_id=profile.user_id,
@@ -735,6 +747,7 @@ def register_local_account(
         display_name=profile.display_name,
         email=profile.email,
         settings=settings,
+        repo=repo,
     )
     return AccountAuthResponse(access_token=token, user=profile)
 
@@ -749,11 +762,7 @@ def login_local_account(
     settings: Settings = Depends(get_settings),
     repo: TradingRepository = Depends(get_repo),
 ) -> AccountAuthResponse:
-    if not is_local_multiuser_enabled(settings) or repo.db_mode != "LOCAL_SQLITE":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dedicated local login is active only in local SQLite mode; use Supabase Auth in cloud mode.",
-        )
+    _ensure_builtin_accounts_ready(settings, repo)
     profile = repo.authenticate_local_account(req.identifier, req.password)
     if profile is None:
         raise HTTPException(
@@ -767,6 +776,7 @@ def login_local_account(
         display_name=profile.display_name,
         email=profile.email,
         settings=settings,
+        repo=repo,
     )
     return AccountAuthResponse(access_token=token, user=profile)
 
@@ -780,7 +790,7 @@ def list_local_accounts(
     settings: Settings = Depends(get_settings),
     repo: TradingRepository = Depends(get_repo),
 ) -> list[PublicAccountSummary]:
-    if not is_local_multiuser_enabled(settings) or repo.db_mode != "LOCAL_SQLITE":
+    if not is_local_multiuser_enabled(settings) or settings.is_production or repo.db_mode != "LOCAL_SQLITE":
         return []
     return repo.list_public_local_accounts()
 

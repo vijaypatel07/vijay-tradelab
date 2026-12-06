@@ -62,7 +62,11 @@ export function AuthModal({
       setPassword("");
       onClose();
     } catch (error) {
-      setErr(error instanceof Error ? error.message : "Could not create account.");
+      setErr(
+        error instanceof Error && error.message
+          ? error.message
+          : "Could not create account. Please verify backend and database connectivity."
+      );
     } finally {
       setBusy(false);
     }
@@ -81,7 +85,11 @@ export function AuthModal({
       setPassword("");
       onClose();
     } catch (error) {
-      setErr(error instanceof Error ? error.message : "Login failed.");
+      setErr(
+        error instanceof Error && error.message
+          ? error.message
+          : "Login failed. Please verify your credentials and backend connection."
+      );
     } finally {
       setBusy(false);
     }
@@ -376,7 +384,11 @@ export function AuthModal({
               </span>
             </div>
 
-            {err && <div className="text-[11px] text-rose-400">{err}</div>}
+            {err && (
+              <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-300">
+                {err}
+              </div>
+            )}
 
             <button
               type="submit"
@@ -445,7 +457,11 @@ export function AuthModal({
                 />
               </div>
 
-              {err && <div className="text-[11px] text-rose-400">{err}</div>}
+              {err && (
+                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-300">
+                  {err}
+                </div>
+              )}
 
               <button
                 type="submit"

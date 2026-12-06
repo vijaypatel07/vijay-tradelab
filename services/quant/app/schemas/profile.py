@@ -57,7 +57,7 @@ class UserPreferences(StrictBaseModel):
     """Per-user customizable UI tabs, draggable layout order, and trading defaults."""
 
     theme: Literal["dark", "light"] = "dark"
-    nav_layout: Literal["top_tabs", "sidebar", "both"] = "both"
+    nav_layout: Literal["top_tabs", "sidebar", "both"] = "top_tabs"
     compact_density: Literal["compact", "comfortable"] = "compact"
     beginner_explain_mode: bool = True
     preferred_market: Literal["NSE", "BSE", "BOTH"] = "NSE"

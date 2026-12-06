@@ -38,21 +38,24 @@ class AuthenticatedUser:
 
 
 def is_local_multiuser_enabled(settings: Settings) -> bool:
-    """Return True when dedicated local accounts (SQLite) are permitted."""
-    return (
-        not settings.is_production
-        and settings.allow_local_dev_store
-        and not settings.supabase_jwt_secret.strip()
-        and not settings.database_url.strip()
-    )
+    """Return True when built-in PBKDF2 accounts are permitted (SQLite or cloud Postgres)."""
+    if settings.supabase_jwt_secret.strip():
+        return False
+    if settings.is_production:
+        return bool(settings.app_auth_secret.strip())
+    if settings.database_url.strip():
+        return True
+    return settings.allow_local_dev_store
 
 
 def describe_auth_mode(settings: Settings) -> str:
     """Return active authentication posture label for health diagnostics."""
-    if settings.is_production or bool(settings.supabase_jwt_secret.strip()):
+    if settings.supabase_jwt_secret.strip():
         return "SUPABASE_JWT"
-    if settings.allow_local_dev_store:
-        return "LOCAL_MULTIUSER"
+    if is_local_multiuser_enabled(settings):
+        return "ACCOUNT_JWT" if settings.database_url.strip() else "LOCAL_MULTIUSER"
+    if settings.is_production:
+        return "SUPABASE_JWT"
     return "JWT_REQUIRED"
 
 
@@ -89,8 +92,15 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def _get_local_auth_secret(settings: Settings) -> str:
-    """Resolve persistent local HMAC signing key alongside LOCAL_SQLITE_PATH."""
+def _get_local_auth_secret(settings: Settings, repo: Any = None) -> str:
+    """Resolve persistent HMAC signing key from env, DB app_meta, or local dev storage."""
+    env_secret = settings.app_auth_secret.strip()
+    if env_secret:
+        return env_secret
+
+    if repo is not None and hasattr(repo, "get_or_create_auth_secret"):
+        return str(repo.get_or_create_auth_secret())
+
     sqlite_path = settings.resolved_sqlite_path
     with _SECRET_LOCK:
         if sqlite_path == ":memory:":
@@ -117,13 +127,14 @@ def issue_local_account_jwt(
     display_name: str,
     email: Optional[str],
     settings: Settings,
+    repo: Any = None,
     ttl_days: int = 14,
 ) -> str:
-    """Issue a signed HS256 session token for a local dedicated user account."""
+    """Issue a signed HS256 session token for a dedicated TradeLab user account."""
     if not is_local_multiuser_enabled(settings):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Local account issuance is disabled when Supabase JWT / production mode is active.",
+            detail="Built-in account issuance is disabled when Supabase JWT / strict production mode is active.",
         )
     now = datetime.now(timezone.utc)
     payload = {
@@ -136,7 +147,7 @@ def issue_local_account_jwt(
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=ttl_days)).timestamp()),
     }
-    return jwt.encode(payload, _get_local_auth_secret(settings), algorithm="HS256")
+    return jwt.encode(payload, _get_local_auth_secret(settings, repo=repo), algorithm="HS256")
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -194,12 +205,14 @@ def _verify_via_supabase_userinfo(token: str, settings: Settings) -> Authenticat
     )
 
 
-def _verify_local_account_jwt(token: str, settings: Settings) -> AuthenticatedUser:
-    """Verify a local multi-user session JWT (never accepted in production/Supabase mode)."""
+def _verify_local_account_jwt(
+    token: str, settings: Settings, repo: Any = None
+) -> AuthenticatedUser:
+    """Verify a built-in TradeLab multi-user session JWT."""
     try:
         payload = jwt.decode(
             token,
-            _get_local_auth_secret(settings),
+            _get_local_auth_secret(settings, repo=repo),
             algorithms=["HS256"],
             issuer=_LOCAL_JWT_ISSUER,
             options={"verify_aud": False},
@@ -223,12 +236,14 @@ def _verify_local_account_jwt(token: str, settings: Settings) -> AuthenticatedUs
     )
 
 
-def verify_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
-    """Verify a Supabase HS256 JWT token (or local multi-user token in dev mode)."""
+def verify_supabase_jwt(
+    token: str, settings: Settings, repo: Any = None
+) -> AuthenticatedUser:
+    """Verify a Supabase HS256 JWT token (or built-in TradeLab multi-user token)."""
     secret = settings.supabase_jwt_secret.strip()
     if not secret:
         if is_local_multiuser_enabled(settings):
-            # Inspect issuer unverified strictly to route between local session JWT and Supabase userinfo
+            # Inspect issuer unverified strictly to route between TradeLab session JWT and Supabase userinfo
             try:
                 unverified = jwt.decode(
                     token,
@@ -237,10 +252,10 @@ def verify_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
             except jwt.InvalidTokenError:
                 unverified = {}
             if isinstance(unverified, dict) and unverified.get("iss") == _LOCAL_JWT_ISSUER:
-                return _verify_local_account_jwt(token, settings)
+                return _verify_local_account_jwt(token, settings, repo=repo)
             supabase_url = settings.supabase_url.strip().rstrip("/")
             if not supabase_url or supabase_url == _PLACEHOLDER_SUPABASE_URL:
-                return _verify_local_account_jwt(token, settings)
+                return _verify_local_account_jwt(token, settings, repo=repo)
         return _verify_via_supabase_userinfo(token, settings)
 
     try:
@@ -278,13 +293,14 @@ def get_current_user(
     settings: Settings = Depends(get_settings),
 ) -> AuthenticatedUser:
     """Resolve authenticated user strictly from verified JWT or explicit dev sandbox."""
+    repo = getattr(getattr(request.app, "state", None), "repo", None)
     auth_header = request.headers.get("Authorization")
     if auth_header is not None:
         cleaned = auth_header.strip()
         parts = cleaned.split(None, 1)
         if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
             raise _unauthorized("Authorization header must use 'Bearer <token>' format.")
-        return verify_supabase_jwt(parts[1].strip(), settings)
+        return verify_supabase_jwt(parts[1].strip(), settings, repo=repo)
 
     if (
         not settings.is_production

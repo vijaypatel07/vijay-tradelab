@@ -47,9 +47,21 @@ import type {
   WatchlistRecord,
 } from "@/types/api";
 
-const BASE_URL = (
-  process.env.NEXT_PUBLIC_QUANT_API_URL || "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
+export function getApiBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_QUANT_API_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (configured) {
+    return configured;
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host && host !== "127.0.0.1" && host !== "localhost") {
+      return "";
+    }
+  }
+  return "http://127.0.0.1:8000";
+}
 
 export type ApiErrorCode =
   | "MARKET_DATA_UNAVAILABLE"
@@ -181,8 +193,9 @@ export async function apiFetch<T>(
     notifyColdStart(true);
   }, 2200);
 
+  const baseUrl = getApiBaseUrl();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const url = `${BASE_URL}${normalizedPath}`;
+  const url = `${baseUrl}${normalizedPath}`;
 
   try {
     const response = await fetch(url, {
@@ -203,7 +216,16 @@ export async function apiFetch<T>(
       try {
         parsed = JSON.parse(text);
       } catch {
-        parsed = { detail: text };
+        const trimmed = text.trim();
+        const looksHtml =
+          trimmed.startsWith("<!DOCTYPE") ||
+          trimmed.startsWith("<html") ||
+          trimmed.includes("<body");
+        parsed = {
+          detail: looksHtml
+            ? `API returned HTTP ${response.status} (${response.statusText || "HTML"}) instead of JSON. Ensure the FastAPI backend is deployed on /api/v1.`
+            : trimmed.slice(0, 300),
+        };
       }
     }
 
@@ -265,14 +287,24 @@ export async function apiFetch<T>(
         }
       );
     }
-    const msg =
-      err instanceof Error
-        ? err.message
-        : "Cannot reach Quant Engine. Ensure FastAPI is running on port 8000.";
+    const originLabel =
+      baseUrl ||
+      (typeof window !== "undefined" ? `${window.location.origin}/api/v1` : "/api/v1");
+    const rawMsg = err instanceof Error ? err.message : "";
+    const isGenericFetch =
+      !rawMsg ||
+      rawMsg === "Failed to fetch" ||
+      rawMsg === "Load failed" ||
+      rawMsg.startsWith("NetworkError");
+    const msg = isGenericFetch
+      ? baseUrl
+        ? `Cannot connect to Quant Engine at ${baseUrl}. Ensure FastAPI is running or check NEXT_PUBLIC_QUANT_API_URL.`
+        : `Cannot reach Vijay TradeLab API (${originLabel}). Ensure the FastAPI backend service and PostgreSQL database are deployed.`
+      : rawMsg;
     throw new ApiError(msg, {
       status: 0,
       code: "NETWORK_ERROR",
-      detail: `${msg} (Target: ${BASE_URL})`,
+      detail: `${msg} (Target: ${originLabel})`,
       retryable: true,
     });
   } finally {

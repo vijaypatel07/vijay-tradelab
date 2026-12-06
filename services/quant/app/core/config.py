@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_QUANT_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = Path(__file__).resolve().parents[4]
+_CONFIG_PARENTS = Path(__file__).resolve().parents
+_QUANT_ROOT = _CONFIG_PARENTS[2]
+_REPO_ROOT = _CONFIG_PARENTS[4] if len(_CONFIG_PARENTS) > 4 else _QUANT_ROOT
 
 
 class Settings(BaseSettings):
@@ -25,6 +26,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
+    app_auth_secret: str = ""
     allow_local_dev_store: bool = True
     local_sqlite_path: str = "./services/quant/data/quantlab_dev.db"
 
@@ -53,12 +55,20 @@ class Settings(BaseSettings):
         return self.app_env.lower() == "production"
 
     @property
+    def is_vercel(self) -> bool:
+        import os
+
+        return bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+
+    @property
     def resolved_sqlite_path(self) -> str:
         raw = self.local_sqlite_path.strip()
-        if not raw:
-            return str(_QUANT_ROOT / "data" / "quantlab_dev.db")
         if raw == ":memory:":
             return raw
+        if self.is_vercel and (not raw or not Path(raw).is_absolute()):
+            return "/tmp/vijay_tradelab_dev.db"
+        if not raw:
+            return str(_QUANT_ROOT / "data" / "quantlab_dev.db")
         p = Path(raw)
         if p.is_absolute():
             return str(p)
@@ -69,8 +79,12 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached settings instance."""
     settings = Settings()
-    if settings.is_production and not settings.database_url:
+    if settings.is_production and not settings.database_url.strip():
         raise RuntimeError("DATABASE_URL is mandatory when APP_ENV=production.")
-    if settings.is_production and not settings.supabase_jwt_secret:
-        raise RuntimeError("SUPABASE_JWT_SECRET is mandatory when APP_ENV=production.")
+    if settings.is_production and not (
+        settings.supabase_jwt_secret.strip() or settings.app_auth_secret.strip()
+    ):
+        raise RuntimeError(
+            "SUPABASE_JWT_SECRET or APP_AUTH_SECRET is mandatory when APP_ENV=production."
+        )
     return settings

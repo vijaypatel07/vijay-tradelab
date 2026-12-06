@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 import threading
 import uuid
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -375,7 +377,314 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     triggered_at TEXT,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
+
+_POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS profiles (
+        id UUID PRIMARY KEY,
+        display_name TEXT NOT NULL DEFAULT 'Trader',
+        preferred_market TEXT NOT NULL DEFAULT 'NSE' CHECK (preferred_market IN ('NSE', 'BSE', 'BOTH')),
+        beginner_explain_mode BOOLEAN NOT NULL DEFAULT TRUE,
+        preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+    """
+    CREATE TABLE IF NOT EXISTS local_accounts (
+        id UUID PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT,
+        display_name TEXT NOT NULL DEFAULT 'Trader',
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_local_accounts_username_lower ON local_accounts(LOWER(username))",
+    """
+    CREATE TABLE IF NOT EXISTS portfolios (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        name TEXT NOT NULL,
+        market TEXT NOT NULL DEFAULT 'NSE' CHECK (market IN ('NSE', 'BSE')),
+        currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR')),
+        initial_capital NUMERIC(18, 4) NOT NULL CHECK (initial_capital > 0),
+        cash_balance NUMERIC(18, 4) NOT NULL CHECK (cash_balance >= 0),
+        charge_profile TEXT NOT NULL DEFAULT 'NSE_CNC' CHECK (charge_profile IN ('NSE_CNC', 'NSE_MIS', 'RAW')),
+        max_trade_risk_pct NUMERIC(6, 2) NOT NULL DEFAULT 1.00 CHECK (max_trade_risk_pct > 0 AND max_trade_risk_pct <= 25),
+        daily_loss_limit_pct NUMERIC(6, 2) NOT NULL DEFAULT 3.00 CHECK (daily_loss_limit_pct > 0 AND daily_loss_limit_pct <= 50),
+        max_sector_exposure_pct NUMERIC(6, 2) NOT NULL DEFAULT 35.00 CHECK (max_sector_exposure_pct > 0 AND max_sector_exposure_pct <= 100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_portfolios_user_id ON portfolios(user_id)",
+    """
+    CREATE TABLE IF NOT EXISTS funds_ledger (
+        id UUID PRIMARY KEY,
+        portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        entry_type TEXT NOT NULL CHECK (
+            entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE')
+        ),
+        amount NUMERIC(18, 4) NOT NULL,
+        balance_after NUMERIC(18, 4) NOT NULL CHECK (balance_after >= 0),
+        reference_id UUID,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_funds_ledger_portfolio ON funds_ledger(portfolio_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS strategies (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'SWING' CHECK (category IN ('INTRADAY', 'SWING', 'POSITIONAL', 'MEAN_REVERSION', 'MOMENTUM')),
+        rules_markdown TEXT NOT NULL DEFAULT '',
+        target_rr NUMERIC(6, 2) NOT NULL DEFAULT 2.00 CHECK (target_rr > 0),
+        default_timeframe TEXT NOT NULL DEFAULT '1d',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, name)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS orders (
+        id UUID PRIMARY KEY,
+        portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        strategy_id UUID REFERENCES strategies(id) ON DELETE SET NULL,
+        idempotency_key TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE' CHECK (exchange IN ('NSE', 'BSE')),
+        segment TEXT NOT NULL DEFAULT 'CNC' CHECK (segment IN ('CNC', 'MIS', 'RAW')),
+        side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+        order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP')),
+        quantity NUMERIC(18, 4) NOT NULL CHECK (quantity > 0),
+        filled_quantity NUMERIC(18, 4) NOT NULL DEFAULT 0 CHECK (filled_quantity >= 0 AND filled_quantity <= quantity),
+        limit_price NUMERIC(18, 4),
+        stop_price NUMERIC(18, 4),
+        planned_sl NUMERIC(18, 4),
+        planned_target NUMERIC(18, 4),
+        status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'FILLED', 'CANCELLED', 'REJECTED')),
+        rejection_reason TEXT NOT NULL DEFAULT '',
+        data_source TEXT NOT NULL,
+        data_freshness TEXT NOT NULL CHECK (data_freshness IN ('LIVE', 'DELAYED', 'EOD_HISTORICAL')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (portfolio_id, idempotency_key)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_orders_portfolio_status ON orders(portfolio_id, status, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS executions (
+        id UUID PRIMARY KEY,
+        order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+        fill_qty NUMERIC(18, 4) NOT NULL CHECK (fill_qty > 0),
+        reference_price NUMERIC(18, 4) NOT NULL CHECK (reference_price > 0),
+        fill_price NUMERIC(18, 4) NOT NULL CHECK (fill_price > 0),
+        slippage_cost NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        brokerage_fee NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        stt_fee NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        exchange_fee NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        sebi_fee NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        stamp_duty NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        gst_fee NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        total_charges NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        realized_gross_pnl NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        realized_net_pnl NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        data_source TEXT NOT NULL,
+        data_freshness TEXT NOT NULL CHECK (data_freshness IN ('LIVE', 'DELAYED', 'EOD_HISTORICAL')),
+        executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_executions_portfolio_time ON executions(portfolio_id, executed_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS positions (
+        id UUID PRIMARY KEY,
+        portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE' CHECK (exchange IN ('NSE', 'BSE')),
+        segment TEXT NOT NULL DEFAULT 'CNC' CHECK (segment IN ('CNC', 'MIS', 'RAW')),
+        sector TEXT NOT NULL DEFAULT 'Other',
+        quantity NUMERIC(18, 4) NOT NULL CHECK (quantity > 0),
+        avg_entry_price NUMERIC(18, 4) NOT NULL CHECK (avg_entry_price > 0),
+        open_buy_fees NUMERIC(18, 4) NOT NULL DEFAULT 0 CHECK (open_buy_fees >= 0),
+        planned_sl NUMERIC(18, 4),
+        planned_target NUMERIC(18, 4),
+        opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (portfolio_id, symbol, segment)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS journal_entries (
+        id UUID PRIMARY KEY,
+        portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
+        strategy_id UUID REFERENCES strategies(id) ON DELETE SET NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+        entry_price NUMERIC(18, 4),
+        exit_price NUMERIC(18, 4),
+        planned_sl NUMERIC(18, 4),
+        planned_target NUMERIC(18, 4),
+        realized_net_pnl NUMERIC(18, 4),
+        r_multiple NUMERIC(8, 2),
+        conviction SMALLINT NOT NULL DEFAULT 3 CHECK (conviction BETWEEN 1 AND 5),
+        thesis TEXT NOT NULL DEFAULT '',
+        exit_reflection TEXT NOT NULL DEFAULT '',
+        emotional_state TEXT NOT NULL DEFAULT 'CALM' CHECK (
+            emotional_state IN ('CALM', 'CONFIDENT', 'FOMO', 'FEARFUL', 'REVENGE', 'HESITANT')
+        ),
+        mistake_tags TEXT[] NOT NULL DEFAULT '{}',
+        screenshot_paths TEXT[] NOT NULL DEFAULT '{}',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_journal_portfolio_created ON journal_entries(portfolio_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS backtest_runs (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        strategy_id UUID REFERENCES strategies(id) ON DELETE SET NULL,
+        run_name TEXT NOT NULL,
+        strategy_template TEXT NOT NULL,
+        universe_symbols TEXT[] NOT NULL,
+        timeframe TEXT NOT NULL DEFAULT '1d',
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        in_sample_cutoff DATE,
+        initial_capital NUMERIC(18, 4) NOT NULL CHECK (initial_capital > 0),
+        slippage_bps NUMERIC(8, 2) NOT NULL DEFAULT 5.00 CHECK (slippage_bps >= 0),
+        charge_profile TEXT NOT NULL DEFAULT 'NSE_CNC' CHECK (charge_profile IN ('NSE_CNC', 'NSE_MIS', 'RAW')),
+        parameters_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        total_trades INTEGER NOT NULL DEFAULT 0,
+        win_rate_pct NUMERIC(8, 2) NOT NULL DEFAULT 0,
+        profit_factor NUMERIC(10, 4),
+        expectancy NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        sharpe_ratio NUMERIC(10, 4) NOT NULL DEFAULT 0,
+        sortino_ratio NUMERIC(10, 4) NOT NULL DEFAULT 0,
+        max_drawdown_pct NUMERIC(8, 2) NOT NULL DEFAULT 0,
+        net_return_pct NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        final_equity NUMERIC(18, 4) NOT NULL DEFAULT 0,
+        equity_curve_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        regime_stats_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        universe_caveat TEXT NOT NULL DEFAULT '',
+        data_source TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_backtest_runs_user ON backtest_runs(user_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS backtest_trades (
+        id UUID PRIMARY KEY,
+        run_id UUID NOT NULL REFERENCES backtest_runs(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL DEFAULT 'BUY' CHECK (side IN ('BUY', 'SELL')),
+        entry_ts TIMESTAMPTZ NOT NULL,
+        exit_ts TIMESTAMPTZ NOT NULL,
+        quantity NUMERIC(18, 4) NOT NULL,
+        entry_price NUMERIC(18, 4) NOT NULL,
+        exit_price NUMERIC(18, 4) NOT NULL,
+        gross_pnl NUMERIC(18, 4) NOT NULL,
+        total_costs NUMERIC(18, 4) NOT NULL,
+        net_pnl NUMERIC(18, 4) NOT NULL,
+        r_multiple NUMERIC(8, 2) NOT NULL DEFAULT 0,
+        sample_split TEXT NOT NULL DEFAULT 'IN_SAMPLE' CHECK (sample_split IN ('IN_SAMPLE', 'OUT_OF_SAMPLE')),
+        regime_label TEXT NOT NULL DEFAULT 'SIDEWAYS' CHECK (regime_label IN ('BULL', 'BEAR', 'SIDEWAYS'))
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_backtest_trades_run ON backtest_trades(run_id, entry_ts)",
+    """
+    CREATE TABLE IF NOT EXISTS market_bars_cache (
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE',
+        timeframe TEXT NOT NULL,
+        bar_ts TIMESTAMPTZ NOT NULL,
+        open NUMERIC(18, 4) NOT NULL,
+        high NUMERIC(18, 4) NOT NULL,
+        low NUMERIC(18, 4) NOT NULL,
+        close NUMERIC(18, 4) NOT NULL,
+        volume BIGINT NOT NULL DEFAULT 0,
+        source TEXT NOT NULL,
+        freshness_tier TEXT NOT NULL CHECK (freshness_tier IN ('LIVE', 'DELAYED', 'EOD_HISTORICAL')),
+        fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (symbol, exchange, timeframe, bar_ts)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS watchlists (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        name TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, name)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS watchlist_items (
+        id UUID PRIMARY KEY,
+        watchlist_id UUID NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE',
+        notes TEXT NOT NULL DEFAULT '',
+        added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (watchlist_id, symbol)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS price_alerts (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE',
+        condition TEXT NOT NULL CHECK (condition IN ('ABOVE', 'BELOW', 'RSI_BELOW', 'RSI_ABOVE')),
+        threshold NUMERIC(18, 4) NOT NULL,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        triggered_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+)
+
+
+def _sanitize_postgres_url(raw_url: str) -> str:
+    """Strip pooler-only query parameters unsupported by libpq/psycopg."""
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if not parsed.query:
+        return cleaned
+    kept = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() != "pgbouncer"]
+    return urlunparse(parsed._replace(query=urlencode(kept)))
 
 
 class NotFoundError(Exception):
@@ -613,11 +922,13 @@ class TradingRepository:
         database_url: str = "",
         sqlite_path: str = "./services/quant/data/quantlab_dev.db",
     ) -> None:
-        self._database_url = database_url.strip()
+        self._database_url = _sanitize_postgres_url(database_url)
         self._sqlite_path = sqlite_path.strip() or ":memory:"
         self._is_postgres = bool(self._database_url)
         self._sqlite_lock = threading.RLock()
         self._sqlite_conn: Optional[sqlite3.Connection] = None
+        self._pg_schema_lock = threading.RLock()
+        self._pg_schema_ready = False
 
         if self._is_postgres:
             if psycopg is None:
@@ -674,10 +985,25 @@ class TradingRepository:
                 self._sqlite_conn.close()
                 self._sqlite_conn = None
 
+    def _ensure_postgres_schema(self) -> None:
+        if not self._is_postgres or self._pg_schema_ready:
+            return
+        with self._pg_schema_lock:
+            if self._pg_schema_ready:
+                return
+            assert psycopg is not None
+            with psycopg.connect(self._database_url) as conn:
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(74829103)")
+                    for stmt in _POSTGRES_SCHEMA_STATEMENTS:
+                        conn.execute(stmt)
+            self._pg_schema_ready = True
+
     @contextmanager
     def transaction(self) -> Iterator[TxSession]:
         """Run an atomic serialized write transaction (BEGIN ... COMMIT / ROLLBACK)."""
         if self._is_postgres:
+            self._ensure_postgres_schema()
             assert psycopg is not None
             with psycopg.connect(self._database_url, row_factory=dict_row) as conn:
                 with conn.transaction():
@@ -699,6 +1025,7 @@ class TradingRepository:
     def read(self) -> Iterator[TxSession]:
         """Open a consistent read session."""
         if self._is_postgres:
+            self._ensure_postgres_schema()
             assert psycopg is not None
             with psycopg.connect(self._database_url, row_factory=dict_row) as conn:
                 with conn.cursor() as cur:
@@ -2721,10 +3048,30 @@ class TradingRepository:
         }
         return UserPreferences(**merged)
 
+    def get_or_create_auth_secret(self) -> str:
+        """Read or lazily initialize a persistent HMAC signing secret in app_meta."""
+        with self.read() as tx:
+            row = tx.fetchone("SELECT value FROM app_meta WHERE key = %s", ("local_auth_secret",))
+            if row is not None and len(str(row["value"])) >= 32:
+                return str(row["value"])
+
+        generated = secrets.token_hex(32)
+        with self.transaction() as tx:
+            tx.execute(
+                """
+                INSERT INTO app_meta (key, value, updated_at)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (key) DO NOTHING
+                """,
+                ("local_auth_secret", generated, tx.dt(datetime.now(timezone.utc))),
+            )
+            row = tx.fetchone("SELECT value FROM app_meta WHERE key = %s", ("local_auth_secret",))
+            return str(row["value"]) if row is not None else generated
+
     def _get_local_account_row(
         self, tx: TxSession, user_id: str
     ) -> Optional[dict[str, Any]]:
-        if self._is_postgres:
+        if not _is_valid_uuid(user_id) and self._is_postgres:
             return None
         return tx.fetchone(
             "SELECT id, username, email, display_name, created_at FROM local_accounts WHERE id = %s",
@@ -2826,11 +3173,10 @@ class TradingRepository:
                     user_id,
                 ),
             )
-            if not self._is_postgres:
-                tx.execute(
-                    "UPDATE local_accounts SET display_name = %s, updated_at = %s WHERE id = %s",
-                    (next_display, tx.dt(now_utc), user_id),
-                )
+            tx.execute(
+                "UPDATE local_accounts SET display_name = %s, updated_at = %s WHERE id = %s",
+                (next_display, tx.dt(now_utc), user_id),
+            )
 
         return self.get_profile_settings(
             user_id,
@@ -2842,11 +3188,6 @@ class TradingRepository:
     def create_local_account(
         self, req: AccountRegisterRequest
     ) -> UserProfileSettingsResponse:
-        if self._is_postgres:
-            raise DomainValidationError(
-                "Cloud PostgreSQL accounts must be registered via Supabase Auth."
-            )
-
         clean_username = req.username.strip()
         clean_display = req.display_name.strip()
         clean_email = req.email.strip().lower() if req.email and req.email.strip() else None
@@ -2883,42 +3224,53 @@ class TradingRepository:
                         f"An account with email '{clean_email}' already exists."
                     )
 
-            tx.execute(
-                """
-                INSERT INTO local_accounts (
-                    id, username, email, display_name, password_hash, created_at, updated_at
+            try:
+                tx.execute(
+                    """
+                    INSERT INTO local_accounts (
+                        id, username, email, display_name, password_hash, created_at, updated_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        user_id,
+                        clean_username,
+                        clean_email,
+                        clean_display,
+                        pwd_hash,
+                        tx.dt(now_utc),
+                        tx.dt(now_utc),
+                    ),
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    user_id,
-                    clean_username,
-                    clean_email,
-                    clean_display,
-                    pwd_hash,
-                    tx.dt(now_utc),
-                    tx.dt(now_utc),
-                ),
-            )
 
-            tx.execute(
-                """
-                INSERT INTO profiles (
-                    id, display_name, preferred_market, beginner_explain_mode,
-                    preferences_json, created_at, updated_at
+                tx.execute(
+                    """
+                    INSERT INTO profiles (
+                        id, display_name, preferred_market, beginner_explain_mode,
+                        preferences_json, created_at, updated_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        user_id,
+                        clean_display,
+                        initial_prefs.preferred_market,
+                        tx.boolean(initial_prefs.beginner_explain_mode),
+                        tx.jsonb(initial_prefs.model_dump(mode="json")),
+                        tx.dt(now_utc),
+                        tx.dt(now_utc),
+                    ),
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    user_id,
-                    clean_display,
-                    initial_prefs.preferred_market,
-                    tx.boolean(initial_prefs.beginner_explain_mode),
-                    tx.jsonb(initial_prefs.model_dump(mode="json")),
-                    tx.dt(now_utc),
-                    tx.dt(now_utc),
-                ),
-            )
+            except Exception as exc:
+                if _is_integrity_error(exc):
+                    if getattr(exc, "sqlstate", None) == "23503":
+                        raise DomainValidationError(
+                            "PostgreSQL schema enforces Supabase auth.users foreign keys. Configure SUPABASE_JWT_SECRET + NEXT_PUBLIC_SUPABASE_URL/ANON_KEY for Supabase Auth, or use Neon Postgres for built-in accounts."
+                        ) from exc
+                    raise ConflictError(
+                        "An account with this username or email already exists."
+                    ) from exc
+                raise
 
             # Provision dedicated starter virtual portfolio + seed strategies & watchlist
             tx.execute(
@@ -2976,8 +3328,6 @@ class TradingRepository:
     def authenticate_local_account(
         self, identifier: str, password: str
     ) -> Optional[UserProfileSettingsResponse]:
-        if self._is_postgres:
-            return None
         clean_id = identifier.strip()
         with self.read() as tx:
             row = tx.fetchone(
@@ -2999,8 +3349,6 @@ class TradingRepository:
         )
 
     def list_public_local_accounts(self) -> list[PublicAccountSummary]:
-        if self._is_postgres:
-            return []
         with self.read() as tx:
             rows = tx.fetchall(
                 """

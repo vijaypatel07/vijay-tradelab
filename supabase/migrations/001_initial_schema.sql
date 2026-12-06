@@ -17,9 +17,13 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     display_name TEXT NOT NULL DEFAULT 'Trader',
     preferred_market TEXT NOT NULL DEFAULT 'NSE' CHECK (preferred_market IN ('NSE', 'BSE', 'BOTH')),
     beginner_explain_mode BOOLEAN NOT NULL DEFAULT TRUE,
+    preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- Automatically create a profile when a new Supabase user signs up
 CREATE OR REPLACE FUNCTION public.handle_new_user()
