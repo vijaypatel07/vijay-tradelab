@@ -1,0 +1,3 @@
+# Optional PostgreSQL / Supabase direct DB driver (needed only when DATABASE_URL is set)
+# Install with: pip install -r requirements-cloud.txt
+psycopg[binary]>=3.2.0

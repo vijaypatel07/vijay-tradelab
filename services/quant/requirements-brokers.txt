@@ -1,0 +1,5 @@
+# Optional Live Indian Broker SDKs (only needed when enabling Angel One SmartAPI)
+# Install with: pip install -r requirements-brokers.txt
+smartapi-python>=1.4.8
+websocket-client>=1.6.0
+logzero>=1.7.0

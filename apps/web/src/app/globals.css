@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+html.dark {
+  color-scheme: dark;
+  --bg-canvas: #080d16;
+  --bg-surface: #0f1623;
+  --bg-elevated: #162032;
+  --border-subtle: #223047;
+  --text-primary: #eef2f7;
+  --text-secondary: #9aa8bd;
+  --text-muted: #6b7b93;
+  --accent-bull: #10b981;
+  --accent-bear: #ef4444;
+  --accent-brand: #38bdf8;
+  --accent-warn: #f59e0b;
+}
+
+html.light {
+  color-scheme: light;
+  --bg-canvas: #f3f6fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8fafd;
+  --border-subtle: #dce4ef;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-bull: #059669;
+  --accent-bear: #dc2626;
+  --accent-brand: #0284c7;
+  --accent-warn: #d97706;
+}
+
+@layer base {
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  select,
+  textarea {
+    color: var(--text-primary);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.num-mono {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact institutional card surface */
+.panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 2px 0 rgba(2, 6, 23, 0.14);
+}
+
+.panel-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+}
+
+.input-terminal {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 0.45rem;
+  font-size: 0.8125rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-terminal:focus {
+  outline: none;
+  border-color: var(--accent-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-brand) 22%, transparent);
+}
+
+/* Subtle institutional scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .panel,
+  .panel-elevated {
+    border-color: #cbd5e1 !important;
+    background: #ffffff !important;
+    break-inside: avoid;
+  }
+}

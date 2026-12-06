@@ -1,0 +1,7 @@
+streamlit>=1.68.0
+plotly>=5.22.0
+pandas>=2.2.0
+yfinance>=0.2.40
+pytest>=8.0.0
+# Optional fallback data source (uncomment if desired):
+# nselib>=2.4.0

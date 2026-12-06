@@ -1,0 +1,272 @@
+/* Futuristic Trading Terminal Styles (scoped to keyed widgets & custom HTML blocks) */
+
+.nt-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--nt-border);
+    background: var(--nt-surface);
+    backdrop-filter: blur(10px);
+    font-family: 'Inter', sans-serif;
+}
+
+.nt-brand-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.nt-brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border: 1px solid var(--nt-border);
+    background: var(--nt-elevated);
+    color: var(--nt-text);
+}
+
+.nt-dot-live {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #00E396;
+    box-shadow: 0 0 8px #00E396;
+    display: inline-block;
+}
+
+.nt-dot-closed {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #8B9AB5;
+    display: inline-block;
+}
+
+.nt-ticker-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.nt-ticker-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 12.5px;
+}
+
+.nt-ticker-name {
+    color: var(--nt-muted);
+    font-weight: 600;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+
+.nt-mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.nt-up { color: var(--nt-green); font-weight: 600; }
+.nt-down { color: var(--nt-red); font-weight: 600; }
+
+.nt-wallet-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+}
+
+.nt-wallet-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.nt-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin: 4px 0 8px 0;
+}
+
+.nt-kpi-card {
+    position: relative;
+    padding: 13px 15px;
+    border-radius: 10px;
+    border: 1px solid var(--nt-border);
+    background: var(--nt-surface);
+    overflow: hidden;
+}
+
+.nt-kpi-accent {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--nt-accent), transparent);
+}
+
+.nt-kpi-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--nt-muted);
+    margin-bottom: 5px;
+}
+
+.nt-kpi-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 1.28rem;
+    font-weight: 700;
+    color: var(--nt-text);
+    line-height: 1.2;
+}
+
+.nt-kpi-sub {
+    margin-top: 5px;
+    font-size: 11.5px;
+    color: var(--nt-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.nt-scorecard {
+    padding: 14px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--nt-border);
+    background: var(--nt-surface);
+}
+
+.nt-score-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.nt-symbol-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--nt-text);
+    margin: 0;
+}
+
+.nt-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--nt-border);
+    background: var(--nt-elevated);
+    color: var(--nt-accent);
+}
+
+.nt-badge-up {
+    color: var(--nt-green);
+    border-color: rgba(0, 227, 150, 0.35);
+    background: rgba(0, 227, 150, 0.10);
+}
+
+.nt-badge-down {
+    color: var(--nt-red);
+    border-color: rgba(255, 69, 96, 0.35);
+    background: rgba(255, 69, 96, 0.10);
+}
+
+.nt-range-wrap {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+}
+
+.nt-range-block {
+    font-size: 11.5px;
+    color: var(--nt-muted);
+}
+
+.nt-range-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+.nt-range-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--nt-elevated);
+    overflow: hidden;
+}
+
+.nt-range-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2962FF, #00D4FF);
+}
+
+.nt-alloc-bar {
+    display: flex;
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--nt-elevated);
+    margin: 8px 0 4px 0;
+}
+
+.nt-alloc-invested {
+    background: linear-gradient(90deg, #2962FF, #00B4D8);
+    height: 100%;
+}
+
+.nt-alloc-cash {
+    background: rgba(0, 227, 150, 0.45);
+    height: 100%;
+}
+
+/* Keyed interactive Streamlit button highlights */
+.st-key-exec_buy_btn button {
+    background: linear-gradient(135deg, #00C885 0%, #009B6B 100%) !important;
+    border-color: #00C885 !important;
+    color: #04130D !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em !important;
+}
+.st-key-exec_buy_btn button:hover {
+    filter: brightness(1.08);
+}
+
+.st-key-exec_sell_btn button,
+.st-key-confirm_exit_sell_btn button {
+    background: linear-gradient(135deg, #FF4560 0%, #D92B45 100%) !important;
+    border-color: #FF4560 !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em !important;
+}
+.st-key-exec_sell_btn button:hover,
+.st-key-confirm_exit_sell_btn button:hover {
+    filter: brightness(1.08);
+}

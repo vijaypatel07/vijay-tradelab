@@ -1,0 +1,81 @@
+# Vijay TradeLab — Quantitative Paper Trading & Strategy Research Platform (₹0 Stack)
+
+A full-stack, strictly **virtual** paper trading, trading journal, risk management, and historical strategy research platform built for **Indian Equities (`NSE / BSE`)** across **Equity Delivery (`CNC`)** and **Intraday (`MIS`)** segments at **₹0 software subscription cost**.
+
+> **Important Boundaries**
+> - **100% Virtual Simulation:** No real-money deposits, demat order placement, or payment gateways exist anywhere in this codebase.
+> - **Zero Fabricated Prices:** Market quotes and candles come exclusively from live broker feeds (`Angel One SmartAPI`, `Upstox v2`), `Twelve Data`, or `yfinance` + PostgreSQL bar cache, tagged with `LIVE`, `DELAYED`, or `EOD_HISTORICAL`.
+> - **Chart Attribution:** Interactive price & equity charts use [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/) under the Apache-2.0 License with attribution retained.
+
+---
+
+## Architecture Overview (Beginner-Friendly)
+
+```text
+nse_cloud_paper_trader/
+├── apps/web/                     # Cockpit UI: Next.js 15 + TypeScript + Tailwind + Lightweight Charts
+├── services/quant/               # Brain & Vault API: Python + FastAPI + Decimal Quant Engine + Adapters
+├── supabase/migrations/          # PostgreSQL Schema + Row-Level Security (RLS) + Storage Policies
+├── docs/                         # Architecture Contract & Security/QA Audit Checklist
+├── .github/workflows/ci.yml      # Automated CI pipeline (pytest + tsc + vitest + next build)
+└── .env.example                  # ₹0 environment configuration template
+```
+
+### Why Two Services Instead of One?
+1. **`apps/web/` (Next.js + Tailwind):** Delivers an institutional trading desk UX, fast keyboard-friendly order tickets, client UUID idempotency keys, interactive TradingView Lightweight Charts, and dark/light density modes.
+2. **`services/quant/` (Python + FastAPI):** Isolates exact `Decimal` NSE brokerage/tax math, sequential non-look-ahead backtesting (`pandas`/`numpy`), Angel One/Upstox/`yfinance` adapters, atomic order execution, and grounded DB analytics behind `pytest` verification.
+3. **`supabase/` (PostgreSQL + Auth + Storage):** Single source of truth enforcing `NUMERIC(18, 4)` currency precision and per-user Row-Level Security (`auth.uid() = user_id`), with a local SQLite dev/test fallback (`ALLOW_LOCAL_DEV_STORE=true`) so you can run locally at ₹0 before provisioning Supabase.
+
+---
+
+## Core Modules Implemented
+
+- **Command Center (`/`):** Net equity, free cash reserve, unrealized/realized P&L, daily loss limit guard, active holdings, resting `LIMIT`/`STOP` book, and immutable `funds_ledger` deposits/withdrawals.
+- **Paper Trade Desk (`/desk`):** Searchable NSE NIFTY catalog, real-time/delayed `FreshnessBadge`, TradingView Lightweight Chart (`5m`/`15m`/`1h`/`1d` + EMA20/50 + RSI14 + MACD), `CNC`/`MIS`/`RAW` order ticket, Risk Position Sizer, partial fill simulator, pre-trade Charge & R:R preview, and pre-trade Thesis/Conviction/Emotion capture.
+- **Trading Journal & Playbook (`/journal`):** Filterable trade journal, reflection drawer (`exit_reflection`, `mistake_tags`, emotional state, chart screenshot metadata/Supabase Storage), Strategy Playbook builder, and CSV export.
+- **Strategy Lab & Historical Backtester (`/backtest`):** Run sequential look-ahead-free simulations (`EMA_CROSS`, `RSI_MEAN_REVERSION`, `MACD_TREND`, `BREAKOUT_20D`) over `bars[:t+1]` executed at `bars[t+1].open` + slippage + NSE statutory charges, with In-Sample vs Out-of-Sample split, `BULL`/`BEAR`/`SIDEWAYS` regime breakdown, Strategy A vs B overlay, and explicit survivorship bias caveats.
+- **Technical Screener & Alerts (`/scanner`):** Screen NSE stocks by RSI, EMA20 trend, Relative Volume, and MACD cross, plus custom Watchlists and Price/RSI alert rules.
+- **Quant Analytics & Grounded AI (`/analytics`):** Profit Factor, Expectancy, Sharpe, Sortino, Max Drawdown, Sector Concentration Guard, Behavioral Mistake Cost table, Printable/CSV Tear Sheet, and a read-only AI Research Assistant citing real database order & journal IDs.
+- **Feed & Account Setup (`/settings`):** Live health monitor for `Angel One SmartAPI`, `Upstox v2`, `Twelve Data`, and `yfinance`, plus Supabase Auth / Local Dev Sandbox switching and Open Source Licenses.
+
+---
+
+## Quick Local Setup & Verification (Windows PowerShell)
+
+### Option A — One-Click Windows Launcher (Recommended for Beginners)
+Double-click **`launch_quantlab.bat`** inside `C:\Users\vijay\teamwork_projects\nse_cloud_paper_trader` (or run `.\launch_quantlab.bat` in terminal). It automatically sets up `.env`, installs `.venv_quant` + `node_modules`, starts FastAPI (`:8000`) & Next.js (`:3000`), and opens `http://127.0.0.1:3000`.
+
+### Option B — Manual Two-Terminal Setup
+#### 1. Prepare Environment Variables
+Copy `.env.example` to `.env` at repo root and `apps/web/.env.local.example` to `apps/web/.env.local`. By default (`ALLOW_LOCAL_DEV_STORE=true`), the app runs out-of-the-box locally at ₹0 using `yfinance` + local SQLite before configuring Supabase or broker keys.
+
+#### 2. Run FastAPI Quant Service & Financial `pytest` Suite
+```powershell
+cd C:\Users\vijay\teamwork_projects\nse_cloud_paper_trader\services\quant
+python -m venv .venv_quant
+.\.venv_quant\Scripts\python.exe -m pip install -r requirements.txt
+# Optional only if you use Supabase Cloud PostgreSQL or Angel One SmartAPI:
+# .\.venv_quant\Scripts\python.exe -m pip install -r requirements-cloud.txt
+# .\.venv_quant\Scripts\python.exe -m pip install -r requirements-brokers.txt
+.\.venv_quant\Scripts\python.exe -m pytest -v tests/
+.\.venv_quant\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+#### 3. Run Next.js Frontend, Typecheck & Vitest
+Open a second terminal:
+```powershell
+cd C:\Users\vijay\teamwork_projects\nse_cloud_paper_trader\apps\web
+npm install
+npm run typecheck
+npm test
+npm run build
+npm run dev
+```
+Open `http://127.0.0.1:3000`.
+
+### 4. Upgrading to Supabase Cloud & Live ₹0 Indian Broker Ticks
+1. Run `supabase/migrations/001_initial_schema.sql` in your Supabase SQL Editor.
+2. Fill `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, and `DATABASE_URL` in `.env` and `apps/web/.env.local`.
+3. Optionally configure `ANGEL_API_KEY` + `ANGEL_CLIENT_CODE` + `ANGEL_PIN` + `ANGEL_TOTP_SECRET` (Angel One SmartAPI) or `UPSTOX_ACCESS_TOKEN` (Upstox v2) to upgrade quotes from `DELAYED` (`yfinance`) to `LIVE` ticks using your own demat credentials.
+
+*(Note: Earlier Streamlit prototype files remain in top-level `app.py`/`core/`/`app_pages/` until you remove them; the rebuilt Next.js + FastAPI + Supabase platform lives in `apps/web/`, `services/quant/`, and `supabase/`.)*

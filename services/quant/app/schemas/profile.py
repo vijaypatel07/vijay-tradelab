@@ -1,0 +1,167 @@
+"""User account authentication and per-user saved workspace preference schemas."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal, Optional
+from pydantic import Field, field_validator
+
+from app.schemas.common import ChargeProfile, StrictBaseModel
+
+DEFAULT_TAB_ORDER: tuple[str, ...] = (
+    "overview",
+    "desk",
+    "journal",
+    "backtest",
+    "scanner",
+    "analytics",
+    "settings",
+)
+VALID_TAB_IDS = frozenset(DEFAULT_TAB_ORDER)
+
+DEFAULT_DESK_PANEL_ORDER: tuple[str, ...] = ("watchlist", "chart", "order_ticket")
+VALID_DESK_PANEL_IDS = frozenset(DEFAULT_DESK_PANEL_ORDER)
+
+DEFAULT_OVERVIEW_PANEL_ORDER: tuple[str, ...] = (
+    "kpis",
+    "equity_curve",
+    "positions",
+    "orders",
+    "journal",
+)
+VALID_OVERVIEW_PANEL_IDS = frozenset(DEFAULT_OVERVIEW_PANEL_ORDER)
+
+
+def _normalize_ordered_ids(
+    values: list[str],
+    defaults: tuple[str, ...],
+    allowed: frozenset[str],
+) -> list[str]:
+    """Preserve user's custom drag-and-drop ordering while guaranteeing valid unique IDs."""
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in values:
+        item = str(raw).strip().lower()
+        if item in allowed and item not in seen:
+            seen.add(item)
+            cleaned.append(item)
+    for default_item in defaults:
+        if default_item not in seen:
+            seen.add(default_item)
+            cleaned.append(default_item)
+    return cleaned
+
+
+class UserPreferences(StrictBaseModel):
+    """Per-user customizable UI tabs, draggable layout order, and trading defaults."""
+
+    theme: Literal["dark", "light"] = "dark"
+    nav_layout: Literal["top_tabs", "sidebar", "both"] = "both"
+    compact_density: Literal["compact", "comfortable"] = "compact"
+    beginner_explain_mode: bool = True
+    preferred_market: Literal["NSE", "BSE", "BOTH"] = "NSE"
+    tab_order: list[str] = Field(default_factory=lambda: list(DEFAULT_TAB_ORDER))
+    hidden_tabs: list[str] = Field(default_factory=list)
+    pinned_symbol_tabs: list[str] = Field(default_factory=lambda: ["RELIANCE", "TCS"])
+    desk_panel_order: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_DESK_PANEL_ORDER)
+    )
+    overview_panel_order: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_OVERVIEW_PANEL_ORDER)
+    )
+    default_charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
+    default_slippage_bps: Decimal = Field(ge=0, le=200, default=Decimal("5.00"))
+    default_timeframe: Literal["5m", "15m", "1h", "1d"] = "1d"
+    default_portfolio_id: Optional[str] = None
+
+    @field_validator("tab_order")
+    @classmethod
+    def _validate_tab_order(cls, value: list[str]) -> list[str]:
+        return _normalize_ordered_ids(value, DEFAULT_TAB_ORDER, VALID_TAB_IDS)
+
+    @field_validator("hidden_tabs")
+    @classmethod
+    def _validate_hidden_tabs(cls, value: list[str]) -> list[str]:
+        # Settings tab can never be hidden so the user always keeps access to preferences.
+        seen: set[str] = set()
+        out: list[str] = []
+        for raw in value:
+            tab_id = str(raw).strip().lower()
+            if tab_id in VALID_TAB_IDS and tab_id != "settings" and tab_id not in seen:
+                seen.add(tab_id)
+                out.append(tab_id)
+        return out
+
+    @field_validator("pinned_symbol_tabs")
+    @classmethod
+    def _validate_pinned_symbols(cls, value: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for raw in value:
+            sym = str(raw).strip().upper()
+            if sym and len(sym) <= 20 and sym not in seen:
+                seen.add(sym)
+                out.append(sym)
+        return out[:10]
+
+    @field_validator("desk_panel_order")
+    @classmethod
+    def _validate_desk_panels(cls, value: list[str]) -> list[str]:
+        return _normalize_ordered_ids(
+            value, DEFAULT_DESK_PANEL_ORDER, VALID_DESK_PANEL_IDS
+        )
+
+    @field_validator("overview_panel_order")
+    @classmethod
+    def _validate_overview_panels(cls, value: list[str]) -> list[str]:
+        return _normalize_ordered_ids(
+            value, DEFAULT_OVERVIEW_PANEL_ORDER, VALID_OVERVIEW_PANEL_IDS
+        )
+
+
+class UserProfileSettingsResponse(StrictBaseModel):
+    user_id: str
+    username: Optional[str] = None
+    email: Optional[str] = None
+    display_name: str
+    auth_mode: str
+    preferences: UserPreferences
+    updated_at: datetime
+
+
+class UserProfileSettingsUpdateRequest(StrictBaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    preferences: Optional[UserPreferences] = None
+
+
+class AccountRegisterRequest(StrictBaseModel):
+    username: str = Field(
+        min_length=3,
+        max_length=32,
+        pattern="^[a-zA-Z0-9_.-]+$",
+    )
+    display_name: str = Field(min_length=2, max_length=60)
+    email: Optional[str] = Field(default=None, max_length=120)
+    password: str = Field(min_length=6, max_length=128)
+    initial_capital: Decimal = Field(gt=0, default=Decimal("100000.00"))
+    preferred_market: Literal["NSE", "BSE", "BOTH"] = "NSE"
+    charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
+
+
+class AccountLoginRequest(StrictBaseModel):
+    identifier: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AccountAuthResponse(StrictBaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserProfileSettingsResponse
+
+
+class PublicAccountSummary(StrictBaseModel):
+    user_id: str
+    username: str
+    display_name: str
+    created_at: datetime

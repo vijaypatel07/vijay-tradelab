@@ -1,0 +1,1270 @@
+"""Idempotent NSE paper order execution, cost-basis accounting, and portfolio analytics."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Optional, Sequence
+
+from app.db.repository import (
+    DomainValidationError,
+    InsufficientFundsError,
+    InsufficientHoldingsError,
+    NotFoundError,
+    TradingRepository,
+    TxSession,
+)
+from app.market_data.catalog import get_sector, normalize_symbol, resolve_exchange
+from app.market_data.providers import IST, MarketDataUnavailableError
+from app.market_data.service import MarketDataService
+from app.quant.charges import (
+    apply_slippage,
+    calculate_order_charges,
+    statutory_charges_total,
+)
+from app.quant.indicators import compute_atr
+from app.quant.metrics import compute_performance_metrics
+from app.quant.risk import (
+    compute_trade_risk_metrics,
+    detect_consecutive_losses,
+    evaluate_pretrade_risk,
+)
+from app.schemas.backtest import PortfolioAnalyticsResponse
+from app.schemas.common import (
+    ChargeProfile,
+    Exchange,
+    FreshnessTier,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    Segment,
+)
+from app.schemas.market import QuoteSnapshot
+from app.schemas.trading import (
+    OrderPlaceRequest,
+    OrderPreviewRequest,
+    OrderPreviewResponse,
+    OrderRecord,
+    PortfolioSummary,
+    PortfolioWorkspaceResponse,
+    PositionView,
+)
+
+TWO_DP = Decimal("0.01")
+FOUR_DP = Decimal("0.0001")
+ZERO_2DP = Decimal("0.00")
+ZERO_4DP = Decimal("0.0000")
+HUNDRED = Decimal("100")
+
+_SEGMENT_TO_PROFILE: dict[Segment, ChargeProfile] = {
+    Segment.CNC: ChargeProfile.NSE_CNC,
+    Segment.MIS: ChargeProfile.NSE_MIS,
+    Segment.RAW: ChargeProfile.RAW,
+}
+
+_PROFILE_TO_SEGMENT: dict[ChargeProfile, Segment] = {
+    ChargeProfile.NSE_CNC: Segment.CNC,
+    ChargeProfile.NSE_MIS: Segment.MIS,
+    ChargeProfile.RAW: Segment.RAW,
+}
+
+
+def _q2(value: Decimal) -> Decimal:
+    return value.quantize(TWO_DP, rounding=ROUND_HALF_UP)
+
+
+def _q4(value: Decimal) -> Decimal:
+    return value.quantize(FOUR_DP, rounding=ROUND_HALF_UP)
+
+
+def _resolve_segment_and_profile(
+    portfolio_profile: ChargeProfile,
+    req: OrderPreviewRequest,
+) -> tuple[Segment, ChargeProfile]:
+    """Use explicit request segment when provided, else inherit portfolio charge profile."""
+    if "segment" in req.model_fields_set:
+        seg = req.segment
+        return seg, _SEGMENT_TO_PROFILE[seg]
+    return _PROFILE_TO_SEGMENT[portfolio_profile], portfolio_profile
+
+
+def _validate_order_request_prices(req: OrderPreviewRequest) -> None:
+    if req.order_type == OrderType.LIMIT and req.limit_price is None:
+        raise DomainValidationError("limit_price is required for LIMIT orders.")
+    if req.order_type == OrderType.STOP and req.stop_price is None:
+        raise DomainValidationError("stop_price is required for STOP orders.")
+
+
+def _evaluate_trigger_and_fill(
+    *,
+    order_type: OrderType,
+    side: OrderSide,
+    quote_price: Decimal,
+    limit_price: Optional[Decimal],
+    stop_price: Optional[Decimal],
+    slippage_bps: Decimal,
+) -> tuple[bool, Decimal, Decimal]:
+    """Determine if order executes at `quote_price` and return `(triggers, fill_price, per_unit_slippage)`."""
+    if order_type == OrderType.MARKET:
+        fill_price, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+        return True, fill_price, per_unit_slip
+
+    if order_type == OrderType.LIMIT:
+        if limit_price is None:
+            raise DomainValidationError("limit_price is required for LIMIT orders.")
+        lim = _q4(limit_price)
+        if side == OrderSide.BUY:
+            if quote_price <= lim:
+                raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+                if raw_fill > lim:
+                    return True, lim, max(ZERO_4DP, _q4(lim - quote_price))
+                return True, raw_fill, per_unit_slip
+            return False, lim, ZERO_4DP
+        if quote_price >= lim:
+            raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+            if raw_fill < lim:
+                return True, lim, max(ZERO_4DP, _q4(quote_price - lim))
+            return True, raw_fill, per_unit_slip
+        return False, lim, ZERO_4DP
+
+    # OrderType.STOP
+    if stop_price is None:
+        raise DomainValidationError("stop_price is required for STOP orders.")
+    stp = _q4(stop_price)
+    if side == OrderSide.BUY:
+        if quote_price >= stp:
+            fill_price, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+            return True, fill_price, per_unit_slip
+        fill_price, per_unit_slip = apply_slippage(stp, side, slippage_bps)
+        return False, fill_price, per_unit_slip
+
+    if quote_price <= stp:
+        fill_price, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+        return True, fill_price, per_unit_slip
+    fill_price, per_unit_slip = apply_slippage(stp, side, slippage_bps)
+    return False, fill_price, per_unit_slip
+
+
+class PaperExecutionService:
+    """Simulated NSE equity execution engine with atomic DB accounting."""
+
+    def __init__(
+        self,
+        repo: TradingRepository,
+        market_service: MarketDataService,
+    ) -> None:
+        self._repo = repo
+        self._market = market_service
+
+    def _fetch_quotes_for_positions(
+        self, positions: Sequence[dict[str, Any]]
+    ) -> dict[tuple[str, str], QuoteSnapshot]:
+        quotes: dict[tuple[str, str], QuoteSnapshot] = {}
+        for pos in positions:
+            key = (str(pos["symbol"]), Exchange(pos["exchange"]).value)
+            if key not in quotes:
+                quotes[key] = self._market.get_quote(pos["symbol"], pos["exchange"])
+        return quotes
+
+    @staticmethod
+    def _compute_open_reservations(
+        open_orders: Sequence[OrderRecord],
+        portfolio_profile: ChargeProfile,
+        *,
+        exclude_order_id: Optional[str] = None,
+    ) -> tuple[Decimal, dict[tuple[str, str], Decimal]]:
+        reserved_cash = ZERO_2DP
+        reserved_sells: dict[tuple[str, str], Decimal] = {}
+
+        for order in open_orders:
+            if exclude_order_id is not None and order.id == exclude_order_id:
+                continue
+            if order.status not in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                continue
+            rem_qty = _q4(order.quantity - order.filled_quantity)
+            if rem_qty <= ZERO_4DP:
+                continue
+
+            if order.side == OrderSide.BUY:
+                ref_price = order.limit_price or order.stop_price
+                if ref_price is None and order.executions:
+                    ref_price = order.executions[-1].fill_price
+                if ref_price is not None and ref_price > ZERO_4DP:
+                    profile = _SEGMENT_TO_PROFILE.get(order.segment, portfolio_profile)
+                    est_turnover = _q2(rem_qty * ref_price)
+                    est_fees = statutory_charges_total(
+                        calculate_order_charges(est_turnover, OrderSide.BUY, profile)
+                    )
+                    reserved_cash += _q2(est_turnover + est_fees)
+            else:
+                key = (order.symbol, order.segment.value)
+                reserved_sells[key] = _q4(reserved_sells.get(key, ZERO_4DP) + rem_qty)
+
+        return _q2(reserved_cash), reserved_sells
+
+    def build_portfolio_summary(
+        self, user_id: str, portfolio_id: str
+    ) -> tuple[PortfolioSummary, list[PositionView], list[str]]:
+        """Compute live mark-to-market portfolio summary, position views, and risk warnings."""
+        portfolio = self._repo.get_portfolio(user_id, portfolio_id)
+        positions = self._repo.list_positions(user_id, portfolio_id)
+        executions = self._repo.list_executions(user_id, portfolio_id)
+        funds_agg = self._repo.get_funds_aggregates(user_id, portfolio_id)
+
+        quotes = self._fetch_quotes_for_positions(positions)
+
+        position_views: list[PositionView] = []
+        invested_cost = ZERO_2DP
+        market_value = ZERO_2DP
+
+        for pos in positions:
+            key = (str(pos["symbol"]), Exchange(pos["exchange"]).value)
+            quote = quotes[key]
+            qty = pos["quantity"]
+            avg_price = pos["avg_entry_price"]
+            pos_cost = _q2(qty * avg_price)
+            pos_mv = _q2(qty * quote.last_price)
+            pos_unrl = _q2(pos_mv - pos_cost)
+            pos_unrl_pct = (
+                _q2((pos_unrl / pos_cost) * HUNDRED)
+                if pos_cost > ZERO_2DP
+                else ZERO_2DP
+            )
+
+            invested_cost += pos_cost
+            market_value += pos_mv
+
+            position_views.append(
+                PositionView(
+                    id=pos["id"],
+                    portfolio_id=pos["portfolio_id"],
+                    symbol=pos["symbol"],
+                    exchange=pos["exchange"],
+                    segment=pos["segment"],
+                    sector=pos["sector"],
+                    quantity=qty,
+                    avg_entry_price=avg_price,
+                    open_buy_fees=pos["open_buy_fees"],
+                    current_price=quote.last_price,
+                    market_value=pos_mv,
+                    unrealized_pnl=pos_unrl,
+                    unrealized_pct=pos_unrl_pct,
+                    planned_sl=pos["planned_sl"],
+                    planned_target=pos["planned_target"],
+                    data_source=quote.source,
+                    data_freshness=quote.freshness_tier,
+                )
+            )
+
+        invested_cost = _q2(invested_cost)
+        market_value = _q2(market_value)
+        unrealized_pnl = _q2(market_value - invested_cost)
+        realized_pnl = _q2(sum((ex["realized_net_pnl"] for ex in executions), ZERO_2DP))
+        total_fees_paid = _q2(sum((ex["total_charges"] for ex in executions), ZERO_2DP))
+        cash_balance = _q2(portfolio["cash_balance"])
+        net_equity = _q2(cash_balance + market_value)
+
+        net_capital = (
+            portfolio["initial_capital"]
+            + funds_agg["deposits"]
+            - funds_agg["withdrawals"]
+        )
+        denom_capital = (
+            net_capital if net_capital > ZERO_2DP else portfolio["initial_capital"]
+        )
+        net_return_pct = (
+            _q2(((net_equity - denom_capital) / denom_capital) * HUNDRED)
+            if denom_capital > ZERO_2DP
+            else ZERO_2DP
+        )
+
+        today_ist = datetime.now(IST).date()
+        today_realized_pnl = _q2(
+            sum(
+                (
+                    ex["realized_net_pnl"]
+                    for ex in executions
+                    if ex["executed_at"].astimezone(IST).date() == today_ist
+                ),
+                ZERO_2DP,
+            )
+        )
+        daily_limit_inr = (
+            (net_equity * portfolio["daily_loss_limit_pct"] / HUNDRED)
+            if net_equity > ZERO_2DP
+            else ZERO_2DP
+        )
+        daily_loss_breached = (
+            daily_limit_inr > ZERO_2DP and today_realized_pnl <= -daily_limit_inr
+        )
+
+        summary = PortfolioSummary(
+            id=portfolio["id"],
+            name=portfolio["name"],
+            market=portfolio["market"],
+            currency=portfolio["currency"],
+            charge_profile=portfolio["charge_profile"],
+            initial_capital=_q2(portfolio["initial_capital"]),
+            cash_balance=cash_balance,
+            invested_cost=invested_cost,
+            market_value=market_value,
+            unrealized_pnl=unrealized_pnl,
+            realized_pnl=realized_pnl,
+            total_fees_paid=total_fees_paid,
+            net_equity=net_equity,
+            net_return_pct=net_return_pct,
+            today_realized_pnl=today_realized_pnl,
+            daily_loss_limit_pct=portfolio["daily_loss_limit_pct"],
+            daily_loss_breached=daily_loss_breached,
+            max_trade_risk_pct=portfolio["max_trade_risk_pct"],
+            max_sector_exposure_pct=portfolio["max_sector_exposure_pct"],
+            created_at=portfolio["created_at"],
+        )
+
+        risk_warnings: list[str] = []
+        if daily_loss_breached:
+            risk_warnings.append(
+                f"Daily loss limit breached (today realized ₹{today_realized_pnl:,.2f} "
+                f"<= -{portfolio['daily_loss_limit_pct']:.2f}% limit)."
+            )
+
+        closed_pnls = [
+            ex["realized_net_pnl"]
+            for ex in executions
+            if ex["side"] == OrderSide.SELL
+        ]
+        streak, _ = detect_consecutive_losses(closed_pnls)
+        if streak >= 3:
+            risk_warnings.append(
+                f"Consecutive loss tilt alert: {streak} losing trades in a row — consider reducing size."
+            )
+
+        if net_equity > ZERO_2DP:
+            sector_mvs: dict[str, Decimal] = {}
+            for pv in position_views:
+                sector_mvs[pv.sector] = sector_mvs.get(pv.sector, ZERO_2DP) + pv.market_value
+            for sector_name, mv in sorted(sector_mvs.items()):
+                sec_pct = _q2((mv / net_equity) * HUNDRED)
+                if sec_pct > portfolio["max_sector_exposure_pct"]:
+                    risk_warnings.append(
+                        f"Sector concentration: {sector_name} is {sec_pct:.2f}% of equity "
+                        f"(limit {portfolio['max_sector_exposure_pct']:.2f}%)."
+                    )
+
+        no_sl_symbols = [pv.symbol for pv in position_views if pv.planned_sl is None]
+        if no_sl_symbols:
+            risk_warnings.append(
+                f"Open positions missing planned stop-loss: {', '.join(no_sl_symbols)}."
+            )
+
+        return summary, position_views, risk_warnings
+
+    def list_portfolio_summaries(self, user_id: str) -> list[PortfolioSummary]:
+        portfolios = self._repo.list_portfolios(user_id)
+        return [self.build_portfolio_summary(user_id, p["id"])[0] for p in portfolios]
+
+    def get_workspace(
+        self, user_id: str, portfolio_id: str
+    ) -> PortfolioWorkspaceResponse:
+        summary, positions, risk_warnings = self.build_portfolio_summary(
+            user_id, portfolio_id
+        )
+        orders = self._repo.list_orders(user_id, portfolio_id=portfolio_id)
+        ledger = self._repo.list_funds_ledger(user_id, portfolio_id=portfolio_id)
+        return PortfolioWorkspaceResponse(
+            summary=summary,
+            positions=positions,
+            orders=orders,
+            ledger=ledger,
+            risk_warnings=risk_warnings,
+        )
+
+    def preview_order(
+        self, user_id: str, req: OrderPreviewRequest
+    ) -> OrderPreviewResponse:
+        """Compute verified quote, slippage, NSE statutory fees, and pre-trade risk guards."""
+        _validate_order_request_prices(req)
+        summary, position_views, _ = self.build_portfolio_summary(
+            user_id, req.portfolio_id
+        )
+        clean_symbol, _, _ = normalize_symbol(req.symbol, req.exchange)
+        eff_exchange = resolve_exchange(req.symbol, req.exchange)
+        sector = get_sector(clean_symbol)
+        eff_segment, charge_profile = _resolve_segment_and_profile(
+            summary.charge_profile, req
+        )
+
+        quote = self._market.get_quote(clean_symbol, eff_exchange)
+
+        atr14: Optional[Decimal] = None
+        try:
+            daily_bars = self._market.get_historical_bars(
+                clean_symbol, eff_exchange, timeframe="1d", limit=30
+            )
+            if daily_bars:
+                atr_series = compute_atr(daily_bars, period=14)
+                atr14 = atr_series[-1] if atr_series else None
+        except MarketDataUnavailableError:
+            atr14 = None
+        except Exception:
+            atr14 = None
+
+        triggers_now, est_fill, per_unit_slip = _evaluate_trigger_and_fill(
+            order_type=req.order_type,
+            side=req.side,
+            quote_price=quote.last_price,
+            limit_price=req.limit_price,
+            stop_price=req.stop_price,
+            slippage_bps=req.slippage_bps,
+        )
+        ref_price = (
+            quote.last_price
+            if (triggers_now or req.order_type == OrderType.MARKET)
+            else _q4(req.limit_price or req.stop_price or quote.last_price)
+        )
+
+        gross_value = _q2(req.quantity * est_fill)
+        slippage_cost = _q2(req.quantity * per_unit_slip)
+        charges = calculate_order_charges(
+            turnover=gross_value,
+            side=req.side,
+            charge_profile=charge_profile,
+            slippage_cost=slippage_cost,
+        )
+        statutory_fees = statutory_charges_total(charges)
+
+        if req.side == OrderSide.BUY:
+            net_cash_impact = _q2(-(gross_value + statutory_fees))
+        else:
+            net_cash_impact = _q2(gross_value - statutory_fees)
+
+        executions = self._repo.list_executions(user_id, req.portfolio_id)
+        recent_closed_pnls = [
+            ex["realized_net_pnl"]
+            for ex in executions
+            if ex["side"] == OrderSide.SELL
+        ]
+
+        warnings = evaluate_pretrade_risk(
+            portfolio=summary,
+            side=req.side,
+            symbol=clean_symbol,
+            sector=sector,
+            quantity=req.quantity,
+            reference_price=est_fill,
+            planned_sl=req.planned_sl,
+            positions=position_views,
+            recent_closed_pnls=recent_closed_pnls,
+            atr14=atr14,
+        )
+
+        risk_inr: Optional[Decimal] = None
+        risk_pct: Optional[Decimal] = None
+        rr_ratio: Optional[Decimal] = None
+        if req.side == OrderSide.BUY:
+            risk_inr, risk_pct, rr_ratio = compute_trade_risk_metrics(
+                entry_price=est_fill,
+                quantity=req.quantity,
+                planned_sl=req.planned_sl,
+                planned_target=req.planned_target,
+                equity=summary.net_equity,
+            )
+
+        open_orders = [
+            o
+            for o in self._repo.list_orders(user_id, portfolio_id=req.portfolio_id)
+            if o.status in (OrderStatus.OPEN, OrderStatus.PARTIAL)
+        ]
+        reserved_cash, reserved_sells = self._compute_open_reservations(
+            open_orders, summary.charge_profile
+        )
+
+        can_execute = True
+        if req.side == OrderSide.BUY:
+            required_cash = _q2(gross_value + statutory_fees)
+            available_cash = _q2(summary.cash_balance - reserved_cash)
+            if available_cash < required_cash:
+                can_execute = False
+                warnings.append(
+                    f"Insufficient cash: need ₹{required_cash:,.2f}, "
+                    f"available ₹{available_cash:,.2f}."
+                )
+        else:
+            held_qty = sum(
+                (
+                    pv.quantity
+                    for pv in position_views
+                    if pv.symbol == clean_symbol and pv.segment == eff_segment
+                ),
+                ZERO_4DP,
+            )
+            reserved_qty = reserved_sells.get(
+                (clean_symbol, eff_segment.value), ZERO_4DP
+            )
+            available_qty = _q4(held_qty - reserved_qty)
+            if available_qty < req.quantity:
+                can_execute = False
+                warnings.append(
+                    f"Insufficient {eff_segment.value} holdings for {clean_symbol}: "
+                    f"need {req.quantity}, available {available_qty}."
+                )
+
+        return OrderPreviewResponse(
+            symbol=clean_symbol,
+            reference_price=ref_price,
+            estimated_fill_price=est_fill,
+            gross_value=gross_value,
+            charges=charges,
+            net_cash_impact=net_cash_impact,
+            risk_amount_inr=risk_inr,
+            risk_pct_of_equity=risk_pct,
+            reward_risk_ratio=rr_ratio,
+            warnings=warnings,
+            can_execute=can_execute,
+            data_source=quote.source,
+            data_freshness=quote.freshness_tier,
+        )
+
+    def _apply_execution_in_tx(
+        self,
+        tx: TxSession,
+        *,
+        user_id: str,
+        portfolio: dict[str, Any],
+        order_id: str,
+        symbol: str,
+        exchange: Exchange,
+        segment: Segment,
+        sector: str,
+        side: OrderSide,
+        charge_profile: ChargeProfile,
+        fill_qty: Decimal,
+        reference_price: Decimal,
+        fill_price: Decimal,
+        per_unit_slippage: Decimal,
+        planned_sl: Optional[Decimal],
+        planned_target: Optional[Decimal],
+        data_source: str,
+        data_freshness: FreshnessTier,
+        now_utc: datetime,
+    ) -> tuple[Decimal, Decimal, Decimal]:
+        """Execute a fill inside an active DB transaction, updating positions, cash, and ledger.
+
+        Returns `(new_cash_balance, realized_gross_pnl, realized_net_pnl)`.
+        """
+        turnover = _q2(fill_qty * fill_price)
+        slippage_cost = _q2(fill_qty * per_unit_slippage)
+        charges = calculate_order_charges(
+            turnover=turnover,
+            side=side,
+            charge_profile=charge_profile,
+            slippage_cost=slippage_cost,
+        )
+        statutory_fees = statutory_charges_total(charges)
+        current_cash = _q2(portfolio["cash_balance"])
+
+        pos = self._repo.tx_get_position(
+            tx, user_id, portfolio["id"], symbol, segment, lock=True
+        )
+
+        if side == OrderSide.BUY:
+            cash_debit = _q2(turnover + statutory_fees)
+            if current_cash < cash_debit:
+                raise InsufficientFundsError(
+                    f"Insufficient cash balance (₹{current_cash:,.2f}) for ₹{cash_debit:,.2f} debit."
+                )
+            new_cash = _q2(current_cash - cash_debit)
+
+            if pos is None:
+                self._repo.tx_insert_position(
+                    tx,
+                    position_id=str(uuid.uuid4()),
+                    portfolio_id=portfolio["id"],
+                    user_id=user_id,
+                    symbol=symbol,
+                    exchange=exchange,
+                    segment=segment,
+                    sector=sector,
+                    quantity=fill_qty,
+                    avg_entry_price=fill_price,
+                    open_buy_fees=statutory_fees,
+                    planned_sl=planned_sl,
+                    planned_target=planned_target,
+                    now_utc=now_utc,
+                )
+            else:
+                old_cost = _q2(pos["quantity"] * pos["avg_entry_price"])
+                new_qty = _q4(pos["quantity"] + fill_qty)
+                new_avg = _q4((old_cost + turnover) / new_qty)
+                new_fees = _q2(pos["open_buy_fees"] + statutory_fees)
+                self._repo.tx_update_position(
+                    tx,
+                    position_id=pos["id"],
+                    user_id=user_id,
+                    quantity=new_qty,
+                    avg_entry_price=new_avg,
+                    open_buy_fees=new_fees,
+                    planned_sl=planned_sl if planned_sl is not None else pos["planned_sl"],
+                    planned_target=(
+                        planned_target
+                        if planned_target is not None
+                        else pos["planned_target"]
+                    ),
+                    now_utc=now_utc,
+                )
+
+            realized_gross = ZERO_2DP
+            realized_net = ZERO_2DP
+            self._repo.tx_update_portfolio_cash(
+                tx,
+                portfolio_id=portfolio["id"],
+                user_id=user_id,
+                cash_balance=new_cash,
+                now_utc=now_utc,
+            )
+            self._repo.tx_insert_ledger_entry(
+                tx,
+                ledger_id=str(uuid.uuid4()),
+                portfolio_id=portfolio["id"],
+                user_id=user_id,
+                entry_type="TRADE_DEBIT",
+                amount=cash_debit,
+                balance_after=new_cash,
+                reference_id=order_id,
+                note=f"BUY {fill_qty} {symbol} ({segment.value}) @ ₹{fill_price}",
+                created_at=now_utc,
+            )
+        else:
+            if pos is None or pos["quantity"] < fill_qty:
+                held = pos["quantity"] if pos is not None else ZERO_4DP
+                raise InsufficientHoldingsError(
+                    f"Insufficient {segment.value} holdings for {symbol}: held {held}, selling {fill_qty}."
+                )
+
+            pos_cost_before = _q2(pos["quantity"] * pos["avg_entry_price"])
+            rem_qty = _q4(pos["quantity"] - fill_qty)
+            if rem_qty <= ZERO_4DP:
+                rem_cost_after = ZERO_2DP
+                allocated_buy_fees = _q2(pos["open_buy_fees"])
+                self._repo.tx_delete_position(
+                    tx, position_id=pos["id"], user_id=user_id
+                )
+            else:
+                rem_cost_after = _q2(rem_qty * pos["avg_entry_price"])
+                allocated_buy_fees = _q2(
+                    pos["open_buy_fees"] * fill_qty / pos["quantity"]
+                )
+                rem_buy_fees = _q2(pos["open_buy_fees"] - allocated_buy_fees)
+                self._repo.tx_update_position(
+                    tx,
+                    position_id=pos["id"],
+                    user_id=user_id,
+                    quantity=rem_qty,
+                    avg_entry_price=pos["avg_entry_price"],
+                    open_buy_fees=rem_buy_fees,
+                    planned_sl=pos["planned_sl"],
+                    planned_target=pos["planned_target"],
+                    now_utc=now_utc,
+                )
+
+            sold_cost = _q2(pos_cost_before - rem_cost_after)
+            realized_gross = _q2(turnover - sold_cost)
+            realized_net = _q2(realized_gross - allocated_buy_fees - statutory_fees)
+
+            cash_credit = _q2(turnover - statutory_fees)
+            new_cash = _q2(current_cash + cash_credit)
+            if new_cash < ZERO_2DP:
+                raise InsufficientFundsError(
+                    "Cash balance cannot become negative after exit charges."
+                )
+
+            self._repo.tx_update_portfolio_cash(
+                tx,
+                portfolio_id=portfolio["id"],
+                user_id=user_id,
+                cash_balance=new_cash,
+                now_utc=now_utc,
+            )
+            self._repo.tx_insert_ledger_entry(
+                tx,
+                ledger_id=str(uuid.uuid4()),
+                portfolio_id=portfolio["id"],
+                user_id=user_id,
+                entry_type="TRADE_CREDIT",
+                amount=cash_credit,
+                balance_after=new_cash,
+                reference_id=order_id,
+                note=f"SELL {fill_qty} {symbol} ({segment.value}) @ ₹{fill_price}",
+                created_at=now_utc,
+            )
+
+        self._repo.tx_insert_execution(
+            tx,
+            execution_id=str(uuid.uuid4()),
+            order_id=order_id,
+            portfolio_id=portfolio["id"],
+            user_id=user_id,
+            symbol=symbol,
+            side=side,
+            fill_qty=fill_qty,
+            reference_price=reference_price,
+            fill_price=fill_price,
+            slippage_cost=charges.slippage_cost,
+            brokerage_fee=charges.brokerage,
+            stt_fee=charges.stt,
+            exchange_fee=charges.exchange_fee,
+            sebi_fee=charges.sebi_fee,
+            stamp_duty=charges.stamp_duty,
+            gst_fee=charges.gst,
+            total_charges=statutory_fees,
+            realized_gross_pnl=realized_gross,
+            realized_net_pnl=realized_net,
+            data_source=data_source,
+            data_freshness=data_freshness,
+            executed_at=now_utc,
+        )
+        portfolio["cash_balance"] = new_cash
+        return new_cash, realized_gross, realized_net
+
+    def place_order(self, user_id: str, req: OrderPlaceRequest) -> OrderRecord:
+        """Place an idempotent paper order with atomic cash/position/ledger/journal updates."""
+        _validate_order_request_prices(req)
+
+        existing = self._repo.get_order_by_idempotency(
+            user_id, req.portfolio_id, req.idempotency_key
+        )
+        if existing is not None:
+            return existing
+
+        clean_symbol, _, _ = normalize_symbol(req.symbol, req.exchange)
+        eff_exchange = resolve_exchange(req.symbol, req.exchange)
+        sector = get_sector(clean_symbol)
+
+        quote = self._market.get_quote(clean_symbol, eff_exchange)
+        now_utc = datetime.now(timezone.utc)
+
+        strategy_id = req.strategy_id.strip() if req.strategy_id and req.strategy_id.strip() else None
+
+        with self._repo.transaction() as tx:
+            portfolio = self._repo.tx_lock_portfolio(tx, user_id, req.portfolio_id)
+
+            existing_in_tx = self._repo.tx_get_order_by_idempotency(
+                tx, user_id, req.portfolio_id, req.idempotency_key
+            )
+            if existing_in_tx is not None:
+                return existing_in_tx
+
+            if strategy_id is not None:
+                self._repo.tx_verify_strategy(tx, user_id, strategy_id)
+
+            eff_segment, charge_profile = _resolve_segment_and_profile(
+                portfolio["charge_profile"], req
+            )
+
+            should_fill, fill_price, per_unit_slip = _evaluate_trigger_and_fill(
+                order_type=req.order_type,
+                side=req.side,
+                quote_price=quote.last_price,
+                limit_price=req.limit_price,
+                stop_price=req.stop_price,
+                slippage_bps=req.slippage_bps,
+            )
+
+            if not should_fill:
+                fill_qty = ZERO_4DP
+            elif req.max_fill_pct >= HUNDRED:
+                fill_qty = _q4(req.quantity)
+            else:
+                fill_qty = _q4(req.quantity * req.max_fill_pct / HUNDRED)
+                if fill_qty <= ZERO_4DP:
+                    fill_qty = _q4(req.quantity)
+
+            open_orders = self._repo.tx_list_open_orders(
+                tx, user_id, req.portfolio_id, lock=True
+            )
+            reserved_cash, reserved_sells = self._compute_open_reservations(
+                open_orders, portfolio["charge_profile"]
+            )
+
+            if req.side == OrderSide.BUY:
+                available_cash = _q2(portfolio["cash_balance"] - reserved_cash)
+                check_qty = fill_qty if fill_qty > ZERO_4DP else _q4(req.quantity)
+                check_turnover = _q2(check_qty * fill_price)
+                check_fees = statutory_charges_total(
+                    calculate_order_charges(check_turnover, OrderSide.BUY, charge_profile)
+                )
+                required_cash = _q2(check_turnover + check_fees)
+                if available_cash < required_cash:
+                    raise InsufficientFundsError(
+                        f"Insufficient available cash: need ₹{required_cash:,.2f}, "
+                        f"available ₹{available_cash:,.2f}."
+                    )
+            else:
+                pos = self._repo.tx_get_position(
+                    tx, user_id, req.portfolio_id, clean_symbol, eff_segment, lock=True
+                )
+                held_qty = pos["quantity"] if pos is not None else ZERO_4DP
+                reserved_qty = reserved_sells.get(
+                    (clean_symbol, eff_segment.value), ZERO_4DP
+                )
+                available_qty = _q4(held_qty - reserved_qty)
+                if available_qty < req.quantity:
+                    raise InsufficientHoldingsError(
+                        f"Insufficient {eff_segment.value} holdings for {clean_symbol}: "
+                        f"need {req.quantity}, available {available_qty}."
+                    )
+
+            if fill_qty <= ZERO_4DP:
+                status = OrderStatus.OPEN
+            elif fill_qty >= _q4(req.quantity):
+                status = OrderStatus.FILLED
+            else:
+                status = OrderStatus.PARTIAL
+
+            order_id = str(uuid.uuid4())
+            self._repo.tx_insert_order(
+                tx,
+                order_id=order_id,
+                portfolio_id=req.portfolio_id,
+                user_id=user_id,
+                strategy_id=strategy_id,
+                idempotency_key=req.idempotency_key,
+                symbol=clean_symbol,
+                exchange=eff_exchange,
+                segment=eff_segment,
+                side=req.side,
+                order_type=req.order_type,
+                quantity=req.quantity,
+                filled_quantity=fill_qty,
+                limit_price=req.limit_price,
+                stop_price=req.stop_price,
+                planned_sl=req.planned_sl,
+                planned_target=req.planned_target,
+                status=status,
+                rejection_reason="",
+                data_source=quote.source,
+                data_freshness=quote.freshness_tier,
+                now_utc=now_utc,
+            )
+
+            realized_net = ZERO_2DP
+            pos_before_exit = (
+                self._repo.tx_get_position(
+                    tx, user_id, req.portfolio_id, clean_symbol, eff_segment, lock=False
+                )
+                if (fill_qty > ZERO_4DP and req.side == OrderSide.SELL)
+                else None
+            )
+
+            if fill_qty > ZERO_4DP:
+                _, _, realized_net = self._apply_execution_in_tx(
+                    tx,
+                    user_id=user_id,
+                    portfolio=portfolio,
+                    order_id=order_id,
+                    symbol=clean_symbol,
+                    exchange=eff_exchange,
+                    segment=eff_segment,
+                    sector=sector,
+                    side=req.side,
+                    charge_profile=charge_profile,
+                    fill_qty=fill_qty,
+                    reference_price=quote.last_price,
+                    fill_price=fill_price,
+                    per_unit_slippage=per_unit_slip,
+                    planned_sl=req.planned_sl,
+                    planned_target=req.planned_target,
+                    data_source=quote.source,
+                    data_freshness=quote.freshness_tier,
+                    now_utc=now_utc,
+                )
+
+            if (
+                req.thesis.strip()
+                or strategy_id is not None
+                or bool(req.mistake_tags)
+            ):
+                r_mult: Optional[Decimal] = None
+                if (
+                    fill_qty > ZERO_4DP
+                    and req.side == OrderSide.SELL
+                    and pos_before_exit is not None
+                ):
+                    ref_sl = req.planned_sl or pos_before_exit.get("planned_sl")
+                    entry_p = pos_before_exit["avg_entry_price"]
+                    if ref_sl is not None and entry_p > ref_sl:
+                        risk_amt = (entry_p - ref_sl) * fill_qty
+                        if risk_amt > ZERO_4DP:
+                            r_mult = _q2(realized_net / risk_amt)
+
+                self._repo.tx_insert_journal_entry(
+                    tx,
+                    entry_id=str(uuid.uuid4()),
+                    portfolio_id=req.portfolio_id,
+                    user_id=user_id,
+                    order_id=order_id,
+                    strategy_id=strategy_id,
+                    symbol=clean_symbol,
+                    side=req.side,
+                    entry_price=(
+                        fill_price
+                        if (fill_qty > ZERO_4DP and req.side == OrderSide.BUY)
+                        else (
+                            pos_before_exit["avg_entry_price"]
+                            if pos_before_exit is not None
+                            else None
+                        )
+                    ),
+                    exit_price=(
+                        fill_price
+                        if (fill_qty > ZERO_4DP and req.side == OrderSide.SELL)
+                        else None
+                    ),
+                    planned_sl=req.planned_sl,
+                    planned_target=req.planned_target,
+                    realized_net_pnl=(
+                        realized_net
+                        if (fill_qty > ZERO_4DP and req.side == OrderSide.SELL)
+                        else None
+                    ),
+                    r_multiple=r_mult,
+                    conviction=req.conviction,
+                    thesis=req.thesis.strip(),
+                    exit_reflection="",
+                    emotional_state=req.emotional_state,
+                    mistake_tags=list(dict.fromkeys(t.strip() for t in req.mistake_tags if t.strip())),
+                    screenshot_paths=[],
+                    now_utc=now_utc,
+                )
+
+            return self._repo.tx_get_order(tx, user_id, order_id)
+
+    def cancel_order(self, user_id: str, order_id: str) -> OrderRecord:
+        """Cancel an OPEN or PARTIAL resting order."""
+        now_utc = datetime.now(timezone.utc)
+        with self._repo.transaction() as tx:
+            order = self._repo.tx_get_order(tx, user_id, order_id, lock=True)
+            if order.status not in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                raise DomainValidationError(
+                    f"Cannot cancel order in status {order.status.value}."
+                )
+            self._repo.tx_update_order_status(
+                tx,
+                user_id=user_id,
+                order_id=order_id,
+                filled_quantity=order.filled_quantity,
+                status=OrderStatus.CANCELLED,
+                rejection_reason="",
+                now_utc=now_utc,
+            )
+            return self._repo.tx_get_order(tx, user_id, order_id)
+
+    def process_resting_orders(
+        self,
+        user_id: str,
+        portfolio_id: Optional[str] = None,
+        *,
+        slippage_bps: Decimal = Decimal("5.00"),
+    ) -> list[OrderRecord]:
+        """Evaluate OPEN/PARTIAL resting orders against latest verified market quotes."""
+        if portfolio_id is not None:
+            portfolio_ids = [self._repo.get_portfolio(user_id, portfolio_id)["id"]]
+        else:
+            portfolio_ids = [p["id"] for p in self._repo.list_portfolios(user_id)]
+
+        updated_records: list[OrderRecord] = []
+
+        for pid in portfolio_ids:
+            open_snapshot = [
+                o
+                for o in self._repo.list_orders(user_id, portfolio_id=pid)
+                if o.status in (OrderStatus.OPEN, OrderStatus.PARTIAL)
+            ]
+            if not open_snapshot:
+                continue
+
+            quotes: dict[tuple[str, str], QuoteSnapshot] = {}
+            for order in open_snapshot:
+                key = (order.symbol, order.exchange.value)
+                if key not in quotes:
+                    quotes[key] = self._market.get_quote(order.symbol, order.exchange)
+
+            now_utc = datetime.now(timezone.utc)
+            updated_ids: list[str] = []
+
+            with self._repo.transaction() as tx:
+                portfolio = self._repo.tx_lock_portfolio(tx, user_id, pid)
+                open_orders = self._repo.tx_list_open_orders(
+                    tx, user_id, pid, lock=True
+                )
+
+                for order in open_orders:
+                    rem_qty = _q4(order.quantity - order.filled_quantity)
+                    if rem_qty <= ZERO_4DP:
+                        continue
+
+                    quote = quotes.get((order.symbol, order.exchange.value))
+                    if quote is None:
+                        continue
+
+                    if (
+                        order.order_type == OrderType.MARKET
+                        and order.status == OrderStatus.PARTIAL
+                    ):
+                        triggered = True
+                        fill_price, per_unit_slip = apply_slippage(
+                            quote.last_price, order.side, slippage_bps
+                        )
+                    else:
+                        triggered, fill_price, per_unit_slip = _evaluate_trigger_and_fill(
+                            order_type=order.order_type,
+                            side=order.side,
+                            quote_price=quote.last_price,
+                            limit_price=order.limit_price,
+                            stop_price=order.stop_price,
+                            slippage_bps=slippage_bps,
+                        )
+
+                    if not triggered:
+                        continue
+
+                    charge_profile = _SEGMENT_TO_PROFILE[order.segment]
+                    try:
+                        self._apply_execution_in_tx(
+                            tx,
+                            user_id=user_id,
+                            portfolio=portfolio,
+                            order_id=order.id,
+                            symbol=order.symbol,
+                            exchange=order.exchange,
+                            segment=order.segment,
+                            sector=get_sector(order.symbol),
+                            side=order.side,
+                            charge_profile=charge_profile,
+                            fill_qty=rem_qty,
+                            reference_price=quote.last_price,
+                            fill_price=fill_price,
+                            per_unit_slippage=per_unit_slip,
+                            planned_sl=order.planned_sl,
+                            planned_target=order.planned_target,
+                            data_source=quote.source,
+                            data_freshness=quote.freshness_tier,
+                            now_utc=now_utc,
+                        )
+                        self._repo.tx_update_order_status(
+                            tx,
+                            user_id=user_id,
+                            order_id=order.id,
+                            filled_quantity=_q4(order.quantity),
+                            status=OrderStatus.FILLED,
+                            rejection_reason="",
+                            now_utc=now_utc,
+                        )
+                        updated_ids.append(order.id)
+                    except (InsufficientFundsError, InsufficientHoldingsError) as exc:
+                        self._repo.tx_update_order_status(
+                            tx,
+                            user_id=user_id,
+                            order_id=order.id,
+                            filled_quantity=order.filled_quantity,
+                            status=OrderStatus.REJECTED,
+                            rejection_reason=str(exc),
+                            now_utc=now_utc,
+                        )
+                        updated_ids.append(order.id)
+
+                for oid in updated_ids:
+                    updated_records.append(self._repo.tx_get_order(tx, user_id, oid))
+
+        return updated_records
+
+    def build_portfolio_analytics(
+        self,
+        user_id: str,
+        portfolio_id: str,
+        *,
+        ai_insights: Sequence[str] = (),
+    ) -> PortfolioAnalyticsResponse:
+        """Compute quantitative KPIs, equity curve, sector exposure, and strategy/mistake attribution."""
+        portfolio = self._repo.get_portfolio(user_id, portfolio_id)
+        summary, position_views, _ = self.build_portfolio_summary(
+            user_id, portfolio_id
+        )
+        executions = self._repo.list_executions(user_id, portfolio_id)
+        raw_orders = self._repo.list_raw_orders(user_id, portfolio_id)
+        journal_entries = self._repo.list_journal_entries(
+            user_id, portfolio_id=portfolio_id
+        )
+        strategy_names = {s.id: s.name for s in self._repo.list_strategies(user_id)}
+        funds_agg = self._repo.get_funds_aggregates(user_id, portfolio_id)
+
+        sell_executions = [
+            ex for ex in executions if ex["side"] == OrderSide.SELL
+        ]
+        trade_pnls = [ex["realized_net_pnl"] for ex in sell_executions]
+        total_costs_list = [ex["total_charges"] for ex in executions]
+
+        # Build chronological equity curve from portfolio creation + execution checkpoints + live MTM
+        ledger_items = list(
+            reversed(self._repo.list_funds_ledger(user_id, portfolio_id, limit=1000))
+        )
+
+        running_cash = portfolio["initial_capital"]
+        open_qty: dict[str, Decimal] = {}
+        last_price_by_sym: dict[str, Decimal] = {}
+        equity_series: list[tuple[datetime, Decimal]] = [
+            (portfolio["created_at"], _q2(portfolio["initial_capital"]))
+        ]
+
+        # Interleave DEPOSIT/WITHDRAW and executions chronologically
+        events: list[tuple[datetime, str, Any]] = []
+        for item in ledger_items:
+            if item.entry_type in ("DEPOSIT", "WITHDRAW"):
+                events.append((item.created_at, "LEDGER", item))
+        for ex in executions:
+            events.append((ex["executed_at"], "EXEC", ex))
+        events.sort(key=lambda ev: ev[0])
+
+        for ts, kind, obj in events:
+            if kind == "LEDGER":
+                if obj.entry_type == "DEPOSIT":
+                    running_cash = _q2(running_cash + obj.amount)
+                else:
+                    running_cash = _q2(running_cash - obj.amount)
+            else:
+                sym = obj["symbol"]
+                last_price_by_sym[sym] = obj["fill_price"]
+                turnover = _q2(obj["fill_qty"] * obj["fill_price"])
+                if obj["side"] == OrderSide.BUY:
+                    running_cash = _q2(running_cash - turnover - obj["total_charges"])
+                    open_qty[sym] = _q4(open_qty.get(sym, ZERO_4DP) + obj["fill_qty"])
+                else:
+                    running_cash = _q2(running_cash + turnover - obj["total_charges"])
+                    rem = _q4(open_qty.get(sym, ZERO_4DP) - obj["fill_qty"])
+                    if rem <= ZERO_4DP:
+                        open_qty.pop(sym, None)
+                    else:
+                        open_qty[sym] = rem
+
+            open_mv = sum(
+                (
+                    _q2(qty * last_price_by_sym.get(sym, ZERO_4DP))
+                    for sym, qty in open_qty.items()
+                ),
+                ZERO_2DP,
+            )
+            equity_series.append((ts, _q2(running_cash + open_mv)))
+
+        now_utc = datetime.now(timezone.utc)
+        if not equity_series or now_utc >= equity_series[-1][0]:
+            equity_series.append((now_utc, summary.net_equity))
+
+        effective_initial = (
+            portfolio["initial_capital"]
+            + funds_agg["deposits"]
+            - funds_agg["withdrawals"]
+        )
+        if effective_initial <= ZERO_2DP:
+            effective_initial = portfolio["initial_capital"]
+
+        metrics, equity_curve = compute_performance_metrics(
+            trade_pnls=trade_pnls,
+            total_costs_list=total_costs_list,
+            initial_capital=effective_initial,
+            equity_series=equity_series,
+            timeframe="1d",
+        )
+
+        sector_exposure: dict[str, Decimal] = {}
+        if summary.net_equity > ZERO_2DP:
+            sector_mv: dict[str, Decimal] = {}
+            for pv in position_views:
+                sector_mv[pv.sector] = sector_mv.get(pv.sector, ZERO_2DP) + pv.market_value
+            for sec, mv in sorted(sector_mv.items()):
+                sector_exposure[sec] = _q2((mv / summary.net_equity) * HUNDRED)
+
+        current_streak, max_streak = detect_consecutive_losses(trade_pnls)
+
+        order_strategy_map: dict[str, Optional[str]] = {
+            o["id"]: o["strategy_id"] for o in raw_orders
+        }
+        for je in journal_entries:
+            if je.order_id and je.strategy_id and not order_strategy_map.get(je.order_id):
+                order_strategy_map[je.order_id] = je.strategy_id
+
+        strat_buckets: dict[str, list[Decimal]] = {}
+        for ex in sell_executions:
+            sid = order_strategy_map.get(ex["order_id"]) or "UNASSIGNED"
+            strat_buckets.setdefault(sid, []).append(ex["realized_net_pnl"])
+
+        strategy_attribution: list[dict[str, Any]] = []
+        for sid, pnls in strat_buckets.items():
+            wins = sum(1 for p in pnls if p > ZERO_2DP)
+            cnt = len(pnls)
+            wr = _q2((Decimal(wins) / Decimal(cnt)) * HUNDRED) if cnt else ZERO_2DP
+            strategy_attribution.append(
+                {
+                    "strategy_id": None if sid == "UNASSIGNED" else sid,
+                    "strategy_name": (
+                        "Unassigned"
+                        if sid == "UNASSIGNED"
+                        else strategy_names.get(sid, "Deleted Strategy")
+                    ),
+                    "trades": cnt,
+                    "wins": wins,
+                    "win_rate_pct": float(wr),
+                    "net_pnl": float(_q2(sum(pnls, ZERO_2DP))),
+                }
+            )
+        strategy_attribution.sort(key=lambda item: (-item["net_pnl"], -item["trades"]))
+
+        order_pnl_map: dict[str, Decimal] = {}
+        for ex in sell_executions:
+            order_pnl_map[ex["order_id"]] = _q2(
+                order_pnl_map.get(ex["order_id"], ZERO_2DP) + ex["realized_net_pnl"]
+            )
+
+        mistake_buckets: dict[str, list[Decimal]] = {}
+        for je in journal_entries:
+            if not je.mistake_tags:
+                continue
+            pnl = (
+                je.realized_net_pnl
+                if je.realized_net_pnl is not None
+                else (
+                    order_pnl_map.get(je.order_id, ZERO_2DP)
+                    if je.order_id
+                    else ZERO_2DP
+                )
+            )
+            for tag in je.mistake_tags:
+                mistake_buckets.setdefault(tag, []).append(pnl)
+
+        mistake_cost_breakdown: list[dict[str, Any]] = []
+        for tag, pnls in mistake_buckets.items():
+            net_sum = _q2(sum(pnls, ZERO_2DP))
+            cost_inr = _q2(sum((abs(p) for p in pnls if p < ZERO_2DP), ZERO_2DP))
+            mistake_cost_breakdown.append(
+                {
+                    "mistake_tag": tag,
+                    "occurrences": len(pnls),
+                    "net_pnl": float(net_sum),
+                    "cost_inr": float(cost_inr),
+                }
+            )
+        mistake_cost_breakdown.sort(
+            key=lambda item: (-item["cost_inr"], -item["occurrences"], item["mistake_tag"])
+        )
+
+        return PortfolioAnalyticsResponse(
+            portfolio_id=portfolio_id,
+            metrics=metrics,
+            equity_curve=equity_curve,
+            sector_exposure=sector_exposure,
+            consecutive_losses=current_streak,
+            max_consecutive_losses=max_streak,
+            strategy_attribution=strategy_attribution,
+            mistake_cost_breakdown=mistake_cost_breakdown,
+            ai_insights=list(ai_insights),
+        )

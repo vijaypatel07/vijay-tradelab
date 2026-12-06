@@ -1,0 +1,584 @@
+import {
+  getLocalAccountToken,
+  getLocalDevUserId,
+  getSupabaseAccessToken,
+  isSupabaseConfigured,
+} from "@/lib/supabase";
+import type {
+  AIAssistantQueryRequest,
+  AIAssistantQueryResponse,
+  AccountAuthResponse,
+  AccountLoginRequest,
+  AccountRegisterRequest,
+  AlertCreateRequest,
+  AlertEvaluationResponse,
+  AlertRecord,
+  BacktestRunRequest,
+  BacktestRunResult,
+  CandleSeriesResponse,
+  Exchange,
+  FundsAdjustmentRequest,
+  FundsLedgerItem,
+  HealthStatus,
+  JournalEntryCreateRequest,
+  JournalEntryRecord,
+  JournalEntryUpdateRequest,
+  OrderPlaceRequest,
+  OrderPreviewRequest,
+  OrderPreviewResponse,
+  OrderRecord,
+  PortfolioAnalyticsResponse,
+  PortfolioCreateRequest,
+  PortfolioSummary,
+  PortfolioWorkspaceResponse,
+  ProviderHealthItem,
+  PublicAccountSummary,
+  QuoteSnapshot,
+  ScannerHit,
+  ScannerRequest,
+  StrategyCreateRequest,
+  StrategyRecord,
+  SymbolSearchItem,
+  UserProfileSettingsResponse,
+  UserProfileSettingsUpdateRequest,
+  WatchlistAddItemRequest,
+  WatchlistCreateRequest,
+  WatchlistItemRecord,
+  WatchlistRecord,
+} from "@/types/api";
+
+const BASE_URL = (
+  process.env.NEXT_PUBLIC_QUANT_API_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+export type ApiErrorCode =
+  | "MARKET_DATA_UNAVAILABLE"
+  | "QUANT_ENGINE_COLD_START"
+  | "UNAUTHORIZED"
+  | "VALIDATION_ERROR"
+  | "NETWORK_ERROR"
+  | "HTTP_ERROR";
+
+export class ApiError extends Error {
+  status: number;
+  code: ApiErrorCode;
+  detail: string;
+  retryable: boolean;
+
+  constructor(
+    message: string,
+    options: {
+      status?: number;
+      code?: ApiErrorCode;
+      detail?: string;
+      retryable?: boolean;
+    } = {}
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = options.status ?? 0;
+    this.code = options.code ?? "HTTP_ERROR";
+    this.detail = options.detail ?? message;
+    this.retryable = options.retryable ?? false;
+  }
+}
+
+type ColdStartListener = (waking: boolean) => void;
+const coldStartListeners = new Set<ColdStartListener>();
+
+export function subscribeColdStart(listener: ColdStartListener): () => void {
+  coldStartListeners.add(listener);
+  return () => {
+    coldStartListeners.delete(listener);
+  };
+}
+
+function notifyColdStart(waking: boolean) {
+  coldStartListeners.forEach((fn) => fn(waking));
+}
+
+function parseFastApiErrorDetail(payload: unknown, fallbackStatusText: string): {
+  code?: string;
+  detail: string;
+} {
+  if (!payload || typeof payload !== "object") {
+    return { detail: fallbackStatusText || "Unexpected server response." };
+  }
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.detail === "string") {
+    return {
+      code: typeof obj.code === "string" ? obj.code : undefined,
+      detail: obj.detail,
+    };
+  }
+  if (obj.detail && typeof obj.detail === "object" && !Array.isArray(obj.detail)) {
+    const inner = obj.detail as Record<string, unknown>;
+    return {
+      code: typeof inner.code === "string" ? inner.code : undefined,
+      detail:
+        typeof inner.message === "string"
+          ? inner.message
+          : typeof inner.detail === "string"
+            ? inner.detail
+            : JSON.stringify(inner),
+    };
+  }
+  if (Array.isArray(obj.detail)) {
+    const msgs = obj.detail
+      .map((item) => {
+        if (item && typeof item === "object") {
+          const entry = item as Record<string, unknown>;
+          const loc = Array.isArray(entry.loc) ? entry.loc.slice(1).join(".") : "";
+          const msg = typeof entry.msg === "string" ? entry.msg : JSON.stringify(entry);
+          return loc ? `${loc}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .join(" | ");
+    return { detail: msgs || fallbackStatusText };
+  }
+  if (typeof obj.message === "string") {
+    return { detail: obj.message };
+  }
+  return { detail: fallbackStatusText || "Request failed." };
+}
+
+interface RequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  const { body, timeoutMs = 20000, headers: customHeaders, ...rest } = options;
+
+  const headers = new Headers(customHeaders);
+  if (body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (isSupabaseConfigured()) {
+    const token = await getSupabaseAccessToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+  } else {
+    const localToken = getLocalAccountToken();
+    if (localToken) {
+      headers.set("Authorization", `Bearer ${localToken}`);
+    } else {
+      headers.set("X-Dev-User-Id", getLocalDevUserId());
+    }
+  }
+
+  const controller = new AbortController();
+  const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+  let coldStartMarked = false;
+  const coldStartTimer = setTimeout(() => {
+    coldStartMarked = true;
+    notifyColdStart(true);
+  }, 2200);
+
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${BASE_URL}${normalizedPath}`;
+
+  try {
+    const response = await fetch(url, {
+      ...rest,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+
+    if (coldStartMarked) {
+      notifyColdStart(false);
+    }
+
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { detail: text };
+      }
+    }
+
+    if (!response.ok) {
+      const { code, detail } = parseFastApiErrorDetail(parsed, response.statusText);
+      const isMarketUnavailable =
+        response.status === 503 &&
+        (code === "MARKET_DATA_UNAVAILABLE" ||
+          detail.toUpperCase().includes("MARKET_DATA_UNAVAILABLE"));
+
+      if (isMarketUnavailable) {
+        throw new ApiError(detail, {
+          status: 503,
+          code: "MARKET_DATA_UNAVAILABLE",
+          detail,
+          retryable: true,
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new ApiError(detail || "Authentication required.", {
+          status: response.status,
+          code: "UNAUTHORIZED",
+          detail,
+          retryable: false,
+        });
+      }
+      if (response.status === 422 || response.status === 400) {
+        throw new ApiError(detail, {
+          status: response.status,
+          code: "VALIDATION_ERROR",
+          detail,
+          retryable: false,
+        });
+      }
+      throw new ApiError(detail, {
+        status: response.status,
+        code: "HTTP_ERROR",
+        detail,
+        retryable: response.status >= 500,
+      });
+    }
+
+    return parsed as T;
+  } catch (err) {
+    if (coldStartMarked) {
+      notifyColdStart(false);
+    }
+    if (err instanceof ApiError) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(
+        "Quant Engine took too long to respond (possible cloud cold start). Please retry.",
+        {
+          status: 504,
+          code: "QUANT_ENGINE_COLD_START",
+          detail: "Request timed out while waking the FastAPI Quant Engine.",
+          retryable: true,
+        }
+      );
+    }
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "Cannot reach Quant Engine. Ensure FastAPI is running on port 8000.";
+    throw new ApiError(msg, {
+      status: 0,
+      code: "NETWORK_ERROR",
+      detail: `${msg} (Target: ${BASE_URL})`,
+      retryable: true,
+    });
+  } finally {
+    clearTimeout(timeoutTimer);
+    clearTimeout(coldStartTimer);
+  }
+}
+
+export const quantApi = {
+  async health(): Promise<HealthStatus> {
+    try {
+      return await apiFetch<HealthStatus>("/api/v1/health", { timeoutMs: 12000 });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return apiFetch<HealthStatus>("/health", { timeoutMs: 12000 });
+      }
+      throw err;
+    }
+  },
+
+  // --- Market Data ---
+  getQuote(symbol: string, exchange: Exchange = "NSE"): Promise<QuoteSnapshot> {
+    const params = new URLSearchParams({ exchange });
+    return apiFetch<QuoteSnapshot>(
+      `/api/v1/market/quote/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`
+    );
+  },
+
+  getCandles(
+    symbol: string,
+    timeframe = "1d",
+    bars = 240,
+    exchange: Exchange = "NSE"
+  ): Promise<CandleSeriesResponse> {
+    const params = new URLSearchParams({
+      timeframe,
+      bars: String(bars),
+      exchange,
+    });
+    return apiFetch<CandleSeriesResponse>(
+      `/api/v1/market/candles/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`
+    );
+  },
+
+  searchSymbols(query: string): Promise<SymbolSearchItem[]> {
+    const params = new URLSearchParams({ q: query });
+    return apiFetch<SymbolSearchItem[]>(`/api/v1/market/search?${params.toString()}`);
+  },
+
+  getProviderStatus(): Promise<ProviderHealthItem[]> {
+    return apiFetch<ProviderHealthItem[]>("/api/v1/market/provider-status");
+  },
+
+  // --- Portfolios & Funds ---
+  listPortfolios(): Promise<PortfolioSummary[]> {
+    return apiFetch<PortfolioSummary[]>("/api/v1/portfolios");
+  },
+
+  createPortfolio(payload: PortfolioCreateRequest): Promise<PortfolioSummary> {
+    return apiFetch<PortfolioSummary>("/api/v1/portfolios", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  getPortfolioSummary(portfolioId: string): Promise<PortfolioWorkspaceResponse> {
+    return apiFetch<PortfolioWorkspaceResponse>(
+      `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/summary`
+    );
+  },
+
+  getFundsLedger(portfolioId: string): Promise<FundsLedgerItem[]> {
+    return apiFetch<FundsLedgerItem[]>(
+      `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/funds`
+    );
+  },
+
+  adjustFunds(
+    portfolioId: string,
+    payload: FundsAdjustmentRequest
+  ): Promise<FundsLedgerItem> {
+    return apiFetch<FundsLedgerItem>(
+      `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/funds`,
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+  },
+
+  // --- Orders & Execution ---
+  previewOrder(payload: OrderPreviewRequest): Promise<OrderPreviewResponse> {
+    return apiFetch<OrderPreviewResponse>("/api/v1/orders/preview", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  placeOrder(payload: OrderPlaceRequest): Promise<OrderRecord> {
+    return apiFetch<OrderRecord>("/api/v1/orders", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  listOrders(portfolioId?: string): Promise<OrderRecord[]> {
+    const qs = portfolioId
+      ? `?${new URLSearchParams({ portfolio_id: portfolioId }).toString()}`
+      : "";
+    return apiFetch<OrderRecord[]>(`/api/v1/orders${qs}`);
+  },
+
+  cancelOrder(orderId: string): Promise<OrderRecord> {
+    return apiFetch<OrderRecord>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/cancel`,
+      { method: "POST" }
+    );
+  },
+
+  processRestingOrders(
+    portfolioId?: string
+  ): Promise<OrderRecord[] | { updated?: number; orders?: OrderRecord[] }> {
+    const qs = portfolioId
+      ? `?${new URLSearchParams({ portfolio_id: portfolioId }).toString()}`
+      : "";
+    return apiFetch(`/api/v1/orders/process-resting${qs}`, {
+      method: "POST",
+    });
+  },
+
+  // --- Strategies & Journal ---
+  listStrategies(): Promise<StrategyRecord[]> {
+    return apiFetch<StrategyRecord[]>("/api/v1/strategies");
+  },
+
+  createStrategy(payload: StrategyCreateRequest): Promise<StrategyRecord> {
+    return apiFetch<StrategyRecord>("/api/v1/strategies", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  listJournalEntries(params?: {
+    portfolio_id?: string;
+    symbol?: string;
+  }): Promise<JournalEntryRecord[]> {
+    const sp = new URLSearchParams();
+    if (params?.portfolio_id) sp.set("portfolio_id", params.portfolio_id);
+    if (params?.symbol) sp.set("symbol", params.symbol);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiFetch<JournalEntryRecord[]>(`/api/v1/journal${qs}`);
+  },
+
+  createJournalEntry(
+    payload: JournalEntryCreateRequest
+  ): Promise<JournalEntryRecord> {
+    return apiFetch<JournalEntryRecord>("/api/v1/journal", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  updateJournalEntry(
+    entryId: string,
+    payload: JournalEntryUpdateRequest
+  ): Promise<JournalEntryRecord> {
+    return apiFetch<JournalEntryRecord>(
+      `/api/v1/journal/${encodeURIComponent(entryId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+      }
+    );
+  },
+
+  // --- Quant Analytics & Backtesting ---
+  getAnalytics(portfolioId: string): Promise<PortfolioAnalyticsResponse> {
+    return apiFetch<PortfolioAnalyticsResponse>(
+      `/api/v1/analytics/${encodeURIComponent(portfolioId)}`,
+      { timeoutMs: 25000 }
+    );
+  },
+
+  runBacktest(payload: BacktestRunRequest): Promise<BacktestRunResult> {
+    return apiFetch<BacktestRunResult>("/api/v1/backtests/run", {
+      method: "POST",
+      body: payload,
+      timeoutMs: 45000,
+    });
+  },
+
+  listBacktests(): Promise<BacktestRunResult[]> {
+    return apiFetch<BacktestRunResult[]>("/api/v1/backtests");
+  },
+
+  getBacktest(runId: string): Promise<BacktestRunResult> {
+    return apiFetch<BacktestRunResult>(
+      `/api/v1/backtests/${encodeURIComponent(runId)}`
+    );
+  },
+
+  // --- Scanner, Watchlists & Alerts ---
+  runScanner(payload: ScannerRequest): Promise<ScannerHit[]> {
+    return apiFetch<ScannerHit[]>("/api/v1/scanner/run", {
+      method: "POST",
+      body: payload,
+      timeoutMs: 35000,
+    });
+  },
+
+  listWatchlists(): Promise<WatchlistRecord[]> {
+    return apiFetch<WatchlistRecord[]>("/api/v1/watchlists");
+  },
+
+  createWatchlist(payload: WatchlistCreateRequest): Promise<WatchlistRecord> {
+    return apiFetch<WatchlistRecord>("/api/v1/watchlists", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  addWatchlistItem(
+    watchlistId: string,
+    payload: WatchlistAddItemRequest
+  ): Promise<WatchlistItemRecord | WatchlistRecord> {
+    return apiFetch<WatchlistItemRecord | WatchlistRecord>(
+      `/api/v1/watchlists/${encodeURIComponent(watchlistId)}/items`,
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+  },
+
+  removeWatchlistItem(watchlistId: string, symbol: string): Promise<void> {
+    return apiFetch<void>(
+      `/api/v1/watchlists/${encodeURIComponent(watchlistId)}/items/${encodeURIComponent(symbol)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  listAlerts(): Promise<AlertRecord[]> {
+    return apiFetch<AlertRecord[]>("/api/v1/alerts");
+  },
+
+  createAlert(payload: AlertCreateRequest): Promise<AlertRecord> {
+    return apiFetch<AlertRecord>("/api/v1/alerts", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  deleteAlert(alertId: string): Promise<void> {
+    return apiFetch<void>(`/api/v1/alerts/${encodeURIComponent(alertId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  evaluateAlerts(): Promise<AlertEvaluationResponse> {
+    return apiFetch<AlertEvaluationResponse>("/api/v1/alerts/evaluate", {
+      method: "POST",
+    });
+  },
+
+  // --- Grounded Read-Only AI Research Assistant ---
+  queryAIAssistant(
+    payload: AIAssistantQueryRequest
+  ): Promise<AIAssistantQueryResponse> {
+    return apiFetch<AIAssistantQueryResponse>("/api/v1/ai-assistant/query", {
+      method: "POST",
+      body: payload,
+      timeoutMs: 30000,
+    });
+  },
+
+  // --- Dedicated Multi-User Accounts & Per-User Saved Preferences ---
+  registerAccount(
+    payload: AccountRegisterRequest
+  ): Promise<AccountAuthResponse> {
+    return apiFetch<AccountAuthResponse>("/api/v1/auth/register", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  loginAccount(payload: AccountLoginRequest): Promise<AccountAuthResponse> {
+    return apiFetch<AccountAuthResponse>("/api/v1/auth/login", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  listLocalAccounts(): Promise<PublicAccountSummary[]> {
+    return apiFetch<PublicAccountSummary[]>("/api/v1/auth/accounts");
+  },
+
+  getProfileSettings(): Promise<UserProfileSettingsResponse> {
+    return apiFetch<UserProfileSettingsResponse>("/api/v1/profile/settings");
+  },
+
+  updateProfileSettings(
+    payload: UserProfileSettingsUpdateRequest
+  ): Promise<UserProfileSettingsResponse> {
+    return apiFetch<UserProfileSettingsResponse>("/api/v1/profile/settings", {
+      method: "PATCH",
+      body: payload,
+    });
+  },
+};
