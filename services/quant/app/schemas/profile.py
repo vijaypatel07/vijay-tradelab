@@ -11,11 +11,15 @@ from app.schemas.common import ChargeProfile, StrictBaseModel
 
 DEFAULT_TAB_ORDER: tuple[str, ...] = (
     "overview",
+    "markets",
+    "watchlist",
     "desk",
+    "portfolio",
+    "history",
     "journal",
-    "backtest",
     "scanner",
     "analytics",
+    "backtest",
     "settings",
 )
 VALID_TAB_IDS = frozenset(DEFAULT_TAB_ORDER)
@@ -72,7 +76,10 @@ class UserPreferences(StrictBaseModel):
     )
     default_charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
     default_slippage_bps: Decimal = Field(ge=0, le=200, default=Decimal("5.00"))
-    default_timeframe: Literal["5m", "15m", "1h", "1d"] = "1d"
+    default_timeframe: Literal["5m", "15m", "1h", "1d", "1wk", "1mo"] = "1d"
+    default_order_type: Literal["MARKET", "LIMIT", "STOP", "STOP_LIMIT"] = "MARKET"
+    data_refresh_seconds: int = Field(ge=0, le=300, default=30)
+    notifications_enabled: bool = True
     default_portfolio_id: Optional[str] = None
 
     @field_validator("tab_order")
@@ -127,6 +134,7 @@ class UserProfileSettingsResponse(StrictBaseModel):
     display_name: str
     auth_mode: str
     preferences: UserPreferences
+    created_at: Optional[datetime] = None
     updated_at: datetime
 
 

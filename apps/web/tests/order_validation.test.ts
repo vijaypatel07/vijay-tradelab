@@ -4,6 +4,7 @@ import {
   calculateRiskReward,
   csvEscape,
   formatCompactINR,
+  formatHoldingDuration,
   formatINR,
   formatPct,
   formatSignedINR,
@@ -238,5 +239,44 @@ describe("Risk calculator and R:R helpers", () => {
     const k2 = generateIdempotencyKey();
     expect(k1.length).toBeGreaterThanOrEqual(8);
     expect(k1).not.toBe(k2);
+  });
+
+  it("validates STOP_LIMIT orders and formats positional holding duration", () => {
+    const missingPrices = validateOrderInput({
+      symbol: "TCS",
+      side: "BUY",
+      orderType: "STOP_LIMIT",
+      quantity: 5,
+      stopPrice: null,
+      limitPrice: 0,
+    });
+    expect(missingPrices.valid).toBe(false);
+    expect(missingPrices.errors).toContain(
+      "Stop trigger price must be greater than ₹0 for STOP_LIMIT orders."
+    );
+    expect(missingPrices.errors).toContain(
+      "Limit price must be greater than ₹0 for STOP_LIMIT orders."
+    );
+
+    const validStopLimit = validateOrderInput({
+      symbol: "TCS",
+      side: "BUY",
+      orderType: "STOP_LIMIT",
+      quantity: 5,
+      stopPrice: 3820,
+      limitPrice: 3850,
+      plannedSl: 3700,
+      plannedTarget: 4100,
+    });
+    expect(validStopLimit.valid).toBe(true);
+
+    const dur = formatHoldingDuration(90, 6);
+    expect(dur.progressPct).toBe(50);
+    expect(dur.targetLabel).toBe("6 months goal");
+    expect(dur.statusText).toContain("50%");
+
+    const flex = formatHoldingDuration(0, null);
+    expect(flex.heldLabel).toBe("Opened today");
+    expect(flex.targetLabel).toBeNull();
   });
 });

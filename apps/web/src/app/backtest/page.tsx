@@ -39,6 +39,11 @@ const TEMPLATE_INFO: Record<
     description:
       "Buys when Fast EMA crosses above Slow EMA; exits on reverse cross, SL, or Target.",
   },
+  SMA_CROSS: {
+    label: "SMA Crossover (Positional Golden Cross)",
+    description:
+      "Buys when Fast SMA crosses above Slow SMA for multi-month positional trends.",
+  },
   RSI_MEAN_REVERSION: {
     label: "RSI Mean Reversion",
     description:
@@ -53,6 +58,11 @@ const TEMPLATE_INFO: Record<
     label: "20-Day High Breakout",
     description:
       "Enters when Close breaks above trailing 20-bar high (evaluated strictly at t+1 Open).",
+  },
+  BOLLINGER_MEAN_REVERSION: {
+    label: "Bollinger Bands Mean Reversion",
+    description:
+      "Buys dips below lower Bollinger Band (20, 2σ) and exits near upper band or SL/Target.",
   },
 };
 
@@ -177,9 +187,15 @@ export default function BacktestLabPage() {
     if (template === "EMA_CROSS") {
       params.fast_period = Number(fastEma) || 20;
       params.slow_period = Number(slowEma) || 50;
+    } else if (template === "SMA_CROSS") {
+      params.sma_fast_period = Number(fastEma) || 20;
+      params.sma_slow_period = Number(slowEma) || 50;
     } else if (template === "RSI_MEAN_REVERSION") {
       params.oversold = Number(rsiOversold) || 35;
       params.overbought = Number(rsiOverbought) || 65;
+    } else if (template === "BOLLINGER_MEAN_REVERSION") {
+      params.bb_period = 20;
+      params.bb_std = "2.0";
     }
 
     setRunning(true);
@@ -511,7 +527,9 @@ export default function BacktestLabPage() {
                   onChange={(e) => setTimeframe(e.target.value)}
                   className="input-terminal w-full px-2 py-1.5"
                 >
-                  <option value="1d">1d (2Y+)</option>
+                  <option value="1d">1d (Daily Positional)</option>
+                  <option value="1wk">1wk (Weekly Multi-Month)</option>
+                  <option value="1mo">1mo (Monthly Long-Term)</option>
                   <option value="1h">1h</option>
                   <option value="15m">15m</option>
                 </select>
@@ -531,6 +549,33 @@ export default function BacktestLabPage() {
                   <option value="NSE_MIS">NSE_MIS</option>
                   <option value="RAW">RAW</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+              <span className="text-ink-muted">Date Window Presets</span>
+              <div className="flex gap-1">
+                {[
+                  { label: "1Y", years: 1 },
+                  { label: "2Y", years: 2 },
+                  { label: "5Y", years: 5 },
+                  { label: "10Y", years: 10 },
+                ].map((rng) => (
+                  <button
+                    key={rng.label}
+                    type="button"
+                    onClick={() => {
+                      const e = new Date();
+                      const s = new Date();
+                      s.setFullYear(e.getFullYear() - rng.years);
+                      setStartDate(s.toISOString().slice(0, 10));
+                      setEndDate(e.toISOString().slice(0, 10));
+                    }}
+                    className="rounded border border-subtle bg-elevated px-1.5 py-0.5 font-mono text-ink-secondary hover:border-brand/50 hover:text-brand"
+                  >
+                    {rng.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -558,6 +603,33 @@ export default function BacktestLabPage() {
                   className="input-terminal num-mono w-full px-2 py-1.5"
                   required
                 />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+              <span className="text-ink-muted">Date Window Presets</span>
+              <div className="flex gap-1">
+                {[
+                  { label: "1Y", years: 1 },
+                  { label: "2Y", years: 2 },
+                  { label: "5Y", years: 5 },
+                  { label: "10Y", years: 10 },
+                ].map((rng) => (
+                  <button
+                    key={rng.label}
+                    type="button"
+                    onClick={() => {
+                      const e = new Date();
+                      const s = new Date();
+                      s.setFullYear(e.getFullYear() - rng.years);
+                      setStartDate(s.toISOString().slice(0, 10));
+                      setEndDate(e.toISOString().slice(0, 10));
+                    }}
+                    className="rounded border border-subtle bg-elevated px-1.5 py-0.5 font-mono text-ink-secondary hover:border-brand/50 hover:text-brand"
+                  >
+                    {rng.label}
+                  </button>
+                ))}
               </div>
             </div>
 

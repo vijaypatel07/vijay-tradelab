@@ -237,6 +237,14 @@ export function validateOrderInput(input: OrderValidationInput): {
       errors.push("Stop trigger price must be greater than ₹0 for STOP orders.");
     }
   }
+  if (input.orderType === "STOP_LIMIT") {
+    if (!input.stopPrice || !Number.isFinite(input.stopPrice) || input.stopPrice <= 0) {
+      errors.push("Stop trigger price must be greater than ₹0 for STOP_LIMIT orders.");
+    }
+    if (!input.limitPrice || !Number.isFinite(input.limitPrice) || input.limitPrice <= 0) {
+      errors.push("Limit price must be greater than ₹0 for STOP_LIMIT orders.");
+    }
+  }
   if (input.maxFillPct !== undefined) {
     if (!Number.isFinite(input.maxFillPct) || input.maxFillPct <= 0 || input.maxFillPct > 100) {
       errors.push("Max fill % must be between 1 and 100.");
@@ -244,7 +252,7 @@ export function validateOrderInput(input: OrderValidationInput): {
   }
 
   const entryRef =
-    input.orderType === "LIMIT" && input.limitPrice
+    (input.orderType === "LIMIT" || input.orderType === "STOP_LIMIT") && input.limitPrice
       ? input.limitPrice
       : input.orderType === "STOP" && input.stopPrice
         ? input.stopPrice
@@ -309,4 +317,43 @@ export function downloadCSV(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Format positional holding duration cleanly, comparing days held vs intended months target.
+ */
+export function formatHoldingDuration(
+  daysHeld: number | null | undefined,
+  intendedMonths: number | null | undefined
+): {
+  heldLabel: string;
+  targetLabel: string | null;
+  progressPct: number;
+  statusText: string;
+} {
+  const days = Math.max(0, Number(daysHeld ?? 0));
+  const heldLabel =
+    days >= 30
+      ? `${(days / 30).toFixed(1)} mo (${days}d)`
+      : days === 0
+        ? "Opened today"
+        : `${days} day${days === 1 ? "" : "s"}`;
+
+  if (!intendedMonths || intendedMonths <= 0) {
+    return {
+      heldLabel,
+      targetLabel: null,
+      progressPct: 0,
+      statusText: "Flexible positional horizon",
+    };
+  }
+
+  const targetDays = intendedMonths * 30;
+  const progressPct = Math.min(100, Math.round((days / targetDays) * 100));
+  const targetLabel = `${intendedMonths} month${intendedMonths === 1 ? "" : "s"} goal`;
+  const statusText =
+    days >= targetDays
+      ? `Reached ${intendedMonths}m target (${days}d held)`
+      : `${progressPct}% of ${intendedMonths}m target`;
+  return { heldLabel, targetLabel, progressPct, statusText };
 }

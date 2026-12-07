@@ -23,12 +23,16 @@ import type {
   JournalEntryCreateRequest,
   JournalEntryRecord,
   JournalEntryUpdateRequest,
+  MarketOverviewResponse,
+  MarketStatusInfo,
   OrderPlaceRequest,
   OrderPreviewRequest,
   OrderPreviewResponse,
   OrderRecord,
   PortfolioAnalyticsResponse,
   PortfolioCreateRequest,
+  PortfolioResetRequest,
+  PortfolioResetResponse,
   PortfolioSummary,
   PortfolioWorkspaceResponse,
   ProviderHealthItem,
@@ -39,12 +43,15 @@ import type {
   StrategyCreateRequest,
   StrategyRecord,
   SymbolSearchItem,
+  TradeHistoryResponse,
   UserProfileSettingsResponse,
   UserProfileSettingsUpdateRequest,
   WatchlistAddItemRequest,
   WatchlistCreateRequest,
   WatchlistItemRecord,
   WatchlistRecord,
+  WatchlistReorderRequest,
+  WatchlistUpdateRequest,
 } from "@/types/api";
 
 export function getApiBaseUrl(): string {
@@ -337,21 +344,60 @@ export const quantApi = {
     symbol: string,
     timeframe = "1d",
     bars = 240,
-    exchange: Exchange = "NSE"
+    exchange: Exchange = "NSE",
+    options?: { start_date?: string; end_date?: string }
   ): Promise<CandleSeriesResponse> {
     const params = new URLSearchParams({
       timeframe,
       bars: String(bars),
       exchange,
     });
+    if (options?.start_date) params.set("start_date", options.start_date);
+    if (options?.end_date) params.set("end_date", options.end_date);
     return apiFetch<CandleSeriesResponse>(
       `/api/v1/market/candles/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`
     );
   },
 
-  searchSymbols(query: string): Promise<SymbolSearchItem[]> {
-    const params = new URLSearchParams({ q: query });
+  searchSymbols(
+    query: string,
+    exchange: Exchange = "NSE",
+    limit = 25,
+    includeQuotes = false
+  ): Promise<SymbolSearchItem[]> {
+    const params = new URLSearchParams({
+      q: query,
+      exchange,
+      limit: String(limit),
+      include_quotes: includeQuotes ? "true" : "false",
+    });
     return apiFetch<SymbolSearchItem[]>(`/api/v1/market/search?${params.toString()}`);
+  },
+
+  getMarketStatus(exchange: Exchange = "NSE"): Promise<MarketStatusInfo> {
+    return apiFetch<MarketStatusInfo>(
+      `/api/v1/market/status?${new URLSearchParams({ exchange }).toString()}`
+    );
+  },
+
+  getMarketOverview(): Promise<MarketOverviewResponse> {
+    return apiFetch<MarketOverviewResponse>("/api/v1/market/overview", {
+      timeoutMs: 25000,
+    });
+  },
+
+  getQuotesBatch(
+    symbols: string[],
+    exchange: Exchange = "NSE"
+  ): Promise<QuoteSnapshot[]> {
+    if (!symbols.length) return Promise.resolve([]);
+    const params = new URLSearchParams({
+      symbols: symbols.join(","),
+      exchange,
+    });
+    return apiFetch<QuoteSnapshot[]>(`/api/v1/market/quotes?${params.toString()}`, {
+      timeoutMs: 20000,
+    });
   },
 
   getProviderStatus(): Promise<ProviderHealthItem[]> {
@@ -392,6 +438,51 @@ export const quantApi = {
         method: "POST",
         body: payload,
       }
+    );
+  },
+
+  resetPortfolio(
+    portfolioId: string,
+    payload: PortfolioResetRequest
+  ): Promise<PortfolioResetResponse> {
+    return apiFetch<PortfolioResetResponse>(
+      `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/reset`,
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+  },
+
+  // --- Permanent Multi-Year Trade History ---
+  getTradeHistory(
+    portfolioId: string,
+    params?: {
+      symbol?: string;
+      side?: string;
+      date_from?: string;
+      date_to?: string;
+      sort_by?: "executed_at" | "realized_net_pnl" | "execution_price" | "quantity" | "symbol";
+      sort_dir?: "asc" | "desc";
+    }
+  ): Promise<TradeHistoryResponse> {
+    const sp = new URLSearchParams({ portfolio_id: portfolioId });
+    if (params?.symbol) sp.set("symbol", params.symbol);
+    if (params?.side) sp.set("side", params.side);
+    if (params?.date_from) sp.set("date_from", params.date_from);
+    if (params?.date_to) sp.set("date_to", params.date_to);
+    if (params?.sort_by) sp.set("sort_by", params.sort_by);
+    if (params?.sort_dir) sp.set("sort_dir", params.sort_dir);
+    return apiFetch<TradeHistoryResponse>(`/api/v1/trades?${sp.toString()}`);
+  },
+
+  getSymbolTradeHistory(
+    symbol: string,
+    portfolioId: string
+  ): Promise<TradeHistoryResponse> {
+    const sp = new URLSearchParams({ portfolio_id: portfolioId });
+    return apiFetch<TradeHistoryResponse>(
+      `/api/v1/trades/symbol/${encodeURIComponent(symbol.trim().toUpperCase())}?${sp.toString()}`
     );
   },
 
@@ -515,8 +606,9 @@ export const quantApi = {
     });
   },
 
-  listWatchlists(): Promise<WatchlistRecord[]> {
-    return apiFetch<WatchlistRecord[]>("/api/v1/watchlists");
+  listWatchlists(includeQuotes = false): Promise<WatchlistRecord[]> {
+    const qs = includeQuotes ? "?include_quotes=true" : "";
+    return apiFetch<WatchlistRecord[]>(`/api/v1/watchlists${qs}`);
   },
 
   createWatchlist(payload: WatchlistCreateRequest): Promise<WatchlistRecord> {
@@ -524,6 +616,32 @@ export const quantApi = {
       method: "POST",
       body: payload,
     });
+  },
+
+  renameWatchlist(
+    watchlistId: string,
+    payload: WatchlistUpdateRequest
+  ): Promise<WatchlistRecord> {
+    return apiFetch<WatchlistRecord>(
+      `/api/v1/watchlists/${encodeURIComponent(watchlistId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+      }
+    );
+  },
+
+  reorderWatchlist(
+    watchlistId: string,
+    payload: WatchlistReorderRequest
+  ): Promise<WatchlistRecord> {
+    return apiFetch<WatchlistRecord>(
+      `/api/v1/watchlists/${encodeURIComponent(watchlistId)}/reorder`,
+      {
+        method: "PUT",
+        body: payload,
+      }
+    );
   },
 
   addWatchlistItem(
@@ -611,6 +729,12 @@ export const quantApi = {
     return apiFetch<UserProfileSettingsResponse>("/api/v1/profile/settings", {
       method: "PATCH",
       body: payload,
+    });
+  },
+
+  exportAccountData(): Promise<Record<string, unknown>> {
+    return apiFetch<Record<string, unknown>>("/api/v1/account/export", {
+      timeoutMs: 30000,
     });
   },
 };

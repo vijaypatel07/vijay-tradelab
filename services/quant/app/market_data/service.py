@@ -7,15 +7,21 @@ import math
 import threading
 import time as time_mod
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Callable, Optional, Protocol, Sequence, runtime_checkable
 
 import pandas as pd
 
 from app.core.config import Settings, get_settings
-from app.market_data.catalog import get_sector, normalize_symbol, resolve_exchange
+from app.market_data.catalog import (
+    INDIAN_INDICES,
+    get_sector,
+    normalize_symbol,
+    resolve_exchange,
+)
 from app.market_data.providers import (
     AngelOneSmartAPIProvider,
     INTRADAY_TIMEFRAMES,
@@ -24,6 +30,7 @@ from app.market_data.providers import (
     TwelveDataProvider,
     UpstoxProvider,
     YFinanceProvider,
+    get_indian_market_status,
     validate_timeframe,
 )
 from app.schemas.common import Exchange, FreshnessTier
@@ -31,6 +38,9 @@ from app.schemas.market import (
     CandleBar,
     CandleSeriesResponse,
     IndicatorPoint,
+    MarketIndexSnapshot,
+    MarketOverviewResponse,
+    MarketStatusInfo,
     ProviderHealthItem,
     QuoteSnapshot,
 )
@@ -102,13 +112,22 @@ def _opt_indicator_decimal(value: Any, places: str) -> Optional[Decimal]:
 
 
 def compute_indicators(bars: Sequence[CandleBar]) -> list[IndicatorPoint]:
-    """Compute EMA20, EMA50, Wilder RSI14, and MACD(12,26,9) aligned to each bar."""
+    """Compute EMA20/50/100/200, SMA20/50/200, Bollinger Bands, Wilder RSI14, and MACD."""
     if not bars:
         return []
 
     close = pd.Series([float(bar.close) for bar in bars], dtype="float64")
     ema20 = close.ewm(span=20, adjust=False, min_periods=20).mean()
     ema50 = close.ewm(span=50, adjust=False, min_periods=50).mean()
+    ema100 = close.ewm(span=100, adjust=False, min_periods=100).mean()
+    ema200 = close.ewm(span=200, adjust=False, min_periods=200).mean()
+
+    sma20 = close.rolling(window=20, min_periods=20).mean()
+    sma50 = close.rolling(window=50, min_periods=50).mean()
+    sma200 = close.rolling(window=200, min_periods=200).mean()
+    std20 = close.rolling(window=20, min_periods=20).std(ddof=0)
+    bb_upper = sma20 + (2.0 * std20)
+    bb_lower = sma20 - (2.0 * std20)
 
     delta = close.diff()
     gain = delta.clip(lower=0.0)
@@ -139,10 +158,18 @@ def compute_indicators(bars: Sequence[CandleBar]) -> list[IndicatorPoint]:
                 ts=bar.ts,
                 ema20=_opt_indicator_decimal(ema20.iloc[idx], "0.01"),
                 ema50=_opt_indicator_decimal(ema50.iloc[idx], "0.01"),
+                ema100=_opt_indicator_decimal(ema100.iloc[idx], "0.01"),
+                ema200=_opt_indicator_decimal(ema200.iloc[idx], "0.01"),
+                sma20=_opt_indicator_decimal(sma20.iloc[idx], "0.01"),
+                sma50=_opt_indicator_decimal(sma50.iloc[idx], "0.01"),
+                sma200=_opt_indicator_decimal(sma200.iloc[idx], "0.01"),
                 rsi14=_opt_indicator_decimal(rsi14.iloc[idx], "0.01"),
                 macd=_opt_indicator_decimal(macd_line.iloc[idx], "0.0001"),
                 macd_signal=_opt_indicator_decimal(macd_signal.iloc[idx], "0.0001"),
                 macd_hist=_opt_indicator_decimal(macd_hist.iloc[idx], "0.0001"),
+                bb_upper=_opt_indicator_decimal(bb_upper.iloc[idx], "0.01"),
+                bb_middle=_opt_indicator_decimal(sma20.iloc[idx], "0.01"),
+                bb_lower=_opt_indicator_decimal(bb_lower.iloc[idx], "0.01"),
             )
         )
     return points
@@ -191,12 +218,14 @@ class MarketDataService:
         self._cache_lock = threading.RLock()
         self._quote_cache: OrderedDict[tuple[str, str], _CacheEntry] = OrderedDict()
         self._candle_cache: OrderedDict[tuple[object, ...], _CacheEntry] = OrderedDict()
+        self._overview_cache: Optional[_CacheEntry] = None
 
     def clear_cache(self) -> None:
         """Clear in-memory quote and candle TTL caches."""
         with self._cache_lock:
             self._quote_cache.clear()
             self._candle_cache.clear()
+            self._overview_cache = None
 
     def _configured_providers(self) -> list[MarketDataProvider]:
         return [provider for provider in self._providers if provider.is_configured()]
@@ -597,15 +626,170 @@ class MarketDataService:
             valid_limit,
         )
         indicators = compute_indicators(candle_bars)
+        mkt_status = get_indian_market_status()
+        last_ts = candle_bars[-1].ts if candle_bars else datetime.now(timezone.utc)
         return CandleSeriesResponse(
             symbol=clean_symbol,
             exchange=effective_exchange,
             timeframe=tf,
             source=source,
             freshness_tier=tier,
+            market_status=str(mkt_status["status"]),
+            last_updated=last_ts,
             bars=candle_bars,
             indicators=indicators,
         )
+
+    def get_market_status(self, exchange: Exchange = Exchange.NSE) -> MarketStatusInfo:
+        """Return current IST market session status."""
+        st = get_indian_market_status()
+        return MarketStatusInfo(
+            exchange=exchange,
+            status=str(st["status"]),
+            is_open=bool(st["is_open"]),
+            reason=str(st["reason"]),
+            ist_time=st["ist_time"],
+            session_window=str(st["session_window"]),
+        )
+
+    def get_quotes_batch(
+        self,
+        items: Sequence[tuple[str, Exchange | str]],
+    ) -> dict[tuple[str, str], QuoteSnapshot]:
+        """Fetch quotes for multiple symbols using cache + batching + concurrent fallback."""
+        results: dict[tuple[str, str], QuoteSnapshot] = {}
+        missing: list[tuple[str, Exchange]] = []
+        seen_keys: set[tuple[str, str]] = set()
+
+        for raw_sym, raw_exch in items:
+            try:
+                exch_arg = _coerce_exchange(raw_exch)
+                clean_sym, _, _ = normalize_symbol(raw_sym, exch_arg)
+                eff_exch = resolve_exchange(raw_sym, exch_arg)
+            except ValueError:
+                continue
+            key = (clean_sym, eff_exch.value)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+
+            cached = self._get_cache(self._quote_cache, key, allow_stale=False)
+            if isinstance(cached, QuoteSnapshot):
+                results[key] = cached.model_copy(update={"cached": True})
+            else:
+                missing.append((clean_sym, eff_exch))
+
+        if not missing:
+            return results
+
+        # Try provider-level batch download when YFinance is the active primary provider
+        configured = self._configured_providers()
+        if configured and isinstance(configured[0], YFinanceProvider) and len(missing) > 1:
+            try:
+                batch_quotes = configured[0].get_quotes_batch(missing)
+                for key, quote in batch_quotes.items():
+                    self._put_cache(self._quote_cache, key, quote, self._quote_ttl_seconds)
+                    results[key] = quote
+                missing = [(sym, exch) for sym, exch in missing if (sym, exch.value) not in results]
+            except Exception:
+                pass
+
+        if missing:
+            max_workers = min(6, len(missing))
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = {
+                    pool.submit(self.get_quote, sym, exch): (sym, exch.value)
+                    for sym, exch in missing
+                }
+                for fut in as_completed(futures):
+                    key = futures[fut]
+                    try:
+                        results[key] = fut.result()
+                    except Exception as exc:
+                        logger.debug("Batch quote skipped %s: %s", key, exc)
+
+        return results
+
+    def get_market_overview(self) -> MarketOverviewResponse:
+        """Return Indian benchmark indices and top liquid movers with honest availability."""
+        now_mono = time_mod.monotonic()
+        with self._cache_lock:
+            if (
+                self._overview_cache is not None
+                and now_mono <= self._overview_cache.expires_at
+                and isinstance(self._overview_cache.value, MarketOverviewResponse)
+            ):
+                return self._overview_cache.value
+
+        status_info = self.get_market_status(Exchange.NSE)
+        mover_symbols: tuple[str, ...] = (
+            "RELIANCE",
+            "HDFCBANK",
+            "ICICIBANK",
+            "INFY",
+            "TCS",
+            "SBIN",
+            "TATAMOTORS",
+            "ITC",
+            "BHARTIARTL",
+            "LT",
+            "BAJFINANCE",
+            "SUNPHARMA",
+        )
+        batch_targets: list[tuple[str, Exchange]] = [
+            (idx.symbol, idx.exchange) for idx in INDIAN_INDICES
+        ] + [(sym, Exchange.NSE) for sym in mover_symbols]
+
+        quotes_map = self.get_quotes_batch(batch_targets)
+
+        indices: list[MarketIndexSnapshot] = []
+        for idx in INDIAN_INDICES:
+            q = quotes_map.get((idx.symbol, idx.exchange.value))
+            if q is not None:
+                indices.append(
+                    MarketIndexSnapshot(
+                        symbol=idx.symbol,
+                        name=idx.name,
+                        exchange=idx.exchange,
+                        last_price=q.last_price,
+                        prev_close=q.prev_close,
+                        change=q.change,
+                        change_pct=q.change_pct,
+                        source=q.source,
+                        freshness_tier=q.freshness_tier,
+                        quote_ts=q.quote_ts,
+                        available=True,
+                    )
+                )
+            else:
+                indices.append(
+                    MarketIndexSnapshot(
+                        symbol=idx.symbol,
+                        name=idx.name,
+                        exchange=idx.exchange,
+                        available=False,
+                        error="Quote unavailable from free provider right now.",
+                    )
+                )
+
+        movers: list[QuoteSnapshot] = [
+            quotes_map[(sym, Exchange.NSE.value)]
+            for sym in mover_symbols
+            if (sym, Exchange.NSE.value) in quotes_map
+        ]
+
+        resp = MarketOverviewResponse(
+            market_status=status_info,
+            indices=indices,
+            movers=movers,
+            generated_at=datetime.now(timezone.utc),
+        )
+        with self._cache_lock:
+            self._overview_cache = _CacheEntry(
+                value=resp,
+                expires_at=now_mono + max(15.0, self._quote_ttl_seconds),
+            )
+        return resp
 
     def get_historical_bars(
         self,

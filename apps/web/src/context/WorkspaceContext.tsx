@@ -27,7 +27,9 @@ import {
 import type {
   AccountLoginRequest,
   AccountRegisterRequest,
+  AlertRecord,
   HealthStatus,
+  MarketStatusInfo,
   PortfolioCreateRequest,
   PortfolioSummary,
   PublicAccountSummary,
@@ -81,6 +83,10 @@ interface WorkspaceContextValue {
   setAuthModalOpen: (open: boolean) => void;
   signOut: () => Promise<void>;
   benchmarkQuote: QuoteSnapshot | null;
+  marketStatus: MarketStatusInfo | null;
+  refreshMarketStatus: () => Promise<void>;
+  alerts: AlertRecord[];
+  refreshAlerts: () => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
@@ -108,6 +114,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [localAccounts, setLocalAccounts] = useState<PublicAccountSummary[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [benchmarkQuote, setBenchmarkQuote] = useState<QuoteSnapshot | null>(null);
+  const [marketStatus, setMarketStatus] = useState<MarketStatusInfo | null>(null);
+  const [alerts, setAlerts] = useState<AlertRecord[]>([]);
 
   const prefsRef = useRef<UserPreferences>(preferences);
   const profileRef = useRef<UserProfileSettingsResponse | null>(profile);
@@ -390,6 +398,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     await hydrateAfterAccountSwitch();
   }, [applyThemeClass, hydrateAfterAccountSwitch]);
 
+  const refreshMarketStatus = useCallback(async () => {
+    try {
+      const st = await quantApi.getMarketStatus("NSE");
+      setMarketStatus(st);
+    } catch {
+      /* non-fatal status check */
+    }
+  }, []);
+
+  const refreshAlerts = useCallback(async () => {
+    try {
+      const list = await quantApi.listAlerts();
+      setAlerts(list);
+    } catch {
+      /* non-fatal alerts poll */
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       setDevUserId(getLocalDevUserId());
@@ -416,27 +442,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
     void refreshHealth();
     void refreshLocalAccounts();
+    void refreshMarketStatus();
+    void refreshAlerts();
     void (async () => {
       const prof = await refreshProfile();
       await refreshPortfolios(prof?.preferences.default_portfolio_id ?? null);
     })();
 
     quantApi
-      .getQuote("RELIANCE", "NSE")
+      .getQuote("^NSEI", "NSE")
       .then((q) => setBenchmarkQuote(q))
       .catch(() => {
-        /* non-fatal header telemetry */
+        quantApi
+          .getQuote("RELIANCE", "NSE")
+          .then((q) => setBenchmarkQuote(q))
+          .catch(() => {
+            /* non-fatal header telemetry */
+          });
       });
 
+    const statusTimer = window.setInterval(() => {
+      void refreshMarketStatus();
+    }, 60_000);
+
     return () => {
+      window.clearInterval(statusTimer);
       unsubscribeColdStart();
       if (subCleanup) subCleanup();
     };
   }, [
     applyThemeClass,
     hydrateAfterAccountSwitch,
+    refreshAlerts,
     refreshHealth,
     refreshLocalAccounts,
+    refreshMarketStatus,
     refreshPortfolios,
     refreshProfile,
   ]);
@@ -486,6 +526,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setAuthModalOpen,
       signOut,
       benchmarkQuote,
+      marketStatus,
+      refreshMarketStatus,
+      alerts,
+      refreshAlerts,
     }),
     [
       preferences,
@@ -523,6 +567,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       signOut,
       benchmarkQuote,
+      marketStatus,
+      refreshMarketStatus,
+      alerts,
+      refreshAlerts,
     ]
   );
 

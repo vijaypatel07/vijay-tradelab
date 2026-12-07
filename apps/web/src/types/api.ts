@@ -11,7 +11,7 @@ export type Exchange = "NSE" | "BSE";
 export type Segment = "CNC" | "MIS" | "RAW";
 export type ChargeProfile = "NSE_CNC" | "NSE_MIS" | "RAW";
 export type OrderSide = "BUY" | "SELL";
-export type OrderType = "MARKET" | "LIMIT" | "STOP";
+export type OrderType = "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
 export type OrderStatus = "OPEN" | "PARTIAL" | "FILLED" | "CANCELLED" | "REJECTED";
 export type FreshnessTier = "LIVE" | "DELAYED" | "EOD_HISTORICAL";
 export type EmotionalState =
@@ -31,9 +31,11 @@ export type StrategyCategory =
 
 export type StrategyTemplate =
   | "EMA_CROSS"
+  | "SMA_CROSS"
   | "RSI_MEAN_REVERSION"
   | "MACD_TREND"
-  | "BREAKOUT_20D";
+  | "BREAKOUT_20D"
+  | "BOLLINGER_MEAN_REVERSION";
 
 export type AlertCondition = "ABOVE" | "BELOW" | "RSI_BELOW" | "RSI_ABOVE";
 
@@ -96,6 +98,14 @@ export interface IndicatorPoint {
   ts: string;
   ema20?: DecimalValue | null;
   ema50?: DecimalValue | null;
+  ema100?: DecimalValue | null;
+  ema200?: DecimalValue | null;
+  sma20?: DecimalValue | null;
+  sma50?: DecimalValue | null;
+  sma200?: DecimalValue | null;
+  bb_upper?: DecimalValue | null;
+  bb_middle?: DecimalValue | null;
+  bb_lower?: DecimalValue | null;
   rsi14?: DecimalValue | null;
   macd?: DecimalValue | null;
   macd_signal?: DecimalValue | null;
@@ -108,6 +118,8 @@ export interface CandleSeriesResponse {
   timeframe: string;
   source: string;
   freshness_tier: FreshnessTier;
+  market_status?: string | null;
+  last_updated?: string | null;
   bars: CandleBar[];
   indicators: IndicatorPoint[];
 }
@@ -117,6 +129,41 @@ export interface SymbolSearchItem {
   exchange: Exchange;
   company_name: string;
   sector: string;
+  index_universe?: string | null;
+  last_price?: DecimalValue | null;
+  change_pct?: DecimalValue | null;
+  freshness_tier?: FreshnessTier | null;
+}
+
+export interface MarketStatusInfo {
+  exchange: Exchange;
+  status: "OPEN" | "PRE_OPEN" | "POST_CLOSE" | "CLOSED" | string;
+  is_open: boolean;
+  reason: string;
+  ist_time: string;
+  session_window: string;
+}
+
+export interface MarketIndexSnapshot {
+  symbol: string;
+  name: string;
+  exchange: Exchange;
+  last_price?: DecimalValue | null;
+  prev_close?: DecimalValue | null;
+  change?: DecimalValue | null;
+  change_pct?: DecimalValue | null;
+  source: string;
+  freshness_tier?: FreshnessTier | null;
+  quote_ts?: string | null;
+  available: boolean;
+  error?: string | null;
+}
+
+export interface MarketOverviewResponse {
+  market_status: MarketStatusInfo;
+  indices: MarketIndexSnapshot[];
+  movers: QuoteSnapshot[];
+  generated_at: string;
 }
 
 export interface ProviderHealthItem {
@@ -242,6 +289,11 @@ export interface OrderPlaceRequest extends OrderPreviewRequest {
   max_fill_pct?: DecimalValue;
   strategy_id?: string | null;
   thesis?: string;
+  entry_reason?: string;
+  exit_reason?: string;
+  risk_factors?: string;
+  market_conditions?: string;
+  intended_holding_months?: number | null;
   conviction?: number;
   emotional_state?: EmotionalState;
   mistake_tags?: string[];
@@ -267,6 +319,7 @@ export interface ExecutionRecord {
 export interface OrderRecord {
   id: string;
   portfolio_id: string;
+  strategy_id?: string | null;
   idempotency_key: string;
   symbol: string;
   exchange: Exchange;
@@ -279,6 +332,7 @@ export interface OrderRecord {
   stop_price?: DecimalValue | null;
   planned_sl?: DecimalValue | null;
   planned_target?: DecimalValue | null;
+  intended_holding_months?: number | null;
   status: OrderStatus;
   rejection_reason: string;
   data_source: string;
@@ -291,6 +345,7 @@ export interface PositionView {
   id: string;
   portfolio_id: string;
   symbol: string;
+  company_name?: string;
   exchange: Exchange;
   segment: Segment;
   sector: string;
@@ -303,6 +358,12 @@ export interface PositionView {
   unrealized_pct: DecimalValue;
   planned_sl?: DecimalValue | null;
   planned_target?: DecimalValue | null;
+  opened_at?: string | null;
+  days_held?: number;
+  intended_holding_months?: number | null;
+  investment_thesis?: string;
+  strategy_id?: string | null;
+  strategy_name?: string | null;
   data_source: string;
   data_freshness: FreshnessTier;
 }
@@ -313,6 +374,70 @@ export interface PortfolioWorkspaceResponse {
   orders: OrderRecord[];
   ledger: FundsLedgerItem[];
   risk_warnings: string[];
+}
+
+export interface TradeHistoryItem {
+  trade_id: string;
+  order_id: string;
+  portfolio_id: string;
+  stock_name: string;
+  symbol: string;
+  exchange: Exchange;
+  segment: Segment;
+  side: OrderSide;
+  order_type: OrderType;
+  quantity: DecimalValue;
+  execution_price: DecimalValue;
+  reference_price: DecimalValue;
+  slippage_cost: DecimalValue;
+  charges: DecimalValue;
+  realized_gross_pnl: DecimalValue;
+  realized_net_pnl: DecimalValue;
+  strategy_id?: string | null;
+  strategy_name?: string | null;
+  journal_id?: string | null;
+  notes?: string;
+  intended_holding_months?: number | null;
+  data_source: string;
+  data_freshness: FreshnessTier;
+  simulation_label: string;
+  executed_at: string;
+}
+
+export interface PeriodPnlSummary {
+  period: string;
+  trades: number;
+  buy_trades: number;
+  sell_trades: number;
+  winning_exits: number;
+  losing_exits: number;
+  total_turnover: DecimalValue;
+  total_charges: DecimalValue;
+  realized_net_pnl: DecimalValue;
+}
+
+export interface TradeHistoryResponse {
+  portfolio_id: string;
+  total_count: number;
+  total_realized_pnl: DecimalValue;
+  total_charges: DecimalValue;
+  trades: TradeHistoryItem[];
+  monthly_summaries: PeriodPnlSummary[];
+  yearly_summaries: PeriodPnlSummary[];
+}
+
+export interface PortfolioResetRequest {
+  confirm_text: string;
+  new_initial_capital?: DecimalValue | null;
+  clear_open_positions?: boolean;
+}
+
+export interface PortfolioResetResponse {
+  portfolio: PortfolioSummary;
+  archived_positions: number;
+  cancelled_orders: number;
+  preserved_trade_count: number;
+  message: string;
 }
 
 // --- Backtesting & Quant Analytics (`backtest.py`) ---
@@ -427,6 +552,23 @@ export interface MistakeCostRow {
   [key: string]: unknown;
 }
 
+export interface StockAttributionRow {
+  symbol: string;
+  company_name: string;
+  trades: number;
+  wins: number;
+  win_rate_pct: number;
+  net_pnl: number;
+}
+
+export interface DayOfWeekAttributionRow {
+  day: string;
+  trades: number;
+  wins: number;
+  win_rate_pct: number;
+  net_pnl: number;
+}
+
 export interface PortfolioAnalyticsResponse {
   portfolio_id: string;
   metrics: BacktestMetricsSummary;
@@ -435,6 +577,8 @@ export interface PortfolioAnalyticsResponse {
   consecutive_losses: number;
   max_consecutive_losses: number;
   strategy_attribution: StrategyAttributionRow[];
+  stock_attribution?: StockAttributionRow[];
+  day_of_week_attribution?: DayOfWeekAttributionRow[];
   mistake_cost_breakdown: MistakeCostRow[];
   ai_insights: string[];
 }
@@ -465,8 +609,13 @@ export interface JournalEntryCreateRequest {
   planned_sl?: DecimalValue | null;
   planned_target?: DecimalValue | null;
   realized_net_pnl?: DecimalValue | null;
+  intended_holding_months?: number | null;
   conviction?: number;
   thesis?: string;
+  entry_reason?: string;
+  exit_reason?: string;
+  risk_factors?: string;
+  market_conditions?: string;
   exit_reflection?: string;
   emotional_state?: EmotionalState;
   mistake_tags?: string[];
@@ -475,6 +624,14 @@ export interface JournalEntryCreateRequest {
 
 export interface JournalEntryUpdateRequest {
   strategy_id?: string | null;
+  thesis?: string | null;
+  entry_reason?: string | null;
+  exit_reason?: string | null;
+  risk_factors?: string | null;
+  market_conditions?: string | null;
+  intended_holding_months?: number | null;
+  planned_sl?: DecimalValue | null;
+  planned_target?: DecimalValue | null;
   exit_reflection?: string | null;
   emotional_state?: EmotionalState | null;
   mistake_tags?: string[] | null;
@@ -493,6 +650,14 @@ export interface WatchlistCreateRequest {
   name: string;
 }
 
+export interface WatchlistUpdateRequest {
+  name: string;
+}
+
+export interface WatchlistReorderRequest {
+  symbols: string[];
+}
+
 export interface WatchlistAddItemRequest {
   symbol: string;
   exchange?: Exchange;
@@ -501,12 +666,19 @@ export interface WatchlistAddItemRequest {
 
 export interface WatchlistItemRecord {
   id?: string;
+  watchlist_id?: string;
   symbol: string;
   exchange: Exchange;
   notes?: string;
+  sort_order?: number;
+  company_name?: string;
+  sector?: string;
   last_price?: DecimalValue | null;
+  prev_close?: DecimalValue | null;
   change_pct?: DecimalValue | null;
   freshness_tier?: FreshnessTier | null;
+  data_source?: string | null;
+  added_at?: string;
 }
 
 export interface WatchlistRecord {
@@ -562,7 +734,7 @@ export interface AIAssistantQueryResponse {
 export type NavLayout = "top_tabs" | "sidebar" | "both";
 export type CompactDensity = "compact" | "comfortable";
 export type PreferredMarket = "NSE" | "BSE" | "BOTH";
-export type ChartTimeframe = "5m" | "15m" | "1h" | "1d";
+export type ChartTimeframe = "5m" | "15m" | "1h" | "1d" | "1wk" | "1mo";
 
 export interface UserPreferences {
   theme: "dark" | "light";
@@ -578,6 +750,9 @@ export interface UserPreferences {
   default_charge_profile: ChargeProfile;
   default_slippage_bps: DecimalValue;
   default_timeframe: ChartTimeframe;
+  default_order_type?: OrderType;
+  data_refresh_seconds?: number;
+  notifications_enabled?: boolean;
   default_portfolio_id?: string | null;
 }
 
@@ -588,6 +763,7 @@ export interface UserProfileSettingsResponse {
   display_name: string;
   auth_mode: string;
   preferences: UserPreferences;
+  created_at?: string | null;
   updated_at: string;
 }
 

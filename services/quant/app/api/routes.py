@@ -20,6 +20,8 @@ from app.core.config import Settings, get_settings
 from app.db.repository import DomainValidationError, TradingRepository
 from app.market_data.catalog import (
     NSE_STOCK_CATALOG,
+    get_catalog_entry,
+    get_sector,
     normalize_symbol,
     resolve_exchange,
     search_catalog,
@@ -37,6 +39,7 @@ from app.schemas.common import (
     EmotionalState,
     Exchange,
     HealthStatus,
+    OrderSide,
     OrderStatus,
     StrictBaseModel,
 )
@@ -51,9 +54,13 @@ from app.schemas.journal import (
     StrategyRecord,
     WatchlistAddItemRequest,
     WatchlistCreateRequest,
+    WatchlistReorderRequest,
+    WatchlistUpdateRequest,
 )
 from app.schemas.market import (
     CandleSeriesResponse,
+    MarketOverviewResponse,
+    MarketStatusInfo,
     ProviderHealthItem,
     QuoteSnapshot,
     ScannerHit,
@@ -76,8 +83,11 @@ from app.schemas.trading import (
     OrderPreviewResponse,
     OrderRecord,
     PortfolioCreateRequest,
+    PortfolioResetRequest,
+    PortfolioResetResponse,
     PortfolioSummary,
     PortfolioWorkspaceResponse,
+    TradeHistoryResponse,
 )
 from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
@@ -97,6 +107,14 @@ class WatchlistItemResponse(StrictBaseModel):
     symbol: str
     exchange: Exchange
     notes: str = ""
+    sort_order: int = 0
+    company_name: str = ""
+    sector: str = ""
+    last_price: Optional[Decimal] = None
+    prev_close: Optional[Decimal] = None
+    change_pct: Optional[Decimal] = None
+    freshness_tier: Optional[str] = None
+    data_source: Optional[str] = None
     added_at: datetime
 
 
@@ -199,9 +217,64 @@ def search_market_symbols(
     q: str = "",
     exchange: Exchange = Exchange.NSE,
     limit: int = Query(default=25, ge=1, le=100),
+    include_quotes: bool = False,
     _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
 ) -> list[SymbolSearchItem]:
-    return search_catalog(q, exchange=exchange, limit=limit)
+    items = search_catalog(q, exchange=exchange, limit=limit)
+    if not include_quotes or not items:
+        return items
+    batch = market_service.get_quotes_batch([(it.symbol, it.exchange) for it in items[:15]])
+    enriched: list[SymbolSearchItem] = []
+    for it in items:
+        quote = batch.get((it.symbol, it.exchange.value))
+        if quote is not None:
+            enriched.append(
+                it.model_copy(
+                    update={
+                        "last_price": quote.last_price,
+                        "change_pct": quote.change_pct,
+                        "freshness_tier": quote.freshness_tier,
+                    }
+                )
+            )
+        else:
+            enriched.append(it)
+    return enriched
+
+
+@router.get("/market/status", response_model=MarketStatusInfo, tags=["Market Data"])
+def get_market_status(
+    exchange: Exchange = Exchange.NSE,
+    _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> MarketStatusInfo:
+    return market_service.get_market_status(exchange=exchange)
+
+
+@router.get("/market/overview", response_model=MarketOverviewResponse, tags=["Market Data"])
+def get_market_overview(
+    _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> MarketOverviewResponse:
+    return market_service.get_market_overview()
+
+
+@router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])
+def get_market_quotes_batch(
+    symbols: str = Query(..., min_length=1),
+    exchange: Exchange = Exchange.NSE,
+    _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> list[QuoteSnapshot]:
+    raw_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:50]
+    req_items: list[tuple[str, Exchange]] = []
+    for sym in raw_list:
+        clean_sym, _, _ = normalize_symbol(sym, exchange)
+        eff_exch = resolve_exchange(sym, exchange)
+        req_items.append((clean_sym, eff_exch))
+    quote_map = market_service.get_quotes_batch(req_items)
+    return [quote_map[(s, ex.value)] for s, ex in req_items if (s, ex.value) in quote_map]
 
 
 @router.get(
@@ -283,6 +356,68 @@ def adjust_portfolio_funds(
     repo: TradingRepository = Depends(get_repo),
 ) -> FundsLedgerItem:
     return repo.adjust_funds(user.id, portfolio_id, req)
+
+
+@router.post(
+    "/portfolios/{portfolio_id}/reset",
+    response_model=PortfolioResetResponse,
+    tags=["Portfolios"],
+)
+def reset_portfolio(
+    portfolio_id: str,
+    req: PortfolioResetRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    execution_service: PaperExecutionService = Depends(get_execution_service),
+) -> PortfolioResetResponse:
+    return execution_service.reset_portfolio(user.id, portfolio_id, req)
+
+
+# ------------------------------------------------------------------
+# Permanent Trade History
+# ------------------------------------------------------------------
+@router.get("/trades", response_model=TradeHistoryResponse, tags=["Trade History"])
+def list_trade_history(
+    portfolio_id: str,
+    symbol: Optional[str] = None,
+    side: Optional[OrderSide] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    sort_by: str = Query(
+        default="executed_at",
+        pattern="^(executed_at|realized_net_pnl|execution_price|quantity|symbol)$",
+    ),
+    sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
+    user: AuthenticatedUser = Depends(get_current_user),
+    execution_service: PaperExecutionService = Depends(get_execution_service),
+) -> TradeHistoryResponse:
+    return execution_service.get_trade_history(
+        user.id,
+        portfolio_id,
+        symbol=symbol,
+        side=side,
+        date_from=date_from,
+        date_to=date_to,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+    )
+
+
+@router.get(
+    "/trades/symbol/{symbol}",
+    response_model=TradeHistoryResponse,
+    tags=["Trade History"],
+)
+def list_symbol_trade_history(
+    symbol: str,
+    portfolio_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    execution_service: PaperExecutionService = Depends(get_execution_service),
+) -> TradeHistoryResponse:
+    return execution_service.get_trade_history(
+        user.id,
+        portfolio_id,
+        symbol=symbol,
+    )
 
 
 # ------------------------------------------------------------------
@@ -509,14 +644,22 @@ def run_market_scanner(
     bars_by_symbol: dict[str, tuple[QuoteSnapshot, list[Any]]] = {}
     last_error: Optional[MarketDataUnavailableError] = None
 
+    resolved_targets: list[tuple[str, Exchange]] = []
     for raw_sym in raw_symbols:
         sym = raw_sym.strip().upper()
         if not sym:
             continue
+        clean_sym, _, _ = normalize_symbol(sym)
+        eff_exch = resolve_exchange(sym)
+        resolved_targets.append((clean_sym, eff_exch))
+
+    batch_quotes = market_service.get_quotes_batch(resolved_targets)
+
+    for clean_sym, eff_exch in resolved_targets:
         try:
-            clean_sym, _, _ = normalize_symbol(sym)
-            eff_exch = resolve_exchange(sym)
-            quote = market_service.get_quote(clean_sym, exchange=eff_exch)
+            quote = batch_quotes.get((clean_sym, eff_exch.value)) or market_service.get_quote(
+                clean_sym, exchange=eff_exch
+            )
             bars = market_service.get_historical_bars(
                 clean_sym,
                 exchange=eff_exch,
@@ -538,12 +681,60 @@ def run_market_scanner(
 # ------------------------------------------------------------------
 # Watchlists & Alerts
 # ------------------------------------------------------------------
+def _enrich_watchlist(
+    wl: dict[str, Any],
+    quote_map: Optional[dict[tuple[str, str], QuoteSnapshot]] = None,
+) -> WatchlistResponse:
+    items: list[WatchlistItemResponse] = []
+    for item in wl.get("items", []):
+        sym = str(item["symbol"])
+        exch = Exchange(str(item["exchange"]))
+        entry_meta = get_catalog_entry(sym)
+        quote = quote_map.get((sym, exch.value)) if quote_map else None
+        items.append(
+            WatchlistItemResponse(
+                id=str(item["id"]),
+                watchlist_id=str(item["watchlist_id"]),
+                symbol=sym,
+                exchange=exch,
+                notes=str(item.get("notes") or ""),
+                sort_order=int(item.get("sort_order") or 0),
+                company_name=entry_meta.company_name if entry_meta else sym,
+                sector=get_sector(sym),
+                last_price=quote.last_price if quote else None,
+                prev_close=quote.prev_close if quote else None,
+                change_pct=quote.change_pct if quote else None,
+                freshness_tier=quote.freshness_tier.value if quote else None,
+                data_source=quote.source if quote else None,
+                added_at=item["added_at"],
+            )
+        )
+    return WatchlistResponse(
+        id=str(wl["id"]),
+        name=str(wl["name"]),
+        created_at=wl["created_at"],
+        items=items,
+    )
+
+
 @router.get("/watchlists", response_model=list[WatchlistResponse], tags=["Watchlists"])
 def list_watchlists(
+    include_quotes: bool = False,
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
+    market_service: MarketDataService = Depends(get_market_service),
 ) -> list[WatchlistResponse]:
-    return [WatchlistResponse(**wl) for wl in repo.list_watchlists(user.id)]
+    wls = repo.list_watchlists(user.id)
+    quote_map: dict[tuple[str, str], QuoteSnapshot] = {}
+    if include_quotes:
+        targets = [
+            (str(it["symbol"]), Exchange(str(it["exchange"])))
+            for wl in wls
+            for it in wl.get("items", [])
+        ]
+        if targets:
+            quote_map = market_service.get_quotes_batch(targets)
+    return [_enrich_watchlist(wl, quote_map) for wl in wls]
 
 
 @router.post(
@@ -557,7 +748,35 @@ def create_watchlist(
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
 ) -> WatchlistResponse:
-    return WatchlistResponse(**repo.create_watchlist(user.id, req))
+    return _enrich_watchlist(repo.create_watchlist(user.id, req))
+
+
+@router.patch(
+    "/watchlists/{watchlist_id}",
+    response_model=WatchlistResponse,
+    tags=["Watchlists"],
+)
+def rename_watchlist(
+    watchlist_id: str,
+    req: WatchlistUpdateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> WatchlistResponse:
+    return _enrich_watchlist(repo.rename_watchlist(user.id, watchlist_id, req))
+
+
+@router.put(
+    "/watchlists/{watchlist_id}/reorder",
+    response_model=WatchlistResponse,
+    tags=["Watchlists"],
+)
+def reorder_watchlist(
+    watchlist_id: str,
+    req: WatchlistReorderRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> WatchlistResponse:
+    return _enrich_watchlist(repo.reorder_watchlist_items(user.id, watchlist_id, req))
 
 
 @router.post(
@@ -572,8 +791,19 @@ def add_watchlist_item(
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
 ) -> WatchlistItemResponse:
+    item = repo.add_watchlist_item(user.id, watchlist_id, req)
+    sym = str(item["symbol"])
+    entry_meta = get_catalog_entry(sym)
     return WatchlistItemResponse(
-        **repo.add_watchlist_item(user.id, watchlist_id, req)
+        id=str(item["id"]),
+        watchlist_id=str(item["watchlist_id"]),
+        symbol=sym,
+        exchange=Exchange(str(item["exchange"])),
+        notes=str(item.get("notes") or ""),
+        sort_order=int(item.get("sort_order") or 0),
+        company_name=entry_meta.company_name if entry_meta else sym,
+        sector=get_sector(sym),
+        added_at=item["added_at"],
     )
 
 
@@ -829,3 +1059,21 @@ def update_user_profile_settings(
         default_username=user.username,
         auth_mode=user.auth_mode,
     )
+
+
+@router.get("/account/export", tags=["Accounts & Preferences"])
+def export_account_data(
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    profile = repo.get_profile_settings(
+        user.id,
+        default_email=user.email,
+        default_username=user.username,
+        auth_mode=user.auth_mode,
+    )
+    bundle = repo.export_user_data(user.id)
+    return {
+        "profile": profile,
+        **bundle,
+    }

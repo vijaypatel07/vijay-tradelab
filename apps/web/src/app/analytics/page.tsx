@@ -421,6 +421,91 @@ export default function AnalyticsAIPage() {
               </div>
             </div>
 
+            {/* Stock-Wise & Day-of-Week Breakdowns */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="panel p-3.5">
+                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                  Stock-Wise Attribution
+                </h2>
+                {!analytics.stock_attribution || analytics.stock_attribution.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-ink-muted">
+                    Closed SELL executions will populate per-stock P&amp;L and win rates here.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-subtle text-[10px] uppercase text-ink-muted">
+                          <th className="py-1.5 pr-2">Stock</th>
+                          <th className="py-1.5 px-2 text-right">Exits</th>
+                          <th className="py-1.5 px-2 text-right">Win %</th>
+                          <th className="py-1.5 pl-2 text-right">Net P&amp;L</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-subtle/60">
+                        {analytics.stock_attribution.map((row) => (
+                          <tr key={row.symbol}>
+                            <td className="py-2 pr-2">
+                              <span className="font-mono font-bold text-ink-primary">{row.symbol}</span>
+                              <div className="text-[10px] text-ink-muted">{row.company_name}</div>
+                            </td>
+                            <td className="num-mono py-2 px-2 text-right">{row.trades}</td>
+                            <td className="num-mono py-2 px-2 text-right">
+                              {toNum(row.win_rate_pct).toFixed(1)}%
+                            </td>
+                            <td
+                              className={cn(
+                                "num-mono py-2 pl-2 text-right font-semibold",
+                                row.net_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                              )}
+                            >
+                              {formatSignedINR(row.net_pnl)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="panel p-3.5">
+                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                  Day-of-Week Exit Performance (IST)
+                </h2>
+                {!analytics.day_of_week_attribution ||
+                analytics.day_of_week_attribution.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-ink-muted">
+                    Weekday P&amp;L patterns appear once SELL exits are closed.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {analytics.day_of_week_attribution.map((row) => (
+                      <div
+                        key={row.day}
+                        className="flex items-center justify-between rounded border border-subtle bg-elevated/40 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-ink-primary">{row.day}</span>
+                          <span className="ml-2 text-[10px] text-ink-muted">
+                            {row.trades} exits · {toNum(row.win_rate_pct).toFixed(0)}% win
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            "num-mono font-semibold",
+                            row.net_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                          )}
+                        >
+                          {formatSignedINR(row.net_pnl)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Grounded Read-Only AI Research Assistant */}
             <div className="panel p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-2.5">

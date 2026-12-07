@@ -15,7 +15,12 @@ from app.db.repository import (
     TradingRepository,
     TxSession,
 )
-from app.market_data.catalog import get_sector, normalize_symbol, resolve_exchange
+from app.market_data.catalog import (
+    get_catalog_entry,
+    get_sector,
+    normalize_symbol,
+    resolve_exchange,
+)
 from app.market_data.providers import IST, MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.charges import (
@@ -46,9 +51,14 @@ from app.schemas.trading import (
     OrderPreviewRequest,
     OrderPreviewResponse,
     OrderRecord,
+    PeriodPnlSummary,
+    PortfolioResetRequest,
+    PortfolioResetResponse,
     PortfolioSummary,
     PortfolioWorkspaceResponse,
     PositionView,
+    TradeHistoryItem,
+    TradeHistoryResponse,
 )
 
 TWO_DP = Decimal("0.01")
@@ -94,6 +104,12 @@ def _validate_order_request_prices(req: OrderPreviewRequest) -> None:
         raise DomainValidationError("limit_price is required for LIMIT orders.")
     if req.order_type == OrderType.STOP and req.stop_price is None:
         raise DomainValidationError("stop_price is required for STOP orders.")
+    if req.order_type == OrderType.STOP_LIMIT and (
+        req.stop_price is None or req.limit_price is None
+    ):
+        raise DomainValidationError(
+            "Both stop_price and limit_price are required for STOP_LIMIT orders."
+        )
 
 
 def _evaluate_trigger_and_fill(
@@ -122,6 +138,27 @@ def _evaluate_trigger_and_fill(
                 return True, raw_fill, per_unit_slip
             return False, lim, ZERO_4DP
         if quote_price >= lim:
+            raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+            if raw_fill < lim:
+                return True, lim, max(ZERO_4DP, _q4(quote_price - lim))
+            return True, raw_fill, per_unit_slip
+        return False, lim, ZERO_4DP
+
+    if order_type == OrderType.STOP_LIMIT:
+        if stop_price is None or limit_price is None:
+            raise DomainValidationError(
+                "Both stop_price and limit_price are required for STOP_LIMIT orders."
+            )
+        stp = _q4(stop_price)
+        lim = _q4(limit_price)
+        if side == OrderSide.BUY:
+            if quote_price >= stp and quote_price <= lim:
+                raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
+                if raw_fill > lim:
+                    return True, lim, max(ZERO_4DP, _q4(lim - quote_price))
+                return True, raw_fill, per_unit_slip
+            return False, lim, ZERO_4DP
+        if quote_price <= stp and quote_price >= lim:
             raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
             if raw_fill < lim:
                 return True, lim, max(ZERO_4DP, _q4(quote_price - lim))
@@ -160,12 +197,13 @@ class PaperExecutionService:
     def _fetch_quotes_for_positions(
         self, positions: Sequence[dict[str, Any]]
     ) -> dict[tuple[str, str], QuoteSnapshot]:
-        quotes: dict[tuple[str, str], QuoteSnapshot] = {}
-        for pos in positions:
-            key = (str(pos["symbol"]), Exchange(pos["exchange"]).value)
-            if key not in quotes:
-                quotes[key] = self._market.get_quote(pos["symbol"], pos["exchange"])
-        return quotes
+        if not positions:
+            return {}
+        items = [
+            (str(pos["symbol"]), Exchange(pos["exchange"]))
+            for pos in positions
+        ]
+        return self._market.get_quotes_batch(items)
 
     @staticmethod
     def _compute_open_reservations(
@@ -213,6 +251,12 @@ class PaperExecutionService:
         funds_agg = self._repo.get_funds_aggregates(user_id, portfolio_id)
 
         quotes = self._fetch_quotes_for_positions(positions)
+        strategy_names: dict[str, str] = (
+            {s.id: s.name for s in self._repo.list_strategies(user_id)}
+            if positions
+            else {}
+        )
+        today_ist = datetime.now(IST).date()
 
         position_views: list[PositionView] = []
         invested_cost = ZERO_2DP
@@ -220,11 +264,21 @@ class PaperExecutionService:
 
         for pos in positions:
             key = (str(pos["symbol"]), Exchange(pos["exchange"]).value)
-            quote = quotes[key]
+            quote = quotes.get(key)
             qty = pos["quantity"]
             avg_price = pos["avg_entry_price"]
+            if quote is not None:
+                curr_price = quote.last_price
+                pos_source = quote.source
+                pos_freshness = quote.freshness_tier
+            else:
+                # Never halt portfolio valuation if a single illiquid ticker temporarily misses batch lookup
+                curr_price = avg_price
+                pos_source = "COST_BASIS_FALLBACK"
+                pos_freshness = FreshnessTier.EOD_HISTORICAL
+
             pos_cost = _q2(qty * avg_price)
-            pos_mv = _q2(qty * quote.last_price)
+            pos_mv = _q2(qty * curr_price)
             pos_unrl = _q2(pos_mv - pos_cost)
             pos_unrl_pct = (
                 _q2((pos_unrl / pos_cost) * HUNDRED)
@@ -235,25 +289,39 @@ class PaperExecutionService:
             invested_cost += pos_cost
             market_value += pos_mv
 
+            entry_meta = get_catalog_entry(pos["symbol"])
+            opened_at = pos["opened_at"]
+            days_held = max(0, (today_ist - opened_at.astimezone(IST).date()).days)
+            sid = pos.get("strategy_id")
+
             position_views.append(
                 PositionView(
                     id=pos["id"],
                     portfolio_id=pos["portfolio_id"],
                     symbol=pos["symbol"],
+                    company_name=(
+                        entry_meta.company_name if entry_meta is not None else pos["symbol"]
+                    ),
                     exchange=pos["exchange"],
                     segment=pos["segment"],
                     sector=pos["sector"],
                     quantity=qty,
                     avg_entry_price=avg_price,
                     open_buy_fees=pos["open_buy_fees"],
-                    current_price=quote.last_price,
+                    current_price=curr_price,
                     market_value=pos_mv,
                     unrealized_pnl=pos_unrl,
                     unrealized_pct=pos_unrl_pct,
                     planned_sl=pos["planned_sl"],
                     planned_target=pos["planned_target"],
-                    data_source=quote.source,
-                    data_freshness=quote.freshness_tier,
+                    opened_at=opened_at,
+                    days_held=days_held,
+                    intended_holding_months=pos.get("intended_holding_months"),
+                    investment_thesis=str(pos.get("investment_thesis") or ""),
+                    strategy_id=sid,
+                    strategy_name=strategy_names.get(sid) if sid else None,
+                    data_source=pos_source,
+                    data_freshness=pos_freshness,
                 )
             )
 
@@ -545,6 +613,9 @@ class PaperExecutionService:
         per_unit_slippage: Decimal,
         planned_sl: Optional[Decimal],
         planned_target: Optional[Decimal],
+        intended_holding_months: Optional[int] = None,
+        investment_thesis: str = "",
+        strategy_id: Optional[str] = None,
         data_source: str,
         data_freshness: FreshnessTier,
         now_utc: datetime,
@@ -591,6 +662,9 @@ class PaperExecutionService:
                     open_buy_fees=statutory_fees,
                     planned_sl=planned_sl,
                     planned_target=planned_target,
+                    intended_holding_months=intended_holding_months,
+                    investment_thesis=investment_thesis,
+                    strategy_id=strategy_id,
                     now_utc=now_utc,
                 )
             else:
@@ -611,6 +685,9 @@ class PaperExecutionService:
                         if planned_target is not None
                         else pos["planned_target"]
                     ),
+                    intended_holding_months=intended_holding_months,
+                    investment_thesis=investment_thesis,
+                    strategy_id=strategy_id,
                     now_utc=now_utc,
                 )
 
@@ -841,6 +918,7 @@ class PaperExecutionService:
                 stop_price=req.stop_price,
                 planned_sl=req.planned_sl,
                 planned_target=req.planned_target,
+                intended_holding_months=req.intended_holding_months,
                 status=status,
                 rejection_reason="",
                 data_source=quote.source,
@@ -875,6 +953,9 @@ class PaperExecutionService:
                     per_unit_slippage=per_unit_slip,
                     planned_sl=req.planned_sl,
                     planned_target=req.planned_target,
+                    intended_holding_months=req.intended_holding_months,
+                    investment_thesis=req.thesis.strip() or req.entry_reason.strip(),
+                    strategy_id=strategy_id,
                     data_source=quote.source,
                     data_freshness=quote.freshness_tier,
                     now_utc=now_utc,
@@ -882,6 +963,11 @@ class PaperExecutionService:
 
             if (
                 req.thesis.strip()
+                or req.entry_reason.strip()
+                or req.exit_reason.strip()
+                or req.risk_factors.strip()
+                or req.market_conditions.strip()
+                or req.intended_holding_months is not None
                 or strategy_id is not None
                 or bool(req.mistake_tags)
             ):
@@ -929,8 +1015,13 @@ class PaperExecutionService:
                         else None
                     ),
                     r_multiple=r_mult,
+                    intended_holding_months=req.intended_holding_months,
                     conviction=req.conviction,
                     thesis=req.thesis.strip(),
+                    entry_reason=req.entry_reason.strip(),
+                    exit_reason=req.exit_reason.strip(),
+                    risk_factors=req.risk_factors.strip(),
+                    market_conditions=req.market_conditions.strip(),
                     exit_reflection="",
                     emotional_state=req.emotional_state,
                     mistake_tags=list(dict.fromkeys(t.strip() for t in req.mistake_tags if t.strip())),
@@ -984,11 +1075,9 @@ class PaperExecutionService:
             if not open_snapshot:
                 continue
 
-            quotes: dict[tuple[str, str], QuoteSnapshot] = {}
-            for order in open_snapshot:
-                key = (order.symbol, order.exchange.value)
-                if key not in quotes:
-                    quotes[key] = self._market.get_quote(order.symbol, order.exchange)
+            quotes = self._market.get_quotes_batch(
+                [(order.symbol, order.exchange) for order in open_snapshot]
+            )
 
             now_utc = datetime.now(timezone.utc)
             updated_ids: list[str] = []
@@ -1048,6 +1137,8 @@ class PaperExecutionService:
                             per_unit_slippage=per_unit_slip,
                             planned_sl=order.planned_sl,
                             planned_target=order.planned_target,
+                            intended_holding_months=order.intended_holding_months,
+                            strategy_id=order.strategy_id,
                             data_source=quote.source,
                             data_freshness=quote.freshness_tier,
                             now_utc=now_utc,
@@ -1257,6 +1348,50 @@ class PaperExecutionService:
             key=lambda item: (-item["cost_inr"], -item["occurrences"], item["mistake_tag"])
         )
 
+        stock_buckets: dict[str, list[Decimal]] = {}
+        dow_buckets: dict[int, list[Decimal]] = {i: [] for i in range(5)}
+        for ex in sell_executions:
+            sym_key = str(ex["symbol"])
+            stock_buckets.setdefault(sym_key, []).append(ex["realized_net_pnl"])
+            wd = ex["executed_at"].astimezone(IST).weekday()
+            if wd in dow_buckets:
+                dow_buckets[wd].append(ex["realized_net_pnl"])
+
+        stock_attribution: list[dict[str, Any]] = []
+        for sym_key, pnls in stock_buckets.items():
+            wins = sum(1 for p in pnls if p > ZERO_2DP)
+            cnt = len(pnls)
+            wr = _q2((Decimal(wins) / Decimal(cnt)) * HUNDRED) if cnt else ZERO_2DP
+            entry_meta = get_catalog_entry(sym_key)
+            stock_attribution.append(
+                {
+                    "symbol": sym_key,
+                    "company_name": entry_meta.company_name if entry_meta else sym_key,
+                    "trades": cnt,
+                    "wins": wins,
+                    "win_rate_pct": float(wr),
+                    "net_pnl": float(_q2(sum(pnls, ZERO_2DP))),
+                }
+            )
+        stock_attribution.sort(key=lambda item: (-item["net_pnl"], -item["trades"]))
+
+        day_names = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+        day_of_week_attribution: list[dict[str, Any]] = []
+        for idx, day_label in enumerate(day_names):
+            pnls = dow_buckets[idx]
+            cnt = len(pnls)
+            wins = sum(1 for p in pnls if p > ZERO_2DP)
+            wr = _q2((Decimal(wins) / Decimal(cnt)) * HUNDRED) if cnt else ZERO_2DP
+            day_of_week_attribution.append(
+                {
+                    "day": day_label,
+                    "trades": cnt,
+                    "wins": wins,
+                    "win_rate_pct": float(wr),
+                    "net_pnl": float(_q2(sum(pnls, ZERO_2DP))),
+                }
+            )
+
         return PortfolioAnalyticsResponse(
             portfolio_id=portfolio_id,
             metrics=metrics,
@@ -1265,6 +1400,153 @@ class PaperExecutionService:
             consecutive_losses=current_streak,
             max_consecutive_losses=max_streak,
             strategy_attribution=strategy_attribution,
+            stock_attribution=stock_attribution,
+            day_of_week_attribution=day_of_week_attribution,
             mistake_cost_breakdown=mistake_cost_breakdown,
             ai_insights=list(ai_insights),
+        )
+
+    def get_trade_history(
+        self,
+        user_id: str,
+        portfolio_id: str,
+        *,
+        symbol: Optional[str] = None,
+        side: Optional[OrderSide] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        sort_by: str = "executed_at",
+        sort_dir: str = "desc",
+    ) -> TradeHistoryResponse:
+        rows = self._repo.get_trade_history_rows(
+            user_id,
+            portfolio_id,
+            symbol=symbol,
+            side=side,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        trades: list[TradeHistoryItem] = []
+        monthly_map: dict[str, dict[str, Any]] = {}
+        yearly_map: dict[str, dict[str, Any]] = {}
+        total_realized_pnl = ZERO_2DP
+        total_charges = ZERO_2DP
+
+        for row in rows:
+            entry_meta = get_catalog_entry(row["symbol"])
+            stock_name = entry_meta.company_name if entry_meta is not None else row["symbol"]
+            item = TradeHistoryItem(
+                trade_id=row["trade_id"],
+                order_id=row["order_id"],
+                portfolio_id=row["portfolio_id"],
+                stock_name=stock_name,
+                symbol=row["symbol"],
+                exchange=row["exchange"],
+                segment=row["segment"],
+                side=row["side"],
+                order_type=row["order_type"],
+                quantity=row["quantity"],
+                execution_price=row["execution_price"],
+                reference_price=row["reference_price"],
+                slippage_cost=row["slippage_cost"],
+                charges=row["charges"],
+                realized_gross_pnl=row["realized_gross_pnl"],
+                realized_net_pnl=row["realized_net_pnl"],
+                strategy_id=row["strategy_id"],
+                strategy_name=row["strategy_name"],
+                journal_id=row["journal_id"],
+                notes=row["notes"],
+                intended_holding_months=row["intended_holding_months"],
+                data_source=row["data_source"],
+                data_freshness=row["data_freshness"],
+                executed_at=row["executed_at"],
+            )
+            trades.append(item)
+            total_realized_pnl = _q2(total_realized_pnl + item.realized_net_pnl)
+            total_charges = _q2(total_charges + item.charges)
+
+            ist_dt = item.executed_at.astimezone(IST)
+            month_key = ist_dt.strftime("%Y-%m")
+            year_key = ist_dt.strftime("%Y")
+            turnover = _q2(item.quantity * item.execution_price)
+            for bucket_map, pkey in ((monthly_map, month_key), (yearly_map, year_key)):
+                b = bucket_map.setdefault(
+                    pkey,
+                    {
+                        "period": pkey,
+                        "trades": 0,
+                        "buy_trades": 0,
+                        "sell_trades": 0,
+                        "winning_exits": 0,
+                        "losing_exits": 0,
+                        "total_turnover": ZERO_2DP,
+                        "total_charges": ZERO_2DP,
+                        "realized_net_pnl": ZERO_2DP,
+                    },
+                )
+                b["trades"] += 1
+                if item.side == OrderSide.BUY:
+                    b["buy_trades"] += 1
+                else:
+                    b["sell_trades"] += 1
+                    if item.realized_net_pnl > ZERO_2DP:
+                        b["winning_exits"] += 1
+                    elif item.realized_net_pnl < ZERO_2DP:
+                        b["losing_exits"] += 1
+                b["total_turnover"] = _q2(b["total_turnover"] + turnover)
+                b["total_charges"] = _q2(b["total_charges"] + item.charges)
+                b["realized_net_pnl"] = _q2(b["realized_net_pnl"] + item.realized_net_pnl)
+
+        reverse = sort_dir.strip().lower() != "asc"
+        key_fn_map = {
+            "executed_at": lambda t: t.executed_at,
+            "realized_net_pnl": lambda t: t.realized_net_pnl,
+            "execution_price": lambda t: t.execution_price,
+            "quantity": lambda t: t.quantity,
+            "symbol": lambda t: t.symbol,
+        }
+        key_fn = key_fn_map.get(sort_by, key_fn_map["executed_at"])
+        trades.sort(key=key_fn, reverse=reverse)
+
+        monthly_summaries = [
+            PeriodPnlSummary(**monthly_map[k])
+            for k in sorted(monthly_map.keys(), reverse=True)
+        ]
+        yearly_summaries = [
+            PeriodPnlSummary(**yearly_map[k])
+            for k in sorted(yearly_map.keys(), reverse=True)
+        ]
+        return TradeHistoryResponse(
+            portfolio_id=portfolio_id,
+            total_count=len(trades),
+            total_realized_pnl=total_realized_pnl,
+            total_charges=total_charges,
+            trades=trades,
+            monthly_summaries=monthly_summaries,
+            yearly_summaries=yearly_summaries,
+        )
+
+    def reset_portfolio(
+        self, user_id: str, portfolio_id: str, req: PortfolioResetRequest
+    ) -> PortfolioResetResponse:
+        if req.confirm_text.strip().upper() != "RESET":
+            raise DomainValidationError(
+                "Type RESET in confirm_text to confirm resetting this virtual portfolio."
+            )
+        counts = self._repo.reset_portfolio(
+            user_id,
+            portfolio_id,
+            new_initial_capital=req.new_initial_capital,
+            clear_open_positions=req.clear_open_positions,
+        )
+        summary, _, _ = self.build_portfolio_summary(user_id, portfolio_id)
+        return PortfolioResetResponse(
+            portfolio=summary,
+            archived_positions=counts["archived_positions"],
+            cancelled_orders=counts["cancelled_orders"],
+            preserved_trade_count=counts["preserved_trade_count"],
+            message=(
+                f"Virtual portfolio reset to ₹{summary.initial_capital:,.2f}. "
+                f"{counts['preserved_trade_count']} historical executions and all journal entries preserved."
+            ),
         )

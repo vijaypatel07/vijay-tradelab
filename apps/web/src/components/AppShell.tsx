@@ -6,38 +6,50 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Bell,
   BookOpen,
+  Briefcase,
   CandlestickChart,
   Check,
   FlaskConical,
+  Globe2,
   GripVertical,
   HelpCircle,
+  History,
   LayoutDashboard,
   Menu,
   Moon,
   Plus,
   Radar,
   RotateCcw,
+  Search,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
+  Star,
   Sun,
   User,
   UserPlus,
   X,
 } from "lucide-react";
 import { AuthModal } from "@/components/AuthModal";
+import { BrandLogo } from "@/components/BrandLogo";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
+import { GlobalStockSearch } from "@/components/GlobalStockSearch";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
-import { formatPct } from "@/lib/format";
+import { formatCompactINR, formatPct } from "@/lib/format";
 import { reorderItems, TAB_DEFINITIONS, type NavTabDefinition } from "@/lib/workspacePrefs";
 import type { NavLayout } from "@/types/api";
 
 const TAB_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
+  markets: Globe2,
+  watchlist: Star,
   desk: CandlestickChart,
+  portfolio: Briefcase,
+  history: History,
   journal: BookOpen,
   backtest: FlaskConical,
   scanner: Radar,
@@ -60,6 +72,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     explainMode,
     toggleExplainMode,
     portfolios,
+    activePortfolio,
     activePortfolioId,
     setActivePortfolioId,
     health,
@@ -76,9 +89,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     authModalOpen,
     setAuthModalOpen,
     benchmarkQuote,
+    marketStatus,
+    alerts,
   } = useWorkspace();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
@@ -183,42 +200,78 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
 
-            <Link href="/" className="group flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400/25 via-brand/15 to-emerald-400/20 font-mono text-xs font-extrabold tracking-tight text-brand ring-1 ring-brand/45 shadow-sm transition group-hover:ring-brand">
-                VT
-              </div>
+            <Link href="/" className="group flex shrink-0 items-center gap-2">
+              <BrandLogo
+                size={30}
+                className="transition-transform duration-150 group-hover:scale-105"
+              />
               <div className="leading-tight">
-                <div className="text-sm font-bold tracking-tight text-ink-primary">
+                <div className="text-sm font-bold tracking-tight text-ink-primary whitespace-nowrap">
                   Vijay TradeLab
                 </div>
-                <div className="hidden text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-muted sm:block">
-                  Quantitative Paper Terminal
+                <div className="hidden text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-muted sm:block whitespace-nowrap">
+                  Positional Terminal · ₹0 Sim
                 </div>
               </div>
             </Link>
 
-            <span
-              title="Strictly virtual INR simulation. Zero real-money routing."
-              className="hidden items-center gap-1.5 rounded-full border border-subtle bg-elevated/80 px-2.5 py-0.5 text-[10px] font-medium text-ink-secondary xl:inline-flex"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Paper Mode · ₹0 Real Capital
-            </span>
-
-            {accountSessionKind === "LOCAL_SANDBOX" && (
-              <span className="hidden rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400 md:inline-flex">
-                Sandbox
-              </span>
+            {marketStatus && (
+              <Link
+                href="/markets"
+                title={marketStatus.reason}
+                className={cn(
+                  "hidden items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition 2xl:inline-flex",
+                  marketStatus.status === "OPEN"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                    : marketStatus.status === "PRE_OPEN"
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                      : "border-subtle bg-elevated/80 text-ink-muted"
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    marketStatus.status === "OPEN"
+                      ? "bg-emerald-400 animate-pulse"
+                      : marketStatus.status === "PRE_OPEN"
+                        ? "bg-amber-400"
+                        : "bg-slate-400"
+                  )}
+                />
+                {marketStatus.status === "OPEN"
+                  ? "NSE OPEN"
+                  : marketStatus.status === "PRE_OPEN"
+                    ? "PRE-OPEN"
+                    : marketStatus.status === "POST_CLOSE"
+                      ? "MARKET CLOSED"
+                      : "MARKET CLOSED"}
+              </Link>
             )}
+          </div>
+
+          {/* Global Stock & Index Search Bar */}
+          <div className="hidden flex-1 justify-center px-2 md:flex">
+            <GlobalStockSearch />
           </div>
 
           {/* Right Telemetry Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Benchmark / Feed Freshness */}
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              aria-label="Search NSE/BSE stocks"
+              className="inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:text-brand md:hidden"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+
             {benchmarkQuote && (
-              <div className="hidden items-center gap-2 rounded border border-subtle bg-elevated px-2.5 py-1 text-[11px] xl:flex">
+              <Link
+                href="/markets"
+                className="hidden items-center gap-1.5 rounded border border-subtle bg-elevated px-2 py-1 text-[11px] transition hover:border-brand/50 xl:flex"
+              >
                 <span className="font-semibold text-ink-secondary">
-                  {benchmarkQuote.symbol}
+                  {benchmarkQuote.symbol === "^NSEI" ? "NIFTY 50" : benchmarkQuote.symbol}
                 </span>
                 <span className="num-mono font-semibold text-ink-primary">
                   ₹{Number(benchmarkQuote.last_price).toLocaleString("en-IN")}
@@ -234,8 +287,104 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   {formatPct(benchmarkQuote.change_pct)}
                 </span>
                 <FreshnessBadge tier={benchmarkQuote.freshness_tier} compact />
-              </div>
+              </Link>
             )}
+
+            {activePortfolio && (
+              <Link
+                href="/portfolio"
+                title={`Available Cash: ₹${Number(activePortfolio.cash_balance).toLocaleString("en-IN")}`}
+                className="hidden items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300 transition hover:border-emerald-400 lg:inline-flex"
+              >
+                <Briefcase className="h-3 w-3" />
+                <span className="num-mono font-semibold">
+                  {formatCompactINR(activePortfolio.cash_balance)}
+                </span>
+              </Link>
+            )}
+
+            {/* Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Notifications and alerts"
+                className="relative inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:border-brand/50 hover:text-brand"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {alerts.filter((a) => !a.is_active && a.triggered_at).length > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
+                    {alerts.filter((a) => !a.is_active && a.triggered_at).length}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="absolute right-0 top-9 z-50 w-72 rounded-lg border border-subtle bg-surface p-3 shadow-2xl">
+                  <div className="mb-2 flex items-center justify-between border-b border-subtle pb-1.5">
+                    <span className="text-xs font-semibold text-ink-primary">
+                      Notifications & Session
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-ink-muted hover:text-ink-primary"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-[11px]">
+                    {marketStatus && (
+                      <div className="rounded border border-subtle bg-elevated/70 p-2">
+                        <div className="font-semibold text-ink-primary">
+                          NSE Session: {marketStatus.status}
+                        </div>
+                        <div className="text-ink-muted">{marketStatus.reason}</div>
+                      </div>
+                    )}
+                    {alerts.length === 0 ? (
+                      <div className="py-2 text-center text-ink-muted">
+                        No price or indicator alerts set yet.
+                      </div>
+                    ) : (
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                        {alerts.slice(0, 6).map((al) => (
+                          <div
+                            key={al.id}
+                            className="flex items-center justify-between rounded border border-subtle bg-elevated/60 px-2 py-1.5"
+                          >
+                            <div>
+                              <span className="font-mono font-semibold text-ink-primary">
+                                {al.symbol}
+                              </span>{" "}
+                              <span className="text-ink-muted">
+                                {al.condition} {al.threshold}
+                              </span>
+                            </div>
+                            <span
+                              className={cn(
+                                "rounded px-1.5 py-0.5 text-[9px] font-semibold",
+                                al.is_active
+                                  ? "bg-sky-500/15 text-sky-400"
+                                  : "bg-emerald-500/15 text-emerald-400"
+                              )}
+                            >
+                              {al.is_active ? "ACTIVE" : "TRIGGERED"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <Link
+                      href="/scanner"
+                      onClick={() => setNotifOpen(false)}
+                      className="block pt-1 text-center font-semibold text-brand hover:underline"
+                    >
+                      Manage Alerts & Scanner →
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Quant Engine Health Pill */}
             <div
@@ -646,6 +795,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Cold-Start / Engine Notice Strip */}
+        {mobileSearchOpen && (
+          <div className="border-t border-subtle bg-surface px-3 py-2 md:hidden">
+            <GlobalStockSearch
+              compactMobile
+              onSelectSymbol={(sym) => {
+                setMobileSearchOpen(false);
+                router.push(`/desk?symbol=${encodeURIComponent(sym)}`);
+              }}
+            />
+          </div>
+        )}
         {engineWaking && (
           <div className="flex items-center justify-center gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-300">
             <span className="h-2 w-2 animate-ping rounded-full bg-amber-400" />
@@ -819,7 +979,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Footer with Mandatory Apache-2.0 TradingView Attribution */}
-      <footer className="no-print border-t border-subtle bg-surface px-4 py-2.5 text-[11px] text-ink-muted">
+      <footer className="no-print border-t border-subtle bg-surface px-4 pb-20 pt-2.5 text-[11px] text-ink-muted lg:pb-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             Vijay TradeLab · Virtual Paper Trading & Quantitative Strategy Research
@@ -842,6 +1002,46 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </footer>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-subtle bg-surface/95 backdrop-blur lg:hidden"
+      >
+        {[
+          { href: "/", label: "Home", icon: LayoutDashboard, activeMatch: (p: string) => p === "/" },
+          { href: "/watchlist", label: "Watchlist", icon: Star, activeMatch: (p: string) => p.startsWith("/watchlist") },
+          { href: "/desk", label: "Trade", icon: CandlestickChart, activeMatch: (p: string) => p.startsWith("/desk") },
+          { href: "/portfolio", label: "Portfolio", icon: Briefcase, activeMatch: (p: string) => p.startsWith("/portfolio") },
+        ].map((item) => {
+          const Icon = item.icon;
+          const isActive = item.activeMatch(pathname);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition",
+                isActive ? "text-brand" : "text-ink-muted hover:text-ink-primary"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((v) => !v)}
+          className={cn(
+            "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition",
+            mobileNavOpen ? "text-brand" : "text-ink-muted hover:text-ink-primary"
+          )}
+        >
+          <Menu className="h-4 w-4" />
+          <span>More</span>
+        </button>
+      </nav>
 
       <PortfolioCreateModal
         open={createModalOpen}

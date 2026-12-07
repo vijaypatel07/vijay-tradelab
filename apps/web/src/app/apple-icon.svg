@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+  <defs>
+    <linearGradient id="vtl-apple-bg" x1="0" y1="0" x2="180" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#080d16" />
+    </linearGradient>
+    <linearGradient id="vtl-apple-accent" x1="34" y1="132" x2="146" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+  </defs>
+  <rect width="180" height="180" rx="40" fill="url(#vtl-apple-bg)" />
+  <rect x="40" y="96" width="16" height="38" rx="5" fill="#ef4444" opacity="0.9" />
+  <line x1="48" y1="82" x2="48" y2="144" stroke="#ef4444" stroke-width="5" stroke-linecap="round" />
+  <rect x="74" y="72" width="16" height="46" rx="5" fill="#10b981" />
+  <line x1="82" y1="56" x2="82" y2="128" stroke="#10b981" stroke-width="5" stroke-linecap="round" />
+  <rect x="108" y="46" width="16" height="50" rx="5" fill="#38bdf8" />
+  <line x1="116" y1="32" x2="116" y2="108" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" />
+  <path d="M36 124 L82 84 L114 68 L146 38" stroke="url(#vtl-apple-accent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M126 38 H146 V58" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

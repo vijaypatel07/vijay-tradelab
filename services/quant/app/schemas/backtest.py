@@ -12,7 +12,7 @@ class BacktestRunRequest(StrictBaseModel):
     run_name: str = Field(min_length=2, max_length=80)
     strategy_id: Optional[str] = None
     strategy_template: str = Field(
-        pattern="^(EMA_CROSS|RSI_MEAN_REVERSION|MACD_TREND|BREAKOUT_20D)$"
+        pattern="^(EMA_CROSS|SMA_CROSS|RSI_MEAN_REVERSION|MACD_TREND|BREAKOUT_20D|BOLLINGER_MEAN_REVERSION)$"
     )
     symbols: list[str] = Field(min_length=1, max_length=15)
     exchange: Exchange = Exchange.NSE
@@ -108,5 +108,7 @@ class PortfolioAnalyticsResponse(StrictBaseModel):
     consecutive_losses: int
     max_consecutive_losses: int
     strategy_attribution: list[dict[str, Any]]
+    stock_attribution: list[dict[str, Any]] = Field(default_factory=list)
+    day_of_week_attribution: list[dict[str, Any]] = Field(default_factory=list)
     mistake_cost_breakdown: list[dict[str, Any]]
     ai_insights: list[str]

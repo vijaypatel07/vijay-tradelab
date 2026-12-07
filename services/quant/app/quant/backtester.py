@@ -53,6 +53,10 @@ class _CausalIndicators:
     sma50: list[Optional[Decimal]]
     ema_fast: list[Optional[Decimal]]
     ema_slow: list[Optional[Decimal]]
+    sma_fast: list[Optional[Decimal]]
+    sma_slow: list[Optional[Decimal]]
+    bb_upper: list[Optional[Decimal]]
+    bb_lower: list[Optional[Decimal]]
     rsi: list[Optional[Decimal]]
     macd: list[Optional[Decimal]]
     macd_signal: list[Optional[Decimal]]
@@ -177,11 +181,56 @@ def _signal_breakout_20d(
     return None
 
 
+def _signal_sma_cross(
+    history: Sequence[CandleBar],
+    indicators: _CausalIndicators,
+    params: dict[str, Any],
+    has_position: bool,
+) -> Optional[str]:
+    """Generate BUY on bullish fast/slow SMA cross and EXIT on bearish cross."""
+    if len(history) < 2:
+        return None
+    f_prev, f_curr = indicators.sma_fast[-2], indicators.sma_fast[-1]
+    s_prev, s_curr = indicators.sma_slow[-2], indicators.sma_slow[-1]
+    if f_prev is None or f_curr is None or s_prev is None or s_curr is None:
+        return None
+
+    if not has_position and f_prev <= s_prev and f_curr > s_curr:
+        return "BUY"
+    if has_position and f_prev >= s_prev and f_curr < s_curr:
+        return "EXIT"
+    return None
+
+
+def _signal_bollinger_mean_reversion(
+    history: Sequence[CandleBar],
+    indicators: _CausalIndicators,
+    params: dict[str, Any],
+    has_position: bool,
+) -> Optional[str]:
+    """Generate BUY when close touches/dips below lower Bollinger Band, EXIT at upper band."""
+    if len(history) < 2:
+        return None
+    bb_low = indicators.bb_lower[-1]
+    bb_up = indicators.bb_upper[-1]
+    if bb_low is None or bb_up is None:
+        return None
+
+    close_curr = history[-1].close
+    if not has_position and close_curr <= bb_low:
+        return "BUY"
+    if has_position and close_curr >= bb_up:
+        return "EXIT"
+    return None
+
+
 STRATEGY_REGISTRY: dict[str, StrategyEvaluator] = {
     "EMA_CROSS": _signal_ema_cross,
+    "SMA_CROSS": _signal_sma_cross,
     "RSI_MEAN_REVERSION": _signal_rsi_mean_reversion,
     "MACD_TREND": _signal_macd_trend,
     "BREAKOUT_20D": _signal_breakout_20d,
+    "BOLLINGER_MEAN_REVERSION": _signal_bollinger_mean_reversion,
 }
 
 
@@ -199,6 +248,29 @@ def evaluate_strategy_signal(
     return evaluator(history, indicators, params, has_position)
 
 
+def _compute_bollinger_series(
+    closes: Sequence[Decimal],
+    period: int = 20,
+    std_mult: Decimal = Decimal("2.0"),
+) -> tuple[list[Optional[Decimal]], list[Optional[Decimal]]]:
+    """Compute strictly causal upper and lower Bollinger Bands over `closes`."""
+    upper: list[Optional[Decimal]] = []
+    lower: list[Optional[Decimal]] = []
+    period_d = Decimal(period)
+    for idx in range(len(closes)):
+        if idx + 1 < period:
+            upper.append(None)
+            lower.append(None)
+            continue
+        window = closes[idx + 1 - period : idx + 1]
+        mean = sum(window, ZERO) / period_d
+        variance = sum(((c - mean) ** 2 for c in window), ZERO) / period_d
+        stdev = variance.sqrt() if variance > ZERO else ZERO
+        upper.append(_q4(mean + std_mult * stdev))
+        lower.append(_q4(mean - std_mult * stdev))
+    return upper, lower
+
+
 def _precompute_symbol_indicators(
     bars: Sequence[CandleBar],
     params: dict[str, Any],
@@ -209,6 +281,16 @@ def _precompute_symbol_indicators(
     if fast_ema < 1 or slow_ema <= fast_ema:
         raise ValueError("EMA fast_period must be >= 1 and less than slow_period.")
 
+    sma_fast_p = int(params.get("sma_fast_period", params.get("fast_period", 20)))
+    sma_slow_p = int(params.get("sma_slow_period", params.get("slow_period", 50)))
+    if sma_fast_p < 1 or sma_slow_p <= sma_fast_p:
+        raise ValueError("SMA fast_period must be >= 1 and less than slow_period.")
+
+    bb_period = int(params.get("bb_period", 20))
+    bb_std = Decimal(str(params.get("bb_std", "2.0")))
+    if bb_period < 2 or bb_std <= ZERO:
+        raise ValueError("Bollinger period must be >= 2 and std > 0.")
+
     rsi_period = int(params.get("rsi_period", 14))
     macd_fast = int(params.get("fast", 12))
     macd_slow = int(params.get("slow", 26))
@@ -218,6 +300,9 @@ def _precompute_symbol_indicators(
     sma50 = compute_sma(closes, 50)
     ema_fast = compute_ema(closes, fast_ema)
     ema_slow = compute_ema(closes, slow_ema)
+    sma_fast = compute_sma(closes, sma_fast_p)
+    sma_slow = compute_sma(closes, sma_slow_p)
+    bb_upper, bb_lower = _compute_bollinger_series(closes, bb_period, bb_std)
     rsi = compute_rsi(closes, rsi_period)
     macd_line, macd_sig, _ = compute_macd(closes, macd_fast, macd_slow, macd_signal_p)
 
@@ -225,6 +310,10 @@ def _precompute_symbol_indicators(
         sma50=sma50,
         ema_fast=ema_fast,
         ema_slow=ema_slow,
+        sma_fast=sma_fast,
+        sma_slow=sma_slow,
+        bb_upper=bb_upper,
+        bb_lower=bb_lower,
         rsi=rsi,
         macd=macd_line,
         macd_signal=macd_sig,
@@ -237,6 +326,10 @@ def _slice_causal_indicators(ind: _CausalIndicators, length: int) -> _CausalIndi
         sma50=ind.sma50[:length],
         ema_fast=ind.ema_fast[:length],
         ema_slow=ind.ema_slow[:length],
+        sma_fast=ind.sma_fast[:length],
+        sma_slow=ind.sma_slow[:length],
+        bb_upper=ind.bb_upper[:length],
+        bb_lower=ind.bb_lower[:length],
         rsi=ind.rsi[:length],
         macd=ind.macd[:length],
         macd_signal=ind.macd_signal[:length],

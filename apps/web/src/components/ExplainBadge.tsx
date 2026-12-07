@@ -25,7 +25,9 @@ export type ExplainTopicKey =
   | "ema"
   | "risk_sizing"
   | "partial_fill"
-  | "grounded_ai";
+  | "grounded_ai"
+  | "net_equity"
+  | "realized_unrealized";
 
 const EXPLAIN_LIBRARY: Record<
   ExplainTopicKey,
@@ -137,6 +139,17 @@ const EXPLAIN_LIBRARY: Record<
     title: "Read-Only Grounded AI",
     summary:
       "Analyzes strictly your real PostgreSQL/SQLite order IDs, journal entries, and backtests—never inventing fake numbers or trading advice.",
+  },
+  net_equity: {
+    title: "Total Net Equity",
+    summary:
+      "Your current Available Cash Balance plus live mark-to-market value of all open share holdings.",
+    formula: "Net Equity = Cash Balance + Open Holdings Market Value",
+  },
+  realized_unrealized: {
+    title: "Realized vs Unrealized P&L",
+    summary:
+      "Realized P&L is locked profit/loss from closed sells after statutory fees. Unrealized P&L fluctuates with CMP on open holdings.",
   },
 };
 

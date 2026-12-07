@@ -159,9 +159,11 @@ class TestLookAheadBiasSentinel:
 
         template_configs = [
             ("EMA_CROSS", {"fast_period": 5, "slow_period": 15}),
+            ("SMA_CROSS", {"sma_fast_period": 5, "sma_slow_period": 15}),
             ("RSI_MEAN_REVERSION", {"rsi_period": 14, "oversold": 45, "exit_threshold": 65}),
             ("MACD_TREND", {"fast": 12, "slow": 26, "signal": 9}),
             ("BREAKOUT_20D", {"lookback": 10, "exit_lookback": 5}),
+            ("BOLLINGER_MEAN_REVERSION", {"bb_period": 12, "bb_std": "1.8"}),
         ]
 
         for template, params in template_configs:

@@ -42,10 +42,18 @@ class IndicatorPoint(StrictBaseModel):
     ts: datetime
     ema20: Optional[Decimal] = None
     ema50: Optional[Decimal] = None
+    ema100: Optional[Decimal] = None
+    ema200: Optional[Decimal] = None
+    sma20: Optional[Decimal] = None
+    sma50: Optional[Decimal] = None
+    sma200: Optional[Decimal] = None
     rsi14: Optional[Decimal] = None
     macd: Optional[Decimal] = None
     macd_signal: Optional[Decimal] = None
     macd_hist: Optional[Decimal] = None
+    bb_upper: Optional[Decimal] = None
+    bb_middle: Optional[Decimal] = None
+    bb_lower: Optional[Decimal] = None
 
 
 class CandleSeriesResponse(StrictBaseModel):
@@ -54,6 +62,8 @@ class CandleSeriesResponse(StrictBaseModel):
     timeframe: str
     source: str
     freshness_tier: FreshnessTier
+    market_status: Optional[str] = None
+    last_updated: Optional[datetime] = None
     bars: list[CandleBar]
     indicators: list[IndicatorPoint]
 
@@ -63,6 +73,41 @@ class SymbolSearchItem(StrictBaseModel):
     exchange: Exchange
     company_name: str
     sector: str
+    index_universe: str = "NSE"
+    last_price: Optional[Decimal] = None
+    change_pct: Optional[Decimal] = None
+    freshness_tier: Optional[FreshnessTier] = None
+
+
+class MarketStatusInfo(StrictBaseModel):
+    exchange: Exchange = Exchange.NSE
+    status: str  # OPEN | PRE_OPEN | POST_CLOSE | CLOSED
+    is_open: bool
+    reason: str
+    ist_time: datetime
+    session_window: str = "09:15 – 15:30 IST"
+
+
+class MarketIndexSnapshot(StrictBaseModel):
+    symbol: str
+    name: str
+    exchange: Exchange = Exchange.NSE
+    last_price: Optional[Decimal] = None
+    prev_close: Optional[Decimal] = None
+    change: Optional[Decimal] = None
+    change_pct: Optional[Decimal] = None
+    source: str = "UNAVAILABLE"
+    freshness_tier: Optional[FreshnessTier] = None
+    quote_ts: Optional[datetime] = None
+    available: bool = True
+    error: Optional[str] = None
+
+
+class MarketOverviewResponse(StrictBaseModel):
+    market_status: MarketStatusInfo
+    indices: list[MarketIndexSnapshot]
+    movers: list[QuoteSnapshot] = Field(default_factory=list)
+    generated_at: datetime
 
 
 class ProviderHealthItem(StrictBaseModel):

@@ -53,6 +53,8 @@ from app.schemas.journal import (
     StrategyRecord,
     WatchlistAddItemRequest,
     WatchlistCreateRequest,
+    WatchlistReorderRequest,
+    WatchlistUpdateRequest,
 )
 from app.schemas.market import CandleBar
 from app.schemas.profile import (
@@ -158,7 +160,7 @@ CREATE TABLE IF NOT EXISTS funds_ledger (
     portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL,
     entry_type TEXT NOT NULL CHECK (
-        entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE')
+        entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE', 'RESET')
     ),
     amount TEXT NOT NULL,
     balance_after TEXT NOT NULL CHECK (CAST(balance_after AS REAL) >= 0),
@@ -191,13 +193,14 @@ CREATE TABLE IF NOT EXISTS orders (
     exchange TEXT NOT NULL DEFAULT 'NSE' CHECK (exchange IN ('NSE', 'BSE')),
     segment TEXT NOT NULL DEFAULT 'CNC' CHECK (segment IN ('CNC', 'MIS', 'RAW')),
     side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
-    order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP')),
+    order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT')),
     quantity TEXT NOT NULL CHECK (CAST(quantity AS REAL) > 0),
     filled_quantity TEXT NOT NULL DEFAULT '0.0000' CHECK (CAST(filled_quantity AS REAL) >= 0 AND CAST(filled_quantity AS REAL) <= CAST(quantity AS REAL)),
     limit_price TEXT,
     stop_price TEXT,
     planned_sl TEXT,
     planned_target TEXT,
+    intended_holding_months INTEGER,
     status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'FILLED', 'CANCELLED', 'REJECTED')),
     rejection_reason TEXT NOT NULL DEFAULT '',
     data_source TEXT NOT NULL,
@@ -247,6 +250,9 @@ CREATE TABLE IF NOT EXISTS positions (
     open_buy_fees TEXT NOT NULL DEFAULT '0.0000' CHECK (CAST(open_buy_fees AS REAL) >= 0),
     planned_sl TEXT,
     planned_target TEXT,
+    intended_holding_months INTEGER,
+    investment_thesis TEXT NOT NULL DEFAULT '',
+    strategy_id TEXT REFERENCES strategies(id) ON DELETE SET NULL,
     opened_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (portfolio_id, symbol, segment)
@@ -266,8 +272,13 @@ CREATE TABLE IF NOT EXISTS journal_entries (
     planned_target TEXT,
     realized_net_pnl TEXT,
     r_multiple TEXT,
+    intended_holding_months INTEGER,
     conviction INTEGER NOT NULL DEFAULT 3 CHECK (conviction BETWEEN 1 AND 5),
     thesis TEXT NOT NULL DEFAULT '',
+    entry_reason TEXT NOT NULL DEFAULT '',
+    exit_reason TEXT NOT NULL DEFAULT '',
+    risk_factors TEXT NOT NULL DEFAULT '',
+    market_conditions TEXT NOT NULL DEFAULT '',
     exit_reflection TEXT NOT NULL DEFAULT '',
     emotional_state TEXT NOT NULL DEFAULT 'CALM' CHECK (
         emotional_state IN ('CALM', 'CONFIDENT', 'FOMO', 'FEARFUL', 'REVENGE', 'HESITANT')
@@ -362,6 +373,7 @@ CREATE TABLE IF NOT EXISTS watchlist_items (
     symbol TEXT NOT NULL,
     exchange TEXT NOT NULL DEFAULT 'NSE',
     notes TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
     added_at TEXT NOT NULL,
     UNIQUE (watchlist_id, symbol)
 );
@@ -441,7 +453,7 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
         user_id UUID NOT NULL,
         entry_type TEXT NOT NULL CHECK (
-            entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE')
+            entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE', 'RESET')
         ),
         amount NUMERIC(18, 4) NOT NULL,
         balance_after NUMERIC(18, 4) NOT NULL CHECK (balance_after >= 0),
@@ -476,13 +488,14 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         exchange TEXT NOT NULL DEFAULT 'NSE' CHECK (exchange IN ('NSE', 'BSE')),
         segment TEXT NOT NULL DEFAULT 'CNC' CHECK (segment IN ('CNC', 'MIS', 'RAW')),
         side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
-        order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP')),
+        order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT')),
         quantity NUMERIC(18, 4) NOT NULL CHECK (quantity > 0),
         filled_quantity NUMERIC(18, 4) NOT NULL DEFAULT 0 CHECK (filled_quantity >= 0 AND filled_quantity <= quantity),
         limit_price NUMERIC(18, 4),
         stop_price NUMERIC(18, 4),
         planned_sl NUMERIC(18, 4),
         planned_target NUMERIC(18, 4),
+        intended_holding_months INTEGER,
         status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'FILLED', 'CANCELLED', 'REJECTED')),
         rejection_reason TEXT NOT NULL DEFAULT '',
         data_source TEXT NOT NULL,
@@ -534,6 +547,9 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         open_buy_fees NUMERIC(18, 4) NOT NULL DEFAULT 0 CHECK (open_buy_fees >= 0),
         planned_sl NUMERIC(18, 4),
         planned_target NUMERIC(18, 4),
+        intended_holding_months INTEGER,
+        investment_thesis TEXT NOT NULL DEFAULT '',
+        strategy_id UUID REFERENCES strategies(id) ON DELETE SET NULL,
         opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (portfolio_id, symbol, segment)
@@ -554,8 +570,13 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         planned_target NUMERIC(18, 4),
         realized_net_pnl NUMERIC(18, 4),
         r_multiple NUMERIC(8, 2),
+        intended_holding_months INTEGER,
         conviction SMALLINT NOT NULL DEFAULT 3 CHECK (conviction BETWEEN 1 AND 5),
         thesis TEXT NOT NULL DEFAULT '',
+        entry_reason TEXT NOT NULL DEFAULT '',
+        exit_reason TEXT NOT NULL DEFAULT '',
+        risk_factors TEXT NOT NULL DEFAULT '',
+        market_conditions TEXT NOT NULL DEFAULT '',
         exit_reflection TEXT NOT NULL DEFAULT '',
         emotional_state TEXT NOT NULL DEFAULT 'CALM' CHECK (
             emotional_state IN ('CALM', 'CONFIDENT', 'FOMO', 'FEARFUL', 'REVENGE', 'HESITANT')
@@ -655,6 +676,7 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         symbol TEXT NOT NULL,
         exchange TEXT NOT NULL DEFAULT 'NSE',
         notes TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
         added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (watchlist_id, symbol)
     )
@@ -672,6 +694,20 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
     """,
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS intended_holding_months INTEGER",
+    "ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_order_type_check",
+    "ALTER TABLE orders ADD CONSTRAINT orders_order_type_check CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT'))",
+    "ALTER TABLE positions ADD COLUMN IF NOT EXISTS intended_holding_months INTEGER",
+    "ALTER TABLE positions ADD COLUMN IF NOT EXISTS investment_thesis TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE positions ADD COLUMN IF NOT EXISTS strategy_id UUID REFERENCES strategies(id) ON DELETE SET NULL",
+    "ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS intended_holding_months INTEGER",
+    "ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS entry_reason TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS exit_reason TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS risk_factors TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS market_conditions TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE funds_ledger DROP CONSTRAINT IF EXISTS funds_ledger_entry_type_check",
+    "ALTER TABLE funds_ledger ADD CONSTRAINT funds_ledger_entry_type_check CHECK (entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE', 'RESET'))",
 )
 
 
@@ -967,14 +1003,130 @@ class TradingRepository:
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA busy_timeout = 5000;")
         conn.executescript(_SQLITE_SCHEMA_SQL)
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(profiles)").fetchall()
-        }
-        if "preferences_json" not in cols:
-            conn.execute(
-                "ALTER TABLE profiles ADD COLUMN preferences_json TEXT NOT NULL DEFAULT '{}'"
+
+        def _ensure_sqlite_cols(table: str, col_defs: Sequence[tuple[str, str]]) -> None:
+            existing_cols = {
+                row["name"]
+                for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for col_name, col_type in col_defs:
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}")
+
+        _ensure_sqlite_cols("profiles", [("preferences_json", "TEXT NOT NULL DEFAULT '{}'")])
+        _ensure_sqlite_cols("orders", [("intended_holding_months", "INTEGER")])
+        _ensure_sqlite_cols(
+            "positions",
+            [
+                ("intended_holding_months", "INTEGER"),
+                ("investment_thesis", "TEXT NOT NULL DEFAULT ''"),
+                ("strategy_id", "TEXT REFERENCES strategies(id) ON DELETE SET NULL"),
+            ],
+        )
+        _ensure_sqlite_cols(
+            "journal_entries",
+            [
+                ("intended_holding_months", "INTEGER"),
+                ("entry_reason", "TEXT NOT NULL DEFAULT ''"),
+                ("exit_reason", "TEXT NOT NULL DEFAULT ''"),
+                ("risk_factors", "TEXT NOT NULL DEFAULT ''"),
+                ("market_conditions", "TEXT NOT NULL DEFAULT ''"),
+            ],
+        )
+        _ensure_sqlite_cols("watchlist_items", [("sort_order", "INTEGER NOT NULL DEFAULT 0")])
+
+        # Migrate legacy SQLite CHECK constraints if opening a pre-upgrade DB file.
+        orders_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'"
+        ).fetchone()
+        if orders_sql_row and "'STOP_LIMIT'" not in str(orders_sql_row["sql"]):
+            conn.execute("PRAGMA foreign_keys = OFF;")
+            conn.executescript(
+                """
+                CREATE TABLE orders_v2 (
+                    id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL,
+                    strategy_id TEXT REFERENCES strategies(id) ON DELETE SET NULL,
+                    idempotency_key TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    exchange TEXT NOT NULL DEFAULT 'NSE' CHECK (exchange IN ('NSE', 'BSE')),
+                    segment TEXT NOT NULL DEFAULT 'CNC' CHECK (segment IN ('CNC', 'MIS', 'RAW')),
+                    side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+                    order_type TEXT NOT NULL CHECK (order_type IN ('MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT')),
+                    quantity TEXT NOT NULL CHECK (CAST(quantity AS REAL) > 0),
+                    filled_quantity TEXT NOT NULL DEFAULT '0.0000' CHECK (CAST(filled_quantity AS REAL) >= 0 AND CAST(filled_quantity AS REAL) <= CAST(quantity AS REAL)),
+                    limit_price TEXT,
+                    stop_price TEXT,
+                    planned_sl TEXT,
+                    planned_target TEXT,
+                    intended_holding_months INTEGER,
+                    status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'FILLED', 'CANCELLED', 'REJECTED')),
+                    rejection_reason TEXT NOT NULL DEFAULT '',
+                    data_source TEXT NOT NULL,
+                    data_freshness TEXT NOT NULL CHECK (data_freshness IN ('LIVE', 'DELAYED', 'EOD_HISTORICAL')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (portfolio_id, idempotency_key)
+                );
+                INSERT INTO orders_v2 (
+                    id, portfolio_id, user_id, strategy_id, idempotency_key,
+                    symbol, exchange, segment, side, order_type,
+                    quantity, filled_quantity, limit_price, stop_price,
+                    planned_sl, planned_target, intended_holding_months,
+                    status, rejection_reason, data_source, data_freshness,
+                    created_at, updated_at
+                )
+                SELECT
+                    id, portfolio_id, user_id, strategy_id, idempotency_key,
+                    symbol, exchange, segment, side, order_type,
+                    quantity, filled_quantity, limit_price, stop_price,
+                    planned_sl, planned_target, intended_holding_months,
+                    status, rejection_reason, data_source, data_freshness,
+                    created_at, updated_at
+                FROM orders;
+                DROP TABLE orders;
+                ALTER TABLE orders_v2 RENAME TO orders;
+                CREATE INDEX IF NOT EXISTS idx_orders_portfolio_status ON orders(portfolio_id, status, created_at DESC);
+                """
             )
+            conn.execute("PRAGMA foreign_keys = ON;")
+
+        ledger_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='funds_ledger'"
+        ).fetchone()
+        if ledger_sql_row and "'RESET'" not in str(ledger_sql_row["sql"]):
+            conn.execute("PRAGMA foreign_keys = OFF;")
+            conn.executescript(
+                """
+                CREATE TABLE funds_ledger_v2 (
+                    id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL,
+                    entry_type TEXT NOT NULL CHECK (
+                        entry_type IN ('INITIAL', 'DEPOSIT', 'WITHDRAW', 'TRADE_DEBIT', 'TRADE_CREDIT', 'FEE', 'RESET')
+                    ),
+                    amount TEXT NOT NULL,
+                    balance_after TEXT NOT NULL CHECK (CAST(balance_after AS REAL) >= 0),
+                    reference_id TEXT,
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                INSERT INTO funds_ledger_v2 (
+                    id, portfolio_id, user_id, entry_type,
+                    amount, balance_after, reference_id, note, created_at
+                )
+                SELECT
+                    id, portfolio_id, user_id, entry_type,
+                    amount, balance_after, reference_id, note, created_at
+                FROM funds_ledger;
+                DROP TABLE funds_ledger;
+                ALTER TABLE funds_ledger_v2 RENAME TO funds_ledger;
+                CREATE INDEX IF NOT EXISTS idx_funds_ledger_portfolio ON funds_ledger(portfolio_id, created_at DESC);
+                """
+            )
+            conn.execute("PRAGMA foreign_keys = ON;")
+
         conn.commit()
         self._sqlite_conn = conn
 
@@ -1203,6 +1355,7 @@ class TradingRepository:
         return OrderRecord(
             id=str(row["id"]),
             portfolio_id=str(row["portfolio_id"]),
+            strategy_id=str(row["strategy_id"]) if row.get("strategy_id") is not None else None,
             idempotency_key=str(row["idempotency_key"]),
             symbol=str(row["symbol"]),
             exchange=Exchange(str(row["exchange"])),
@@ -1215,6 +1368,11 @@ class TradingRepository:
             stop_price=_opt_dec(row.get("stop_price"), "0.0001"),
             planned_sl=_opt_dec(row.get("planned_sl"), "0.0001"),
             planned_target=_opt_dec(row.get("planned_target"), "0.0001"),
+            intended_holding_months=(
+                int(row["intended_holding_months"])
+                if row.get("intended_holding_months") is not None
+                else None
+            ),
             status=OrderStatus(str(row["status"])),
             rejection_reason=str(row.get("rejection_reason") or ""),
             data_source=str(row["data_source"]),
@@ -1238,6 +1396,13 @@ class TradingRepository:
             "open_buy_fees": _dec(row["open_buy_fees"], "0.01"),
             "planned_sl": _opt_dec(row.get("planned_sl"), "0.0001"),
             "planned_target": _opt_dec(row.get("planned_target"), "0.0001"),
+            "intended_holding_months": (
+                int(row["intended_holding_months"])
+                if row.get("intended_holding_months") is not None
+                else None
+            ),
+            "investment_thesis": str(row.get("investment_thesis") or ""),
+            "strategy_id": str(row["strategy_id"]) if row.get("strategy_id") is not None else None,
             "opened_at": _dt(row["opened_at"]),
             "updated_at": _dt(row["updated_at"]),
         }
@@ -1269,8 +1434,17 @@ class TradingRepository:
             planned_target=_opt_dec(row.get("planned_target"), "0.0001"),
             realized_net_pnl=_opt_dec(row.get("realized_net_pnl"), "0.01"),
             r_multiple=_opt_dec(row.get("r_multiple"), "0.01"),
+            intended_holding_months=(
+                int(row["intended_holding_months"])
+                if row.get("intended_holding_months") is not None
+                else None
+            ),
             conviction=int(row["conviction"]),
             thesis=str(row.get("thesis") or ""),
+            entry_reason=str(row.get("entry_reason") or ""),
+            exit_reason=str(row.get("exit_reason") or ""),
+            risk_factors=str(row.get("risk_factors") or ""),
+            market_conditions=str(row.get("market_conditions") or ""),
             exit_reflection=str(row.get("exit_reflection") or ""),
             emotional_state=EmotionalState(str(row["emotional_state"])),
             mistake_tags=_str_list(row.get("mistake_tags")),
@@ -1711,6 +1885,7 @@ class TradingRepository:
         stop_price: Optional[Decimal],
         planned_sl: Optional[Decimal],
         planned_target: Optional[Decimal],
+        intended_holding_months: Optional[int] = None,
         status: OrderStatus,
         rejection_reason: str,
         data_source: str,
@@ -1723,15 +1898,17 @@ class TradingRepository:
                 id, portfolio_id, user_id, strategy_id, idempotency_key,
                 symbol, exchange, segment, side, order_type,
                 quantity, filled_quantity, limit_price, stop_price,
-                planned_sl, planned_target, status, rejection_reason,
-                data_source, data_freshness, created_at, updated_at
+                planned_sl, planned_target, intended_holding_months,
+                status, rejection_reason, data_source, data_freshness,
+                created_at, updated_at
             )
             VALUES (
                 %s, %s, %s, %s{tx.uuid_cast}, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
+                %s, %s, %s,
                 %s, %s, %s, %s,
-                %s, %s, %s, %s
+                %s, %s
             )
             """,
             (
@@ -1751,6 +1928,7 @@ class TradingRepository:
                 tx.opt_dec(stop_price, "0.0001"),
                 tx.opt_dec(planned_sl, "0.0001"),
                 tx.opt_dec(planned_target, "0.0001"),
+                intended_holding_months,
                 status.value,
                 rejection_reason,
                 data_source,
@@ -1876,16 +2054,20 @@ class TradingRepository:
         open_buy_fees: Decimal,
         planned_sl: Optional[Decimal],
         planned_target: Optional[Decimal],
+        intended_holding_months: Optional[int] = None,
+        investment_thesis: str = "",
+        strategy_id: Optional[str] = None,
         now_utc: datetime,
     ) -> None:
         tx.execute(
-            """
+            f"""
             INSERT INTO positions (
                 id, portfolio_id, user_id, symbol, exchange, segment,
                 sector, quantity, avg_entry_price, open_buy_fees,
-                planned_sl, planned_target, opened_at, updated_at
+                planned_sl, planned_target, intended_holding_months,
+                investment_thesis, strategy_id, opened_at, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s{tx.uuid_cast}, %s, %s)
             """,
             (
                 position_id,
@@ -1900,6 +2082,9 @@ class TradingRepository:
                 tx.dec(open_buy_fees, "0.0001"),
                 tx.opt_dec(planned_sl, "0.0001"),
                 tx.opt_dec(planned_target, "0.0001"),
+                intended_holding_months,
+                investment_thesis,
+                strategy_id,
                 tx.dt(now_utc),
                 tx.dt(now_utc),
             ),
@@ -1916,29 +2101,44 @@ class TradingRepository:
         open_buy_fees: Decimal,
         planned_sl: Optional[Decimal],
         planned_target: Optional[Decimal],
+        intended_holding_months: Optional[int] = None,
+        investment_thesis: Optional[str] = None,
+        strategy_id: Optional[str] = None,
         now_utc: datetime,
     ) -> None:
+        set_parts = [
+            "quantity = %s",
+            "avg_entry_price = %s",
+            "open_buy_fees = %s",
+            "planned_sl = %s",
+            "planned_target = %s",
+        ]
+        params: list[Any] = [
+            tx.dec(quantity, "0.0001"),
+            tx.dec(avg_entry_price, "0.0001"),
+            tx.dec(open_buy_fees, "0.0001"),
+            tx.opt_dec(planned_sl, "0.0001"),
+            tx.opt_dec(planned_target, "0.0001"),
+        ]
+        if intended_holding_months is not None:
+            set_parts.append("intended_holding_months = %s")
+            params.append(intended_holding_months)
+        if investment_thesis is not None and investment_thesis.strip():
+            set_parts.append("investment_thesis = %s")
+            params.append(investment_thesis.strip())
+        if strategy_id is not None:
+            set_parts.append(f"strategy_id = %s{tx.uuid_cast}")
+            params.append(strategy_id)
+        set_parts.append("updated_at = %s")
+        params.append(tx.dt(now_utc))
+        params.extend([position_id, user_id])
         tx.execute(
-            """
+            f"""
             UPDATE positions
-            SET quantity = %s,
-                avg_entry_price = %s,
-                open_buy_fees = %s,
-                planned_sl = %s,
-                planned_target = %s,
-                updated_at = %s
+            SET {", ".join(set_parts)}
             WHERE id = %s AND user_id = %s
             """,
-            (
-                tx.dec(quantity, "0.0001"),
-                tx.dec(avg_entry_price, "0.0001"),
-                tx.dec(open_buy_fees, "0.0001"),
-                tx.opt_dec(planned_sl, "0.0001"),
-                tx.opt_dec(planned_target, "0.0001"),
-                tx.dt(now_utc),
-                position_id,
-                user_id,
-            ),
+            tuple(params),
         )
 
     def tx_delete_position(
@@ -2021,8 +2221,13 @@ class TradingRepository:
         planned_target: Optional[Decimal],
         realized_net_pnl: Optional[Decimal],
         r_multiple: Optional[Decimal],
+        intended_holding_months: Optional[int] = None,
         conviction: int,
         thesis: str,
+        entry_reason: str = "",
+        exit_reason: str = "",
+        risk_factors: str = "",
+        market_conditions: str = "",
         exit_reflection: str,
         emotional_state: EmotionalState,
         mistake_tags: Sequence[str],
@@ -2035,14 +2240,18 @@ class TradingRepository:
                 id, portfolio_id, user_id, order_id, strategy_id,
                 symbol, side, entry_price, exit_price,
                 planned_sl, planned_target, realized_net_pnl, r_multiple,
-                conviction, thesis, exit_reflection, emotional_state,
+                intended_holding_months, conviction, thesis,
+                entry_reason, exit_reason, risk_factors, market_conditions,
+                exit_reflection, emotional_state,
                 mistake_tags, screenshot_paths, created_at, updated_at
             )
             VALUES (
                 %s, %s, %s, %s{tx.uuid_cast}, %s{tx.uuid_cast},
                 %s, %s, %s, %s,
                 %s, %s, %s, %s,
+                %s, %s, %s,
                 %s, %s, %s, %s,
+                %s, %s,
                 %s{tx.arr_cast}, %s{tx.arr_cast}, %s, %s
             )
             """,
@@ -2060,8 +2269,13 @@ class TradingRepository:
                 tx.opt_dec(planned_target, "0.0001"),
                 tx.opt_dec(realized_net_pnl, "0.0001"),
                 tx.opt_dec(r_multiple, "0.01"),
+                intended_holding_months,
                 conviction,
                 thesis,
+                entry_reason,
+                exit_reason,
+                risk_factors,
+                market_conditions,
                 exit_reflection,
                 emotional_state.value,
                 tx.arr(mistake_tags),
@@ -2361,8 +2575,13 @@ class TradingRepository:
                 planned_target=req.planned_target,
                 realized_net_pnl=req.realized_net_pnl,
                 r_multiple=r_multiple,
+                intended_holding_months=req.intended_holding_months,
                 conviction=req.conviction,
                 thesis=req.thesis.strip(),
+                entry_reason=req.entry_reason.strip(),
+                exit_reason=req.exit_reason.strip(),
+                risk_factors=req.risk_factors.strip(),
+                market_conditions=req.market_conditions.strip(),
                 exit_reflection=req.exit_reflection.strip(),
                 emotional_state=req.emotional_state,
                 mistake_tags=cleaned_tags,
@@ -2400,6 +2619,38 @@ class TradingRepository:
                     self.tx_verify_strategy(tx, user_id, sid)
                 updates.append(f"strategy_id = %s{tx.uuid_cast}")
                 params.append(sid)
+
+            if "thesis" in fields_set and req.thesis is not None:
+                updates.append("thesis = %s")
+                params.append(req.thesis.strip())
+
+            if "entry_reason" in fields_set and req.entry_reason is not None:
+                updates.append("entry_reason = %s")
+                params.append(req.entry_reason.strip())
+
+            if "exit_reason" in fields_set and req.exit_reason is not None:
+                updates.append("exit_reason = %s")
+                params.append(req.exit_reason.strip())
+
+            if "risk_factors" in fields_set and req.risk_factors is not None:
+                updates.append("risk_factors = %s")
+                params.append(req.risk_factors.strip())
+
+            if "market_conditions" in fields_set and req.market_conditions is not None:
+                updates.append("market_conditions = %s")
+                params.append(req.market_conditions.strip())
+
+            if "intended_holding_months" in fields_set:
+                updates.append("intended_holding_months = %s")
+                params.append(req.intended_holding_months)
+
+            if "planned_sl" in fields_set:
+                updates.append("planned_sl = %s")
+                params.append(tx.opt_dec(req.planned_sl, "0.0001"))
+
+            if "planned_target" in fields_set:
+                updates.append("planned_target = %s")
+                params.append(tx.opt_dec(req.planned_target, "0.0001"))
 
             if "exit_reflection" in fields_set and req.exit_reflection is not None:
                 updates.append("exit_reflection = %s")
@@ -2779,7 +3030,7 @@ class TradingRepository:
                 f"""
                 SELECT * FROM watchlist_items
                 WHERE watchlist_id IN ({placeholders}) AND user_id = %s
-                ORDER BY added_at ASC
+                ORDER BY sort_order ASC, added_at ASC
                 """,
                 (*wl_ids, user_id),
             )
@@ -2793,6 +3044,7 @@ class TradingRepository:
                         "symbol": str(it["symbol"]),
                         "exchange": str(it["exchange"]),
                         "notes": str(it.get("notes") or ""),
+                        "sort_order": int(it.get("sort_order") or 0),
                         "added_at": _dt(it["added_at"]),
                     }
                 )
@@ -2835,6 +3087,81 @@ class TradingRepository:
                 ) from exc
             raise
 
+    def rename_watchlist(
+        self, user_id: str, watchlist_id: str, req: WatchlistUpdateRequest
+    ) -> dict[str, Any]:
+        if self._is_postgres and not _is_valid_uuid(watchlist_id):
+            raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+        clean_name = req.name.strip()
+        try:
+            with self.transaction() as tx:
+                wl = tx.fetchone(
+                    "SELECT * FROM watchlists WHERE id = %s AND user_id = %s",
+                    (watchlist_id, user_id),
+                )
+                if wl is None:
+                    raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+                tx.execute(
+                    "UPDATE watchlists SET name = %s WHERE id = %s AND user_id = %s",
+                    (clean_name, watchlist_id, user_id),
+                )
+        except Exception as exc:
+            if _is_integrity_error(exc):
+                raise ConflictError(
+                    f"Watchlist '{clean_name}' already exists."
+                ) from exc
+            raise
+        for wl in self.list_watchlists(user_id):
+            if wl["id"] == watchlist_id:
+                return wl
+        raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+
+    def reorder_watchlist_items(
+        self, user_id: str, watchlist_id: str, req: WatchlistReorderRequest
+    ) -> dict[str, Any]:
+        if self._is_postgres and not _is_valid_uuid(watchlist_id):
+            raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+        normalized_order: list[str] = []
+        seen: set[str] = set()
+        for raw in req.symbols:
+            sym, _, _ = normalize_symbol(raw)
+            if sym not in seen:
+                seen.add(sym)
+                normalized_order.append(sym)
+        with self.transaction() as tx:
+            wl = tx.fetchone(
+                "SELECT id FROM watchlists WHERE id = %s AND user_id = %s",
+                (watchlist_id, user_id),
+            )
+            if wl is None:
+                raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+            rows = tx.fetchall(
+                """
+                SELECT id, symbol FROM watchlist_items
+                WHERE watchlist_id = %s AND user_id = %s
+                ORDER BY sort_order ASC, added_at ASC
+                """,
+                (watchlist_id, user_id),
+            )
+            existing_symbols = [str(r["symbol"]) for r in rows]
+            ordered = [s for s in normalized_order if s in set(existing_symbols)]
+            for s in existing_symbols:
+                if s not in ordered:
+                    ordered.append(s)
+            for idx, sym in enumerate(ordered):
+                tx.execute(
+                    """
+                    UPDATE watchlist_items
+                    SET sort_order = %s
+                    WHERE watchlist_id = %s AND user_id = %s AND symbol = %s
+                    """,
+                    (idx, watchlist_id, user_id, sym),
+                )
+        for wl in self.list_watchlists(user_id):
+            if wl["id"] == watchlist_id:
+                return wl
+        raise NotFoundError(f"Watchlist {watchlist_id} not found.")
+
     def add_watchlist_item(
         self, user_id: str, watchlist_id: str, req: WatchlistAddItemRequest
     ) -> dict[str, Any]:
@@ -2853,12 +3180,18 @@ class TradingRepository:
             if wl is None:
                 raise NotFoundError(f"Watchlist {watchlist_id} not found.")
 
+            max_row = tx.fetchone(
+                "SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM watchlist_items WHERE watchlist_id = %s AND user_id = %s",
+                (watchlist_id, user_id),
+            )
+            next_order = int((max_row or {}).get("max_order", -1)) + 1
+
             tx.execute(
                 """
                 INSERT INTO watchlist_items (
-                    id, watchlist_id, user_id, symbol, exchange, notes, added_at
+                    id, watchlist_id, user_id, symbol, exchange, notes, sort_order, added_at
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (watchlist_id, symbol) DO UPDATE SET
                     exchange = EXCLUDED.exchange,
                     notes = EXCLUDED.notes
@@ -2870,6 +3203,7 @@ class TradingRepository:
                     clean_symbol,
                     eff_exch.value,
                     req.notes.strip(),
+                    next_order,
                     tx.dt(now_utc),
                 ),
             )
@@ -2887,6 +3221,7 @@ class TradingRepository:
                 "symbol": str(row["symbol"]),
                 "exchange": str(row["exchange"]),
                 "notes": str(row.get("notes") or ""),
+                "sort_order": int(row.get("sort_order") or 0),
                 "added_at": _dt(row["added_at"]),
             }
 
@@ -3129,6 +3464,7 @@ class TradingRepository:
                 display_name=str(row.get("display_name") or "Trader"),
                 auth_mode=auth_mode,
                 preferences=prefs,
+                created_at=_dt(row["created_at"]) if row.get("created_at") else None,
                 updated_at=_dt(row["updated_at"]),
             )
 
@@ -3367,3 +3703,245 @@ class TradingRepository:
             )
             for r in rows
         ]
+
+    # ------------------------------------------------------------------
+    # Permanent Trade History, Non-Destructive Reset, Full User Export
+    # ------------------------------------------------------------------
+    def get_trade_history_rows(
+        self,
+        user_id: str,
+        portfolio_id: str,
+        *,
+        symbol: Optional[str] = None,
+        side: Optional[OrderSide] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        if self._is_postgres and not _is_valid_uuid(portfolio_id):
+            raise NotFoundError(f"Portfolio {portfolio_id} not found.")
+        with self.read() as tx:
+            p = tx.fetchone(
+                "SELECT id FROM portfolios WHERE id = %s AND user_id = %s",
+                (portfolio_id, user_id),
+            )
+            if p is None:
+                raise NotFoundError(f"Portfolio {portfolio_id} not found.")
+
+            clauses = ["e.portfolio_id = %s", "e.user_id = %s"]
+            params: list[Any] = [portfolio_id, user_id]
+            if symbol is not None and symbol.strip():
+                clean_sym, _, _ = normalize_symbol(symbol.strip())
+                clauses.append("e.symbol = %s")
+                params.append(clean_sym)
+            if side is not None:
+                clauses.append("e.side = %s")
+                params.append(side.value)
+            if date_from is not None:
+                clauses.append("e.executed_at >= %s")
+                params.append(tx.dt(date_from))
+            if date_to is not None:
+                clauses.append("e.executed_at <= %s")
+                params.append(tx.dt(date_to))
+
+            where_sql = " AND ".join(clauses)
+            rows = tx.fetchall(
+                f"""
+                SELECT
+                    e.*,
+                    o.exchange AS order_exchange,
+                    o.segment AS order_segment,
+                    o.order_type AS order_order_type,
+                    o.strategy_id AS order_strategy_id,
+                    o.intended_holding_months AS order_intended_holding_months,
+                    s.name AS strategy_name
+                FROM executions e
+                INNER JOIN orders o ON o.id = e.order_id
+                LEFT JOIN strategies s ON s.id = o.strategy_id
+                WHERE {where_sql}
+                ORDER BY e.executed_at DESC
+                LIMIT %s
+                """,
+                (*params, max(1, min(limit, 10000))),
+            )
+            if not rows:
+                return []
+
+            order_ids = list({str(r["order_id"]) for r in rows})
+            placeholders = ", ".join(["%s"] * len(order_ids))
+            journal_rows = tx.fetchall(
+                f"""
+                SELECT id, order_id, thesis, entry_reason, exit_reason
+                FROM journal_entries
+                WHERE user_id = %s AND order_id IN ({placeholders})
+                ORDER BY created_at DESC
+                """,
+                (user_id, *order_ids),
+            )
+            journal_by_order: dict[str, dict[str, Any]] = {}
+            for jr in journal_rows:
+                oid = str(jr["order_id"])
+                if oid not in journal_by_order:
+                    journal_by_order[oid] = jr
+
+            result: list[dict[str, Any]] = []
+            for r in rows:
+                oid = str(r["order_id"])
+                jr = journal_by_order.get(oid)
+                note_parts = []
+                if jr:
+                    for field_key in ("entry_reason", "exit_reason", "thesis"):
+                        val = str(jr.get(field_key) or "").strip()
+                        if val:
+                            note_parts.append(val)
+                            break
+                result.append(
+                    {
+                        "trade_id": str(r["id"]),
+                        "order_id": oid,
+                        "portfolio_id": str(r["portfolio_id"]),
+                        "symbol": str(r["symbol"]),
+                        "exchange": Exchange(str(r.get("order_exchange") or "NSE")),
+                        "segment": Segment(str(r.get("order_segment") or "CNC")),
+                        "side": OrderSide(str(r["side"])),
+                        "order_type": OrderType(str(r.get("order_order_type") or "MARKET")),
+                        "quantity": _dec(r["fill_qty"], "0.0001"),
+                        "execution_price": _dec(r["fill_price"], "0.0001"),
+                        "reference_price": _dec(r["reference_price"], "0.0001"),
+                        "slippage_cost": _dec(r["slippage_cost"], "0.01"),
+                        "charges": _dec(r["total_charges"], "0.01"),
+                        "realized_gross_pnl": _dec(r["realized_gross_pnl"], "0.01"),
+                        "realized_net_pnl": _dec(r["realized_net_pnl"], "0.01"),
+                        "strategy_id": (
+                            str(r["order_strategy_id"]) if r.get("order_strategy_id") else None
+                        ),
+                        "strategy_name": (
+                            str(r["strategy_name"]) if r.get("strategy_name") else None
+                        ),
+                        "journal_id": str(jr["id"]) if jr else None,
+                        "notes": note_parts[0] if note_parts else "",
+                        "intended_holding_months": (
+                            int(r["order_intended_holding_months"])
+                            if r.get("order_intended_holding_months") is not None
+                            else None
+                        ),
+                        "data_source": str(r["data_source"]),
+                        "data_freshness": FreshnessTier(str(r["data_freshness"])),
+                        "executed_at": _dt(r["executed_at"]),
+                    }
+                )
+            return result
+
+    def reset_portfolio(
+        self,
+        user_id: str,
+        portfolio_id: str,
+        *,
+        new_initial_capital: Optional[Decimal] = None,
+        clear_open_positions: bool = True,
+    ) -> dict[str, Any]:
+        """Reset virtual capital & active positions while preserving all historical executions and journal records."""
+        if self._is_postgres and not _is_valid_uuid(portfolio_id):
+            raise NotFoundError(f"Portfolio {portfolio_id} not found.")
+        now_utc = datetime.now(timezone.utc)
+
+        with self.transaction() as tx:
+            portfolio = self.tx_lock_portfolio(tx, user_id, portfolio_id)
+            open_orders = self.tx_list_open_orders(tx, user_id, portfolio_id, lock=True)
+            cancelled_orders = 0
+            for ord_rec in open_orders:
+                next_status = OrderStatus.PARTIAL if ord_rec.filled_quantity > ZERO_4DP else OrderStatus.CANCELLED
+                if next_status == OrderStatus.PARTIAL:
+                    # Close remaining un-executed qty by setting status CANCELLED so it leaves open queue
+                    next_status = OrderStatus.CANCELLED
+                self.tx_update_order_status(
+                    tx,
+                    order_id=ord_rec.id,
+                    user_id=user_id,
+                    status=next_status,
+                    filled_quantity=ord_rec.filled_quantity,
+                    rejection_reason="Cancelled on portfolio reset",
+                    now_utc=now_utc,
+                )
+                cancelled_orders += 1
+
+            pos_count_row = tx.fetchone(
+                "SELECT COUNT(*) AS cnt FROM positions WHERE portfolio_id = %s AND user_id = %s",
+                (portfolio_id, user_id),
+            )
+            archived_positions = int((pos_count_row or {}).get("cnt") or 0)
+            if clear_open_positions and archived_positions > 0:
+                tx.execute(
+                    "DELETE FROM positions WHERE portfolio_id = %s AND user_id = %s",
+                    (portfolio_id, user_id),
+                )
+
+            target_capital = (
+                _q2(new_initial_capital)
+                if new_initial_capital is not None
+                else portfolio["initial_capital"]
+            )
+            tx.execute(
+                """
+                UPDATE portfolios
+                SET initial_capital = %s,
+                    cash_balance = %s,
+                    updated_at = %s
+                WHERE id = %s AND user_id = %s
+                """,
+                (
+                    tx.dec(target_capital, "0.0001"),
+                    tx.dec(target_capital, "0.0001"),
+                    tx.dt(now_utc),
+                    portfolio_id,
+                    user_id,
+                ),
+            )
+            self.tx_insert_ledger_entry(
+                tx,
+                ledger_id=str(uuid.uuid4()),
+                portfolio_id=portfolio_id,
+                user_id=user_id,
+                entry_type="RESET",
+                amount=target_capital,
+                balance_after=target_capital,
+                reference_id=None,
+                note=f"Virtual portfolio reset to INR {target_capital:,.2f} (trade history preserved)",
+                created_at=now_utc,
+            )
+            trade_cnt_row = tx.fetchone(
+                "SELECT COUNT(*) AS cnt FROM executions WHERE portfolio_id = %s AND user_id = %s",
+                (portfolio_id, user_id),
+            )
+            preserved_trade_count = int((trade_cnt_row or {}).get("cnt") or 0)
+
+        return {
+            "cancelled_orders": cancelled_orders,
+            "archived_positions": archived_positions if clear_open_positions else 0,
+            "preserved_trade_count": preserved_trade_count,
+        }
+
+    def export_user_data(self, user_id: str) -> dict[str, Any]:
+        """Return complete portable JSON backup of a user's portfolios, orders, executions, journal, and watchlists."""
+        portfolios = self.list_portfolios(user_id)
+        portfolio_bundles: list[dict[str, Any]] = []
+        for p in portfolios:
+            pid = str(p["id"])
+            portfolio_bundles.append(
+                {
+                    "portfolio": p,
+                    "positions": self.list_positions(user_id, pid),
+                    "orders": self.list_orders(user_id, pid),
+                    "executions": self.list_executions(user_id, pid),
+                    "ledger": self.list_funds_ledger(user_id, pid, limit=5000),
+                    "trade_history": self.get_trade_history_rows(user_id, pid),
+                }
+            )
+        return {
+            "exported_at": datetime.now(timezone.utc),
+            "portfolios": portfolio_bundles,
+            "journal": self.list_journal_entries(user_id),
+            "strategies": self.list_strategies(user_id),
+            "watchlists": self.list_watchlists(user_id),
+            "alerts": self.list_alerts(user_id),
+        }

@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Database,
+  Download,
   GripVertical,
   Layout,
   LogIn,
@@ -40,6 +41,7 @@ import type {
   ChartTimeframe,
   CompactDensity,
   NavLayout,
+  OrderType,
   PreferredMarket,
   ProviderHealthItem,
 } from "@/types/api";
@@ -60,6 +62,9 @@ const OVERVIEW_PANEL_LABELS: Record<string, string> = {
 
 export default function SettingsPage() {
   const {
+    activePortfolio,
+    activePortfolioId,
+    refreshPortfolios,
     health,
     refreshHealth,
     authMode,
@@ -105,6 +110,12 @@ export default function SettingsPage() {
   const [newPinSymbol, setNewPinSymbol] = useState("");
   const [dragTabId, setDragTabId] = useState<string | null>(null);
   const [saveConfirmMsg, setSaveConfirmMsg] = useState<string | null>(null);
+  const [exportingData, setExportingData] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState("");
+  const [resetCapitalInput, setResetCapitalInput] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetResultMsg, setResetResultMsg] = useState<string | null>(null);
+  const [resetErr, setResetErr] = useState<unknown>(null);
 
   useEffect(() => {
     setDevIdInput(devUserId);
@@ -192,6 +203,56 @@ export default function SettingsPage() {
     setNewPinSymbol("");
   }
 
+  async function handleExportJson() {
+    setExportingData(true);
+    try {
+      const data = await quantApi.exportAccountData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.setAttribute(
+        "download",
+        `vijay_tradelab_backup_${new Date().toISOString().slice(0, 10)}.json`
+      );
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingData(false);
+    }
+  }
+
+  async function handleResetPortfolio(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activePortfolioId) return;
+    setResetErr(null);
+    setResetResultMsg(null);
+    setResetBusy(true);
+    try {
+      const capNum = Number(resetCapitalInput);
+      const res = await quantApi.resetPortfolio(activePortfolioId, {
+        confirm_text: resetConfirmText.trim(),
+        new_initial_capital:
+          resetCapitalInput.trim() && Number.isFinite(capNum) && capNum > 0
+            ? capNum
+            : null,
+        clear_open_positions: true,
+      });
+      setResetConfirmText("");
+      setResetCapitalInput("");
+      setResetResultMsg(res.message);
+      await refreshPortfolios();
+    } catch (err) {
+      setResetErr(err);
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   const tabMetaById = new Map(TAB_DEFINITIONS.map((t) => [t.id, t]));
 
   return (
@@ -268,10 +329,22 @@ export default function SettingsPage() {
             <div className="mt-1 font-mono text-[10px] text-ink-muted">
               Account ID: {profile?.user_id ?? devUserId}
               {userEmail ? ` · ${userEmail}` : ""}
+              {profile?.created_at
+                ? ` · Created ${formatDateTimeIST(profile.created_at, { dateOnly: true })}`
+                : ""}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleExportJson()}
+              disabled={exportingData}
+              className="inline-flex items-center gap-1.5 rounded border border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-brand/50"
+            >
+              <Download className="h-3.5 w-3.5 text-brand" />
+              {exportingData ? "Exporting..." : "Export Full Backup (JSON)"}
+            </button>
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
@@ -577,6 +650,8 @@ export default function SettingsPage() {
                 <option value="15m">15m Intraday</option>
                 <option value="1h">1h Swing</option>
                 <option value="1d">1d Daily</option>
+                <option value="1wk">1wk Weekly</option>
+                <option value="1mo">1mo Monthly</option>
               </select>
             </div>
 
@@ -602,6 +677,67 @@ export default function SettingsPage() {
                   Save
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
+            <div>
+              <label className="mb-1 block text-ink-secondary">
+                Default Order Type
+              </label>
+              <select
+                value={preferences.default_order_type || "MARKET"}
+                onChange={(e) =>
+                  void updatePreferences({
+                    default_order_type: e.target.value as OrderType,
+                  })
+                }
+                className="input-terminal w-full px-2.5 py-1.5"
+              >
+                <option value="MARKET">MARKET</option>
+                <option value="LIMIT">LIMIT</option>
+                <option value="STOP">STOP (SL-M)</option>
+                <option value="STOP_LIMIT">STOP LIMIT</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-ink-secondary">
+                Terminal Auto-Refresh
+              </label>
+              <select
+                value={String(preferences.data_refresh_seconds ?? 30)}
+                onChange={(e) =>
+                  void updatePreferences({
+                    data_refresh_seconds: Number(e.target.value),
+                  })
+                }
+                className="input-terminal w-full px-2.5 py-1.5"
+              >
+                <option value="0">Manual Only</option>
+                <option value="15">Every 15 seconds</option>
+                <option value="30">Every 30 seconds</option>
+                <option value="60">Every 60 seconds</option>
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={() =>
+                  void updatePreferences({
+                    notifications_enabled: !(preferences.notifications_enabled ?? true),
+                  })
+                }
+                className={cn(
+                  "w-full rounded border px-3 py-1.5 text-xs font-medium",
+                  (preferences.notifications_enabled ?? true)
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                    : "border-subtle bg-elevated text-ink-muted"
+                )}
+              >
+                Alerts &amp; Telemetry: {(preferences.notifications_enabled ?? true) ? "ON" : "OFF"}
+              </button>
             </div>
           </div>
 
@@ -1065,6 +1201,58 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* Safe Confirmed Virtual Portfolio Reset (Preserves History & Journal) */}
+      {activePortfolio && (
+        <div className="panel border-amber-500/30 p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold uppercase tracking-wider text-amber-400">
+                Reset Virtual Portfolio Capital ({activePortfolio.name})
+              </h2>
+              <p className="text-[11px] text-ink-muted">
+                Restores virtual cash balance and clears open positions while keeping 100% of
+                your permanent Trade History and Journal reflections intact.
+              </p>
+            </div>
+          </div>
+
+          <ErrorBanner error={resetErr} />
+
+          {resetResultMsg && (
+            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+              {resetResultMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleResetPortfolio} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <input
+              type="number"
+              min="1000"
+              step="1000"
+              placeholder={`New capital INR (keep ₹${toNum(activePortfolio.initial_capital).toLocaleString("en-IN")})`}
+              value={resetCapitalInput}
+              onChange={(e) => setResetCapitalInput(e.target.value)}
+              className="input-terminal num-mono px-3 py-1.5"
+            />
+            <input
+              type="text"
+              placeholder="Type RESET to confirm"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              className="input-terminal font-mono px-3 py-1.5 uppercase"
+              required
+            />
+            <button
+              type="submit"
+              disabled={resetBusy || resetConfirmText.trim().toUpperCase() !== "RESET"}
+              className="rounded border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 font-semibold text-rose-300 hover:bg-rose-500/25 disabled:opacity-40"
+            >
+              {resetBusy ? "Resetting..." : "Confirm Virtual Reset"}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Open Source Licenses & Mandatory Attributions */}
       <div id="licenses" className="panel p-4 space-y-2.5 text-xs">

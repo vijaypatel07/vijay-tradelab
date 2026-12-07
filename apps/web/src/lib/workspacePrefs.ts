@@ -9,16 +9,20 @@ export interface NavTabDefinition {
 }
 
 export const TAB_DEFINITIONS: NavTabDefinition[] = [
-  { id: "overview", href: "/", label: "Overview", shortLabel: "Overview" },
-  { id: "desk", href: "/desk", label: "Paper Trade Desk", shortLabel: "Trade Desk" },
-  { id: "journal", href: "/journal", label: "Journal & Playbook", shortLabel: "Journal" },
-  { id: "backtest", href: "/backtest", label: "Strategy Lab", shortLabel: "Backtest" },
-  { id: "scanner", href: "/scanner", label: "Scanner & Alerts", shortLabel: "Scanner" },
-  { id: "analytics", href: "/analytics", label: "Analytics & AI", shortLabel: "Analytics" },
+  { id: "overview", href: "/", label: "Overview", shortLabel: "Home" },
+  { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
+  { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist" },
+  { id: "desk", href: "/desk", label: "Trade Terminal", shortLabel: "Trade" },
+  { id: "portfolio", href: "/portfolio", label: "Portfolio", shortLabel: "Portfolio" },
+  { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },
+  { id: "journal", href: "/journal", label: "Journal", shortLabel: "Journal" },
+  { id: "scanner", href: "/scanner", label: "Scanner", shortLabel: "Scanner" },
+  { id: "analytics", href: "/analytics", label: "Analytics", shortLabel: "Analytics" },
+  { id: "backtest", href: "/backtest", label: "Backtesting", shortLabel: "Backtest" },
   {
     id: "settings",
     href: "/settings",
-    label: "Feeds & Account",
+    label: "Profile & Settings",
     shortLabel: "Settings",
     locked: true,
   },
@@ -52,6 +56,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   default_charge_profile: "NSE_CNC",
   default_slippage_bps: 5,
   default_timeframe: "1d",
+  default_order_type: "MARKET",
+  data_refresh_seconds: 30,
+  notifications_enabled: true,
   default_portfolio_id: null,
 };
 
@@ -175,9 +182,27 @@ export function normalizeUserPreferences(
       raw?.default_timeframe === "5m" ||
       raw?.default_timeframe === "15m" ||
       raw?.default_timeframe === "1h" ||
-      raw?.default_timeframe === "1d"
+      raw?.default_timeframe === "1d" ||
+      raw?.default_timeframe === "1wk" ||
+      raw?.default_timeframe === "1mo"
         ? raw.default_timeframe
         : "1d",
+    default_order_type:
+      raw?.default_order_type === "LIMIT" ||
+      raw?.default_order_type === "STOP" ||
+      raw?.default_order_type === "STOP_LIMIT"
+        ? raw.default_order_type
+        : "MARKET",
+    data_refresh_seconds:
+      typeof raw?.data_refresh_seconds === "number" &&
+      raw.data_refresh_seconds >= 0 &&
+      raw.data_refresh_seconds <= 300
+        ? raw.data_refresh_seconds
+        : 30,
+    notifications_enabled:
+      typeof raw?.notifications_enabled === "boolean"
+        ? raw.notifications_enabled
+        : true,
     default_portfolio_id: raw?.default_portfolio_id ?? null,
   };
 }
