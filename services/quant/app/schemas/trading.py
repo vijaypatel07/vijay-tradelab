@@ -204,10 +204,18 @@ class TradeHistoryItem(StrictBaseModel):
     quantity: Decimal
     execution_price: Decimal
     reference_price: Decimal
+    entry_price: Optional[Decimal] = None
+    exit_price: Optional[Decimal] = None
+    invested_value: Decimal = Decimal("0.00")
+    exit_value: Decimal = Decimal("0.00")
     slippage_cost: Decimal
     charges: Decimal
     realized_gross_pnl: Decimal
     realized_net_pnl: Decimal
+    pnl_pct: Optional[Decimal] = None
+    entry_at: Optional[datetime] = None
+    holding_days: Optional[int] = None
+    holding_period_label: str = ""
     strategy_id: Optional[str] = None
     strategy_name: Optional[str] = None
     journal_id: Optional[str] = None
@@ -234,7 +242,15 @@ class PeriodPnlSummary(StrictBaseModel):
 class TradeHistoryResponse(StrictBaseModel):
     portfolio_id: str
     total_count: int
+    closed_trades_count: int = 0
+    winning_trades_count: int = 0
+    losing_trades_count: int = 0
+    win_rate_pct: Decimal = Decimal("0.00")
+    avg_holding_days: Decimal = Decimal("0.0")
+    total_gain_inr: Decimal = Decimal("0.00")
+    total_loss_inr: Decimal = Decimal("0.00")
     total_realized_pnl: Decimal
+    overall_return_pct: Decimal = Decimal("0.00")
     total_charges: Decimal
     trades: list[TradeHistoryItem]
     monthly_summaries: list[PeriodPnlSummary] = Field(default_factory=list)

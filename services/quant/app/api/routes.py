@@ -384,7 +384,7 @@ def list_trade_history(
     date_to: Optional[datetime] = None,
     sort_by: str = Query(
         default="executed_at",
-        pattern="^(executed_at|realized_net_pnl|execution_price|quantity|symbol)$",
+        pattern="^(executed_at|realized_net_pnl|pnl_pct|holding_days|execution_price|quantity|symbol)$",
     ),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     user: AuthenticatedUser = Depends(get_current_user),

@@ -714,7 +714,13 @@ export default function HomeDashboardPage() {
                 Held duration, intended target horizon, live mark-to-market, and 1-click exit
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href="/holdings" className="text-[11px] font-medium text-brand hover:underline">
+                My Holdings →
+              </Link>
+              <Link href="/chart" className="text-[11px] font-medium text-brand hover:underline">
+                Charts →
+              </Link>
               <Link href="/portfolio" className="text-[11px] font-medium text-brand hover:underline">
                 Investment Thesis Tracker →
               </Link>

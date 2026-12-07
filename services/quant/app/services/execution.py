@@ -1418,6 +1418,88 @@ class PaperExecutionService:
         sort_by: str = "executed_at",
         sort_dir: str = "desc",
     ) -> TradeHistoryResponse:
+        # Replay full portfolio execution ledger chronologically so SELL exits carry exact entry price & holding days even under filters
+        all_rows = self._repo.get_trade_history_rows(
+            user_id,
+            portfolio_id,
+            symbol=symbol,
+            limit=10000,
+        )
+        lot_state: dict[tuple[str, str], dict[str, Any]] = {}
+        derived_by_trade_id: dict[str, dict[str, Any]] = {}
+        for row in sorted(all_rows, key=lambda r: r["executed_at"]):
+            lot_key = (str(row["symbol"]), Segment(row["segment"]).value)
+            state = lot_state.setdefault(
+                lot_key,
+                {
+                    "qty": ZERO_4DP,
+                    "cost": ZERO_2DP,
+                    "opened_at": None,
+                },
+            )
+            ex_qty = row["quantity"]
+            ex_px = row["execution_price"]
+            ex_dt = row["executed_at"]
+
+            if row["side"] == OrderSide.BUY:
+                if state["qty"] <= ZERO_4DP:
+                    state["opened_at"] = ex_dt
+                lot_cost = _q2(ex_qty * ex_px)
+                state["cost"] = _q2(state["cost"] + lot_cost)
+                state["qty"] = _q4(state["qty"] + ex_qty)
+                derived_by_trade_id[row["trade_id"]] = {
+                    "entry_price": ex_px,
+                    "exit_price": None,
+                    "invested_value": lot_cost,
+                    "exit_value": ZERO_2DP,
+                    "pnl_pct": None,
+                    "entry_at": ex_dt,
+                    "holding_days": None,
+                    "holding_period_label": "",
+                }
+            else:
+                held_qty = state["qty"]
+                avg_entry = _q4(state["cost"] / held_qty) if held_qty > ZERO_4DP else ZERO_4DP
+                sold_cost = _q2(avg_entry * ex_qty) if avg_entry > ZERO_4DP else ZERO_2DP
+                exit_val = _q2(ex_qty * ex_px)
+                entry_dt = state["opened_at"] or ex_dt
+                hold_days = max(
+                    0,
+                    (ex_dt.astimezone(IST).date() - entry_dt.astimezone(IST).date()).days,
+                )
+                if hold_days == 0:
+                    hold_label = "Same day (0d)"
+                elif hold_days == 1:
+                    hold_label = "1 day"
+                elif hold_days >= 30:
+                    hold_label = f"{hold_days / 30:.1f} mo ({hold_days}d)"
+                else:
+                    hold_label = f"{hold_days} days"
+
+                pnl_pct = (
+                    _q2((row["realized_net_pnl"] / sold_cost) * HUNDRED)
+                    if sold_cost > ZERO_2DP
+                    else ZERO_2DP
+                )
+                derived_by_trade_id[row["trade_id"]] = {
+                    "entry_price": avg_entry if avg_entry > ZERO_4DP else None,
+                    "exit_price": ex_px,
+                    "invested_value": sold_cost,
+                    "exit_value": exit_val,
+                    "pnl_pct": pnl_pct,
+                    "entry_at": entry_dt,
+                    "holding_days": hold_days,
+                    "holding_period_label": hold_label,
+                }
+                rem_qty = _q4(held_qty - ex_qty)
+                if rem_qty <= ZERO_4DP:
+                    state["qty"] = ZERO_4DP
+                    state["cost"] = ZERO_2DP
+                    state["opened_at"] = None
+                else:
+                    state["qty"] = rem_qty
+                    state["cost"] = _q2(rem_qty * avg_entry)
+
         rows = self._repo.get_trade_history_rows(
             user_id,
             portfolio_id,
@@ -1430,11 +1512,19 @@ class PaperExecutionService:
         monthly_map: dict[str, dict[str, Any]] = {}
         yearly_map: dict[str, dict[str, Any]] = {}
         total_realized_pnl = ZERO_2DP
+        total_gain_inr = ZERO_2DP
+        total_loss_inr = ZERO_2DP
+        total_closed_invested = ZERO_2DP
         total_charges = ZERO_2DP
+        closed_trades_count = 0
+        winning_trades_count = 0
+        losing_trades_count = 0
+        holding_days_sum = 0
 
         for row in rows:
             entry_meta = get_catalog_entry(row["symbol"])
             stock_name = entry_meta.company_name if entry_meta is not None else row["symbol"]
+            extra = derived_by_trade_id.get(row["trade_id"], {})
             item = TradeHistoryItem(
                 trade_id=row["trade_id"],
                 order_id=row["order_id"],
@@ -1448,10 +1538,18 @@ class PaperExecutionService:
                 quantity=row["quantity"],
                 execution_price=row["execution_price"],
                 reference_price=row["reference_price"],
+                entry_price=extra.get("entry_price"),
+                exit_price=extra.get("exit_price"),
+                invested_value=extra.get("invested_value", ZERO_2DP),
+                exit_value=extra.get("exit_value", ZERO_2DP),
                 slippage_cost=row["slippage_cost"],
                 charges=row["charges"],
                 realized_gross_pnl=row["realized_gross_pnl"],
                 realized_net_pnl=row["realized_net_pnl"],
+                pnl_pct=extra.get("pnl_pct"),
+                entry_at=extra.get("entry_at"),
+                holding_days=extra.get("holding_days"),
+                holding_period_label=str(extra.get("holding_period_label") or ""),
                 strategy_id=row["strategy_id"],
                 strategy_name=row["strategy_name"],
                 journal_id=row["journal_id"],
@@ -1464,6 +1562,16 @@ class PaperExecutionService:
             trades.append(item)
             total_realized_pnl = _q2(total_realized_pnl + item.realized_net_pnl)
             total_charges = _q2(total_charges + item.charges)
+            if item.side == OrderSide.SELL:
+                closed_trades_count += 1
+                total_closed_invested = _q2(total_closed_invested + item.invested_value)
+                holding_days_sum += int(item.holding_days or 0)
+                if item.realized_net_pnl > ZERO_2DP:
+                    winning_trades_count += 1
+                    total_gain_inr = _q2(total_gain_inr + item.realized_net_pnl)
+                elif item.realized_net_pnl < ZERO_2DP:
+                    losing_trades_count += 1
+                    total_loss_inr = _q2(total_loss_inr + abs(item.realized_net_pnl))
 
             ist_dt = item.executed_at.astimezone(IST)
             month_key = ist_dt.strftime("%Y-%m")
@@ -1501,12 +1609,30 @@ class PaperExecutionService:
         key_fn_map = {
             "executed_at": lambda t: t.executed_at,
             "realized_net_pnl": lambda t: t.realized_net_pnl,
+            "pnl_pct": lambda t: t.pnl_pct if t.pnl_pct is not None else Decimal("-999999"),
+            "holding_days": lambda t: t.holding_days if t.holding_days is not None else -1,
             "execution_price": lambda t: t.execution_price,
             "quantity": lambda t: t.quantity,
             "symbol": lambda t: t.symbol,
         }
         key_fn = key_fn_map.get(sort_by, key_fn_map["executed_at"])
         trades.sort(key=key_fn, reverse=reverse)
+
+        win_rate_pct = (
+            _q2((Decimal(winning_trades_count) / Decimal(closed_trades_count)) * HUNDRED)
+            if closed_trades_count > 0
+            else ZERO_2DP
+        )
+        overall_return_pct = (
+            _q2((total_realized_pnl / total_closed_invested) * HUNDRED)
+            if total_closed_invested > ZERO_2DP
+            else ZERO_2DP
+        )
+        avg_holding_days = (
+            Decimal(str(round(holding_days_sum / closed_trades_count, 1)))
+            if closed_trades_count > 0
+            else Decimal("0.0")
+        )
 
         monthly_summaries = [
             PeriodPnlSummary(**monthly_map[k])
@@ -1519,7 +1645,15 @@ class PaperExecutionService:
         return TradeHistoryResponse(
             portfolio_id=portfolio_id,
             total_count=len(trades),
+            closed_trades_count=closed_trades_count,
+            winning_trades_count=winning_trades_count,
+            losing_trades_count=losing_trades_count,
+            win_rate_pct=win_rate_pct,
+            avg_holding_days=avg_holding_days,
+            total_gain_inr=total_gain_inr,
+            total_loss_inr=total_loss_inr,
             total_realized_pnl=total_realized_pnl,
+            overall_return_pct=overall_return_pct,
             total_charges=total_charges,
             trades=trades,
             monthly_summaries=monthly_summaries,

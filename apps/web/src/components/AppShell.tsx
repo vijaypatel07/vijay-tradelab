@@ -16,7 +16,9 @@ import {
   GripVertical,
   HelpCircle,
   History,
+  Layers,
   LayoutDashboard,
+  LineChart,
   Menu,
   Moon,
   Plus,
@@ -46,10 +48,12 @@ import type { NavLayout } from "@/types/api";
 const TAB_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
   markets: Globe2,
-  watchlist: Star,
+  chart: LineChart,
   desk: CandlestickChart,
-  portfolio: Briefcase,
+  holdings: Layers,
   history: History,
+  watchlist: Star,
+  portfolio: Briefcase,
   journal: BookOpen,
   backtest: FlaskConical,
   scanner: Radar,
@@ -94,7 +98,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -249,16 +253,20 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          {/* Global Stock & Index Search Bar */}
-          <div className="hidden flex-1 justify-center px-2 md:flex">
-            <GlobalStockSearch />
+          {/* Global Stock & Index Command Search */}
+          <div className="flex shrink-0 items-center">
+            <GlobalStockSearch
+              variant="palette"
+              externalOpen={paletteOpen}
+              onExternalOpenChange={setPaletteOpen}
+            />
           </div>
 
           {/* Right Telemetry Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setMobileSearchOpen((v) => !v)}
+              onClick={() => setPaletteOpen(true)}
               aria-label="Search NSE/BSE stocks"
               className="inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:text-brand md:hidden"
             >
@@ -267,8 +275,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
             {benchmarkQuote && (
               <Link
-                href="/markets"
-                className="hidden items-center gap-1.5 rounded border border-subtle bg-elevated px-2 py-1 text-[11px] transition hover:border-brand/50 xl:flex"
+                href="/chart?symbol=%5ENSEI"
+                className="hidden items-center gap-1.5 rounded border border-subtle bg-elevated px-2 py-1 text-[11px] transition hover:border-brand/50 2xl:flex"
               >
                 <span className="font-semibold text-ink-secondary">
                   {benchmarkQuote.symbol === "^NSEI" ? "NIFTY 50" : benchmarkQuote.symbol}
@@ -292,9 +300,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
             {activePortfolio && (
               <Link
-                href="/portfolio"
+                href="/holdings"
                 title={`Available Cash: ₹${Number(activePortfolio.cash_balance).toLocaleString("en-IN")}`}
-                className="hidden items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300 transition hover:border-emerald-400 lg:inline-flex"
+                className="hidden items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300 transition hover:border-emerald-400 xl:inline-flex"
               >
                 <Briefcase className="h-3 w-3" />
                 <span className="num-mono font-semibold">
@@ -795,17 +803,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Cold-Start / Engine Notice Strip */}
-        {mobileSearchOpen && (
-          <div className="border-t border-subtle bg-surface px-3 py-2 md:hidden">
-            <GlobalStockSearch
-              compactMobile
-              onSelectSymbol={(sym) => {
-                setMobileSearchOpen(false);
-                router.push(`/desk?symbol=${encodeURIComponent(sym)}`);
-              }}
-            />
-          </div>
-        )}
         {engineWaking && (
           <div className="flex items-center justify-center gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-300">
             <span className="h-2 w-2 animate-ping rounded-full bg-amber-400" />
@@ -1010,9 +1007,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       >
         {[
           { href: "/", label: "Home", icon: LayoutDashboard, activeMatch: (p: string) => p === "/" },
-          { href: "/watchlist", label: "Watchlist", icon: Star, activeMatch: (p: string) => p.startsWith("/watchlist") },
+          { href: "/holdings", label: "Holdings", icon: Layers, activeMatch: (p: string) => p.startsWith("/holdings") },
+          { href: "/chart", label: "Chart", icon: LineChart, activeMatch: (p: string) => p.startsWith("/chart") },
           { href: "/desk", label: "Trade", icon: CandlestickChart, activeMatch: (p: string) => p.startsWith("/desk") },
-          { href: "/portfolio", label: "Portfolio", icon: Briefcase, activeMatch: (p: string) => p.startsWith("/portfolio") },
         ].map((item) => {
           const Icon = item.icon;
           const isActive = item.activeMatch(pathname);

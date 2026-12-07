@@ -114,6 +114,12 @@ export default function PortfolioPage() {
             Refresh MTM
           </button>
           <Link
+            href="/holdings"
+            className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-brand hover:border-brand/50"
+          >
+            My Holdings →
+          </Link>
+          <Link
             href="/history"
             className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-brand hover:border-brand/50"
           >

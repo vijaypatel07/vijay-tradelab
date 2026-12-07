@@ -389,10 +389,18 @@ export interface TradeHistoryItem {
   quantity: DecimalValue;
   execution_price: DecimalValue;
   reference_price: DecimalValue;
+  entry_price?: DecimalValue | null;
+  exit_price?: DecimalValue | null;
+  invested_value?: DecimalValue;
+  exit_value?: DecimalValue;
   slippage_cost: DecimalValue;
   charges: DecimalValue;
   realized_gross_pnl: DecimalValue;
   realized_net_pnl: DecimalValue;
+  pnl_pct?: DecimalValue | null;
+  entry_at?: string | null;
+  holding_days?: number | null;
+  holding_period_label?: string;
   strategy_id?: string | null;
   strategy_name?: string | null;
   journal_id?: string | null;
@@ -419,7 +427,15 @@ export interface PeriodPnlSummary {
 export interface TradeHistoryResponse {
   portfolio_id: string;
   total_count: number;
+  closed_trades_count?: number;
+  winning_trades_count?: number;
+  losing_trades_count?: number;
+  win_rate_pct?: DecimalValue;
+  avg_holding_days?: DecimalValue;
+  total_gain_inr?: DecimalValue;
+  total_loss_inr?: DecimalValue;
   total_realized_pnl: DecimalValue;
+  overall_return_pct?: DecimalValue;
   total_charges: DecimalValue;
   trades: TradeHistoryItem[];
   monthly_summaries: PeriodPnlSummary[];

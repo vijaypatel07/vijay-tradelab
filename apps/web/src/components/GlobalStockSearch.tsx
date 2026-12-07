@@ -2,7 +2,15 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Clock, Search, TrendingUp, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  CandlestickChart,
+  Clock,
+  LineChart,
+  Search,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { SymbolSearchItem } from "@/types/api";
@@ -11,6 +19,7 @@ const RECENT_KEY = "vtl_recent_searched_symbols_v1";
 
 const POPULAR_PICKS: SymbolSearchItem[] = [
   { symbol: "^NSEI", exchange: "NSE", company_name: "NIFTY 50 Index", sector: "Index", index_universe: "Index" },
+  { symbol: "^NSEBANK", exchange: "NSE", company_name: "NIFTY Bank Index", sector: "Index", index_universe: "Index" },
   { symbol: "RELIANCE", exchange: "NSE", company_name: "Reliance Industries Ltd.", sector: "Energy", index_universe: "NIFTY 50" },
   { symbol: "TCS", exchange: "NSE", company_name: "Tata Consultancy Services Ltd.", sector: "IT", index_universe: "NIFTY 50" },
   { symbol: "HDFCBANK", exchange: "NSE", company_name: "HDFC Bank Ltd.", sector: "Banking", index_universe: "NIFTY 50" },
@@ -21,16 +30,28 @@ const POPULAR_PICKS: SymbolSearchItem[] = [
 ];
 
 export function GlobalStockSearch({
+  variant = "inline",
   onSelectSymbol,
   placeholder = "Search NSE/BSE stocks or indices (Ctrl+K)...",
   compactMobile = false,
+  externalOpen,
+  onExternalOpenChange,
 }: {
+  variant?: "palette" | "inline";
   onSelectSymbol?: (symbol: string, exchange?: string) => void;
   placeholder?: string;
   compactMobile?: boolean;
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = externalOpen !== undefined ? externalOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (onExternalOpenChange) onExternalOpenChange(next);
+    else setInternalOpen(next);
+  };
+
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SymbolSearchItem[]>(POPULAR_PICKS);
   const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
@@ -55,6 +76,13 @@ export function GlobalStockSearch({
   }, []);
 
   useEffect(() => {
+    if (open) {
+      const t = window.setTimeout(() => inputRef.current?.focus(), 20);
+      return () => window.clearTimeout(t);
+    }
+  }, [open]);
+
+  useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const inInput =
@@ -65,13 +93,13 @@ export function GlobalStockSearch({
           target.isContentEditable);
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        if (variant === "palette" || !inInput) {
+          e.preventDefault();
+          setOpen(true);
+        }
+      } else if (!inInput && e.key === "/" && variant === "palette") {
         e.preventDefault();
         setOpen(true);
-        setTimeout(() => inputRef.current?.focus(), 20);
-      } else if (!inInput && e.key === "/") {
-        e.preventDefault();
-        setOpen(true);
-        setTimeout(() => inputRef.current?.focus(), 20);
       } else if (e.key === "Escape" && open) {
         setOpen(false);
         inputRef.current?.blur();
@@ -79,9 +107,11 @@ export function GlobalStockSearch({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, variant]);
 
   useEffect(() => {
+    if (variant !== "inline") return;
     function onDocClick(e: MouseEvent) {
       if (!containerRef.current?.contains(e.target as Node)) {
         setOpen(false);
@@ -89,7 +119,8 @@ export function GlobalStockSearch({
     }
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variant]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,52 +163,265 @@ export function GlobalStockSearch({
     };
   }, [query, open]);
 
-  function handleSelect(item: SymbolSearchItem) {
-    const sym = item.symbol.toUpperCase();
+  function saveRecent(sym: string) {
     const nextRecent = [sym, ...recentSymbols.filter((s) => s !== sym)].slice(0, 6);
     setRecentSymbols(nextRecent);
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(RECENT_KEY, JSON.stringify(nextRecent));
       } catch {
-        /* ignore quota errors */
+        /* ignore */
       }
     }
+  }
+
+  function handleSelect(
+    item: SymbolSearchItem,
+    destination: "chart" | "desk" = "chart"
+  ) {
+    const sym = item.symbol.toUpperCase();
+    saveRecent(sym);
     setOpen(false);
     setQuery("");
     if (onSelectSymbol) {
       onSelectSymbol(sym, item.exchange);
-    } else {
-      router.push(`/desk?symbol=${encodeURIComponent(sym)}`);
+      return;
     }
+    const base = destination === "chart" ? "/chart" : "/desk";
+    router.push(
+      `${base}?symbol=${encodeURIComponent(sym)}&exchange=${encodeURIComponent(item.exchange)}`
+    );
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || results.length === 0) return;
-    if (e.key === "ArrowDown") {
+    if (!open) return;
+    if (e.key === "ArrowDown" && results.length > 0) {
       e.preventDefault();
       setHighlightIdx((i) => Math.min(results.length - 1, i + 1));
-    } else if (e.key === "ArrowUp") {
+    } else if (e.key === "ArrowUp" && results.length > 0) {
       e.preventDefault();
       setHighlightIdx((i) => Math.max(0, i - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const chosen = results[highlightIdx];
       if (chosen) {
-        handleSelect(chosen);
+        handleSelect(chosen, "chart");
       } else if (query.trim()) {
-        handleSelect({
-          symbol: query.trim().toUpperCase(),
-          exchange: "NSE",
-          company_name: query.trim().toUpperCase(),
-          sector: "Equity",
-        });
+        handleSelect(
+          {
+            symbol: query.trim().toUpperCase(),
+            exchange: "NSE",
+            company_name: query.trim().toUpperCase(),
+            sector: "Equity",
+          },
+          "chart"
+        );
       }
     }
   }
 
+  function renderResultsBody(showDualActions: boolean) {
+    return (
+      <>
+        {!query.trim() && recentSymbols.length > 0 && (
+          <div className="border-b border-subtle px-3 py-2.5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+              <Clock className="h-3 w-3" /> Recent Symbols
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {recentSymbols.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() =>
+                    handleSelect({
+                      symbol: sym,
+                      exchange: "NSE",
+                      company_name: sym,
+                      sector: "",
+                    })
+                  }
+                  className="rounded border border-subtle bg-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand"
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="p-2">
+          <div className="mb-1.5 flex items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+            <span className="flex items-center gap-1.5">
+              <TrendingUp className="h-3 w-3 text-brand" />
+              {query.trim()
+                ? `Matches (${results.length})`
+                : "Popular NSE Stocks & Benchmark Indices"}
+            </span>
+            {loading && <span className="text-[10px] text-brand">Searching...</span>}
+          </div>
+
+          {results.length === 0 ? (
+            <div className="px-3 py-5 text-center text-xs text-ink-muted">
+              No catalog match for &ldquo;{query.trim()}&rdquo;. Press Enter to load{" "}
+              <span className="font-mono font-bold text-ink-primary">
+                {query.trim().toUpperCase()}
+              </span>{" "}
+              directly via Yahoo Finance.
+            </div>
+          ) : (
+            <ul className="space-y-1">
+              {results.map((item, idx) => (
+                <li
+                  key={`${item.symbol}-${item.exchange}`}
+                  onMouseEnter={() => setHighlightIdx(idx)}
+                  className={cn(
+                    "flex items-center justify-between gap-3 rounded-md px-2.5 py-2 transition",
+                    idx === highlightIdx
+                      ? "bg-brand/15 text-ink-primary"
+                      : "hover:bg-elevated/80 text-ink-secondary"
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelect(item, "chart")}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-ink-primary whitespace-nowrap">
+                        {item.symbol}
+                      </span>
+                      <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[9px] font-medium text-ink-muted">
+                        {item.exchange}
+                      </span>
+                      {item.index_universe && (
+                        <span className="hidden shrink-0 rounded border border-subtle px-1.5 py-0.5 text-[9px] text-sky-400 sm:inline-block">
+                          {item.index_universe}
+                        </span>
+                      )}
+                      {item.sector && (
+                        <span className="hidden truncate text-[10px] text-ink-muted md:inline">
+                          · {item.sector}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-ink-muted">
+                      {item.company_name}
+                    </div>
+                  </button>
+
+                  {showDualActions && !onSelectSymbol ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(item, "chart")}
+                        className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-1 text-[10px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand whitespace-nowrap"
+                      >
+                        <LineChart className="h-3 w-3 text-brand" />
+                        Chart
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(item, "desk")}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/25 whitespace-nowrap"
+                      >
+                        <CandlestickChart className="h-3 w-3" />
+                        Trade
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(item, "chart")}
+                      aria-label={`Open ${item.symbol}`}
+                      className="shrink-0 rounded p-1 text-brand hover:bg-brand/10"
+                    >
+                      <ArrowUpRight className="h-4 w-4" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  // Command Palette Modal Mode (used in AppShell Header — never squishes!)
+  if (variant === "palette") {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Search NSE/BSE stocks or indices"
+          className="hidden md:flex h-8 w-44 lg:w-64 shrink-0 items-center justify-between gap-2 rounded-md border border-subtle bg-elevated px-2.5 text-xs text-ink-muted transition hover:border-brand/50 hover:text-ink-primary"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
+            <span className="truncate">Search NSE / BSE...</span>
+          </span>
+          <kbd className="hidden shrink-0 rounded border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-ink-muted sm:inline-block">
+            Ctrl K
+          </kbd>
+        </button>
+
+        {open && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-3 pt-12 sm:pt-16 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
+          >
+            <div className="w-full max-w-xl overflow-hidden rounded-xl border border-subtle bg-surface shadow-2xl">
+              <div className="flex items-center gap-2.5 border-b border-subtle px-3.5 py-2.5">
+                <Search className="h-4 w-4 shrink-0 text-brand" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Type ticker, company, sector, or NIFTY / SENSEX..."
+                  className="w-full bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      inputRef.current?.focus();
+                    }}
+                    className="rounded p-1 text-ink-muted hover:text-ink-primary"
+                    aria-label="Clear query"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="rounded border border-subtle bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-muted hover:text-ink-primary"
+                  >
+                    ESC
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-[65vh] overflow-y-auto">
+                {renderResultsBody(true)}
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // Inline Search Mode (for /markets and /watchlist)
   return (
-    <div ref={containerRef} className={cn("relative", compactMobile ? "w-full" : "w-full max-w-md")}>
+    <div ref={containerRef} className={cn("relative", compactMobile ? "w-full" : "w-full")}>
       <div className="relative flex items-center">
         <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
         <input
@@ -191,10 +435,10 @@ export function GlobalStockSearch({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          aria-label="Global stock and index search"
-          className="input-terminal h-8 w-full pl-8 pr-12 text-xs placeholder:text-ink-muted"
+          aria-label="Search NSE/BSE stocks"
+          className="input-terminal h-8 w-full pl-8 pr-8 text-xs placeholder:text-ink-muted"
         />
-        {query ? (
+        {query && (
           <button
             type="button"
             onClick={() => {
@@ -206,103 +450,12 @@ export function GlobalStockSearch({
           >
             <X className="h-3.5 w-3.5" />
           </button>
-        ) : (
-          <kbd className="pointer-events-none absolute right-2 hidden rounded border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-ink-muted sm:inline-block">
-            Ctrl K
-          </kbd>
         )}
       </div>
 
       {open && (
-        <div className="absolute left-0 right-0 top-9 z-50 max-h-[400px] overflow-y-auto rounded-lg border border-subtle bg-surface shadow-2xl">
-          {!query.trim() && recentSymbols.length > 0 && (
-            <div className="border-b border-subtle px-3 py-2">
-              <div className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                <Clock className="h-3 w-3" /> Recent Charts
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {recentSymbols.map((sym) => (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() =>
-                      handleSelect({
-                        symbol: sym,
-                        exchange: "NSE",
-                        company_name: sym,
-                        sector: "",
-                      })
-                    }
-                    className="rounded border border-subtle bg-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-ink-primary hover:border-brand/50 hover:text-brand"
-                  >
-                    {sym}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="px-2 py-1.5">
-            <div className="mb-1 flex items-center justify-between px-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-              <span className="flex items-center gap-1">
-                <TrendingUp className="h-3 w-3 text-brand" />
-                {query.trim() ? `Matches (${results.length})` : "Popular NSE Stocks & Indices"}
-              </span>
-              {loading && <span className="text-[10px] text-brand">Searching...</span>}
-            </div>
-
-            {results.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-ink-muted">
-                No catalog match for &ldquo;{query.trim()}&rdquo;. Press Enter to open{" "}
-                <span className="font-mono text-ink-primary">{query.trim().toUpperCase()}</span> directly via Yahoo Finance.
-              </div>
-            ) : (
-              <ul className="space-y-0.5">
-                {results.map((item, idx) => (
-                  <li key={`${item.symbol}-${item.exchange}`}>
-                    <button
-                      type="button"
-                      onClick={() => handleSelect(item)}
-                      onMouseEnter={() => setHighlightIdx(idx)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left transition",
-                        idx === highlightIdx
-                          ? "bg-brand/15 text-ink-primary"
-                          : "hover:bg-elevated/80 text-ink-secondary"
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-ink-primary">
-                            {item.symbol}
-                          </span>
-                          <span className="rounded bg-elevated px-1.5 py-0.5 text-[9px] font-medium text-ink-muted">
-                            {item.exchange}
-                          </span>
-                          {item.index_universe && (
-                            <span className="hidden rounded border border-subtle px-1.5 py-0.5 text-[9px] text-sky-400 sm:inline-block">
-                              {item.index_universe}
-                            </span>
-                          )}
-                        </div>
-                        <div className="truncate text-[11px] text-ink-muted">
-                          {item.company_name}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {item.sector && (
-                          <span className="hidden text-[10px] text-ink-muted md:inline">
-                            {item.sector}
-                          </span>
-                        )}
-                        <ArrowUpRight className="h-3.5 w-3.5 text-brand" />
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        <div className="absolute right-0 top-9 z-50 w-full min-w-[min(92vw,420px)] max-h-[380px] overflow-y-auto rounded-lg border border-subtle bg-surface shadow-2xl">
+          {renderResultsBody(false)}
         </div>
       )}
     </div>

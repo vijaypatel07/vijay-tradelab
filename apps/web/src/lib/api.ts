@@ -462,7 +462,14 @@ export const quantApi = {
       side?: string;
       date_from?: string;
       date_to?: string;
-      sort_by?: "executed_at" | "realized_net_pnl" | "execution_price" | "quantity" | "symbol";
+      sort_by?:
+        | "executed_at"
+        | "realized_net_pnl"
+        | "pnl_pct"
+        | "holding_days"
+        | "execution_price"
+        | "quantity"
+        | "symbol";
       sort_dir?: "asc" | "desc";
     }
   ): Promise<TradeHistoryResponse> {

@@ -187,6 +187,20 @@ def test_positional_tracking_trade_history_and_non_destructive_reset(
     assert hist_resp.status_code == 200, hist_resp.text
     hist = hist_resp.json()
     assert hist["total_count"] == 2
+    assert hist["closed_trades_count"] == 1
+    assert hist["winning_trades_count"] == 1
+    assert Decimal(hist["win_rate_pct"]) == Decimal("100.00")
+    assert Decimal(hist["total_gain_inr"]) > Decimal("0.00")
+    assert Decimal(hist["overall_return_pct"]) > Decimal("0.00")
+    buy_row = next(t for t in hist["trades"] if t["side"] == "BUY")
+    sell_row = next(t for t in hist["trades"] if t["side"] == "SELL")
+    assert Decimal(sell_row["entry_price"]) == Decimal(buy_row["execution_price"])
+    assert Decimal(sell_row["entry_price"]) >= Decimal("3800.0000")
+    assert Decimal(sell_row["exit_price"]) == Decimal(sell_row["execution_price"])
+    assert Decimal(sell_row["exit_price"]) > Decimal("4000.0000")
+    assert Decimal(sell_row["pnl_pct"]) > Decimal("0.00")
+    assert sell_row["holding_days"] == 0
+    assert sell_row["holding_period_label"] != ""
     assert len(hist["monthly_summaries"]) == 1
     assert len(hist["yearly_summaries"]) == 1
     assert hist["yearly_summaries"][0]["sell_trades"] == 1
