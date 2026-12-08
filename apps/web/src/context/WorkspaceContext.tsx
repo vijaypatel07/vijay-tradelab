@@ -567,6 +567,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [preferences.preferred_market, refreshBenchmark, refreshMarketStatus]);
 
   useEffect(() => {
+    if (healthLoading || (health && !engineError)) return;
+    const retryTimer = window.setInterval(() => {
+      void refreshHealth();
+    }, 30_000);
+    return () => window.clearInterval(retryTimer);
+  }, [engineError, health, healthLoading, refreshHealth]);
+
+  useEffect(() => {
     const intervalSec = Number(preferences.data_refresh_seconds ?? 30);
     if (!Number.isFinite(intervalSec) || intervalSec <= 0) return;
     const ms = Math.max(15, intervalSec) * 1000;

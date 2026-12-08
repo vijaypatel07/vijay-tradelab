@@ -80,6 +80,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     activePortfolioId,
     setActivePortfolioId,
     health,
+    healthLoading,
     engineWaking,
     engineError,
     authMode,
@@ -130,6 +131,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const showSidebar =
     preferences.nav_layout === "sidebar" || preferences.nav_layout === "both";
   const isComfortable = preferences.compact_density === "comfortable";
+  const engineStarting = !health && (healthLoading || engineWaking);
+  const engineOffline = Boolean(engineError && !engineStarting);
 
   function handleTabDrop(targetId: string) {
     if (dragTabId && dragTabId !== targetId) {
@@ -398,20 +401,20 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             <div
               className={cn(
                 "hidden items-center gap-1.5 rounded border px-2 py-1 text-[11px] sm:flex",
-                engineError
+                engineOffline
                   ? "border-rose-500/40 bg-rose-500/10 text-rose-400"
                   : "border-subtle bg-elevated text-ink-secondary"
               )}
               title={
-                engineError
-                  ? engineError
+                engineOffline
+                  ? engineError ?? undefined
                   : `DB: ${health?.db_mode ?? "..."} | Auth: ${health?.auth_mode ?? "..."} | Feed: ${health?.active_quote_provider ?? "..."}`
               }
             >
               <span
                 className={cn(
                   "h-2 w-2 rounded-full",
-                  engineError
+                  engineOffline
                     ? "bg-rose-400"
                     : health
                       ? "bg-emerald-400"
@@ -420,10 +423,12 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               />
               <Activity className="h-3 w-3 opacity-80" />
               <span className="font-mono text-[10px]">
-                {engineError
+                {engineOffline
                   ? "ENGINE OFFLINE"
                   : health
-                    ? `${health.active_quote_provider} · ${health.db_mode === "POSTGRES" ? "PG" : "LOCAL"}`
+                  ? `${health.active_quote_provider} · ${health.db_mode === "POSTGRES" ? "PG" : "LOCAL"}`
+                  : engineStarting
+                    ? "ENGINE STARTING"
                     : "..."}
               </span>
             </div>
@@ -806,7 +811,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {engineWaking && (
           <div className="flex items-center justify-center gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-300">
             <span className="h-2 w-2 animate-ping rounded-full bg-amber-400" />
-            Waking Quant Engine… Cloud free-tier instances spin up in ~15–30 seconds.
+            Waking Quant Engine… cold starts may take up to 30 seconds.
           </div>
         )}
       </header>

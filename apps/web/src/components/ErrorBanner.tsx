@@ -20,6 +20,13 @@ export function ErrorBanner({
   const isMarketUnavailable = isApi && error.code === "MARKET_DATA_UNAVAILABLE";
   const isColdStart = isApi && error.code === "QUANT_ENGINE_COLD_START";
   const isNetwork = isApi && error.code === "NETWORK_ERROR";
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "An unexpected error occurred.";
+  const isFunctionInvocationFailure = /FUNCTION_INVOCATION_FAILED/i.test(message);
 
   const configuredApiUrl = getApiBaseUrl();
   const isLocalhostTarget =
@@ -30,20 +37,15 @@ export function ErrorBanner({
     typeof window !== "undefined" &&
     !["127.0.0.1", "localhost"].includes(window.location.hostname);
 
-  const title = isMarketUnavailable
+  const title = isFunctionInvocationFailure
+    ? "Hosted Quant Function Failed"
+    : isMarketUnavailable
     ? "Market Data Unavailable (Zero Fabricated Prices)"
     : isColdStart
       ? "Quant Engine Waking Up"
       : isNetwork
         ? "Cannot Connect to Quant Engine"
         : "Action Failed";
-
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : "An unexpected error occurred.";
 
   return (
     <div
@@ -62,6 +64,15 @@ export function ErrorBanner({
           <div>
             <div className="font-semibold text-ink-primary">{title}</div>
             <p className="mt-0.5 text-ink-secondary">{message}</p>
+            {isFunctionInvocationFailure && (
+              <p className="mt-1 text-[11px] text-amber-300/90">
+                The host failed before the API returned a response. Check this
+                deployment&apos;s function logs and verify the backend service
+                routing plus <span className="font-mono">DATABASE_URL</span> and
+                either <span className="font-mono">APP_AUTH_SECRET</span> or{" "}
+                <span className="font-mono">SUPABASE_JWT_SECRET</span>.
+              </p>
+            )}
             {isCloudLocalhostMismatch && (
               <p className="mt-1 text-[11px] text-amber-300/90">
                 Hosted deployment detected: configure{" "}

@@ -192,7 +192,7 @@ export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { body, timeoutMs = 20000, headers: customHeaders, signal: externalSignal, ...rest } = options;
+  const { body, timeoutMs = 45000, headers: customHeaders, signal: externalSignal, ...rest } = options;
 
   const headers = new Headers(customHeaders);
   if (body !== undefined && !headers.has("Content-Type")) {
@@ -373,7 +373,7 @@ export async function apiFetch<T>(
 
 export const quantApi = {
   health(): Promise<HealthStatus> {
-    return apiFetch<HealthStatus>("/api/v1/health", { timeoutMs: 12000 });
+    return apiFetch<HealthStatus>("/api/v1/health", { timeoutMs: 45000 });
   },
 
   getSystemTelemetry(): Promise<SystemTelemetryResponse> {

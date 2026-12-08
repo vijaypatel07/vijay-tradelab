@@ -44,7 +44,9 @@ Because `Failed to fetch` happens when only `apps/web` is deployed without the P
 
 ### Troubleshooting `ENGINE OFFLINE` / `FUNCTION_INVOCATION_FAILED`
 
-Check the failing deployment's **Functions → Logs** in Vercel. The FastAPI function validates production configuration during startup, so a missing database URL or auth secret can prevent the function from initializing and surface as `FUNCTION_INVOCATION_FAILED`. Confirm the required environment variables are set for the active deployment environment, then redeploy.
+The frontend allows up to 45 seconds for a cold start and retries an unavailable health check. If the function still fails, inspect the failing deployment's **Functions → Logs** in Vercel. FastAPI validates production configuration during startup, so missing `DATABASE_URL` or both auth secrets can prevent initialization and surface as `FUNCTION_INVOCATION_FAILED`. Confirm the required variables are set for the active deployment environment, then redeploy.
+
+If removed navigation items (such as F&O or Admin) are still visible, the domain is serving an older frontend deployment. Check that the Vercel Production deployment is connected to this repository's `main` branch, is using the repository root required by the root `vercel.json`, and has promoted the latest successful deployment.
 
 ---
 
