@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 
 interface BrandLogoProps {
   size?: number;
@@ -8,6 +8,10 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ size = 32, className = "" }: BrandLogoProps) {
+  const uid = useId().replace(/:/g, "");
+  const bgId = `vtl-mark-bg-${uid}`;
+  const accentId = `vtl-mark-accent-${uid}`;
+
   return (
     <svg
       width={size}
@@ -18,11 +22,11 @@ export function BrandLogo({ size = 32, className = "" }: BrandLogoProps) {
       className={className}
     >
       <defs>
-        <linearGradient id="vtl-mark-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient id={bgId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#0f172a" />
           <stop offset="100%" stopColor="#09111f" />
         </linearGradient>
-        <linearGradient id="vtl-mark-accent" x1="12" y1="48" x2="52" y2="14" gradientUnits="userSpaceOnUse">
+        <linearGradient id={accentId} x1="12" y1="48" x2="52" y2="14" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#10b981" />
           <stop offset="100%" stopColor="#38bdf8" />
         </linearGradient>
@@ -33,7 +37,7 @@ export function BrandLogo({ size = 32, className = "" }: BrandLogoProps) {
         width="58"
         height="58"
         rx="14"
-        fill="url(#vtl-mark-bg)"
+        fill={`url(#${bgId})`}
         stroke="#38bdf8"
         strokeOpacity="0.4"
         strokeWidth="2"
@@ -46,7 +50,7 @@ export function BrandLogo({ size = 32, className = "" }: BrandLogoProps) {
       <line x1="41" y1="11" x2="41" y2="39" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
       <path
         d="M13 44 L29 30 L40 24 L52 13"
-        stroke="url(#vtl-mark-accent)"
+        stroke={`url(#${accentId})`}
         strokeWidth="3"
         strokeLinecap="round"
         strokeLinejoin="round"

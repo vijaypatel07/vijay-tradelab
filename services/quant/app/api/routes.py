@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -12,9 +12,14 @@ from pydantic import Field
 from app.core.auth import (
     AuthenticatedUser,
     describe_auth_mode,
+    get_client_ip,
     get_current_user,
     is_local_multiuser_enabled,
     issue_local_account_jwt,
+    issue_password_reset_token,
+    rate_limiter,
+    verify_password,
+    verify_password_reset_token,
 )
 from app.core.config import Settings, get_settings
 from app.db.repository import DomainValidationError, TradingRepository
@@ -29,6 +34,7 @@ from app.market_data.catalog import (
 from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
+from app.quant.derivatives import compute_strategy_payoff
 from app.quant.scanner import scan_universe
 from app.schemas.backtest import (
     BacktestRunRequest,
@@ -52,13 +58,21 @@ from app.schemas.journal import (
     JournalEntryUpdateRequest,
     StrategyCreateRequest,
     StrategyRecord,
+    StrategyUpdateRequest,
     WatchlistAddItemRequest,
     WatchlistCreateRequest,
     WatchlistReorderRequest,
     WatchlistUpdateRequest,
 )
+from app.schemas.derivatives import (
+    OptionChainResponse,
+    OptionPayoffRequest,
+    OptionPayoffResponse,
+    SystemTelemetryResponse,
+)
 from app.schemas.market import (
     CandleSeriesResponse,
+    MarketDepthResponse,
     MarketOverviewResponse,
     MarketStatusInfo,
     ProviderHealthItem,
@@ -71,13 +85,18 @@ from app.schemas.profile import (
     AccountAuthResponse,
     AccountLoginRequest,
     AccountRegisterRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    PasswordChangeRequest,
     PublicAccountSummary,
+    ResetPasswordRequest,
     UserProfileSettingsResponse,
     UserProfileSettingsUpdateRequest,
 )
 from app.schemas.trading import (
     FundsAdjustmentRequest,
     FundsLedgerItem,
+    OrderModifyRequest,
     OrderPlaceRequest,
     OrderPreviewRequest,
     OrderPreviewResponse,
@@ -87,6 +106,8 @@ from app.schemas.trading import (
     PortfolioResetResponse,
     PortfolioSummary,
     PortfolioWorkspaceResponse,
+    PositionUpdateRequest,
+    PositionView,
     TradeHistoryResponse,
 )
 from app.services.assistant import GroundedAIAssistant
@@ -133,6 +154,9 @@ class PriceAlertResponse(StrictBaseModel):
     condition: str
     threshold: Decimal
     is_active: bool
+    triggered: bool = False
+    status: str = "ACTIVE"
+    message: str = ""
     triggered_at: Optional[datetime] = None
     created_at: datetime
 
@@ -168,12 +192,40 @@ def get_health(
     repo: TradingRepository = Depends(get_repo),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> HealthStatus:
+    db_ok, latency_ms = repo.probe_database()
     return HealthStatus(
-        status="ok",
+        status="ok" if db_ok else "degraded",
         db_mode=repo.db_mode,
+        db_healthy=db_ok,
+        latency_ms=latency_ms,
         auth_mode=describe_auth_mode(settings),
         active_quote_provider=market_service.get_active_quote_provider_name(),
         available_providers=market_service.get_available_provider_ids(),
+        timestamp=datetime.now(timezone.utc),
+    )
+
+
+@router.get("/system/telemetry", response_model=SystemTelemetryResponse, tags=["Health"])
+def get_system_telemetry(
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    repo: TradingRepository = Depends(get_repo),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> SystemTelemetryResponse:
+    db_ok, latency_ms = repo.probe_database()
+    telemetry = repo.get_platform_telemetry(user.id)
+    return SystemTelemetryResponse(
+        status="ok" if db_ok else "degraded",
+        db_mode=repo.db_mode,
+        db_healthy=db_ok,
+        db_latency_ms=latency_ms,
+        auth_mode=describe_auth_mode(settings),
+        active_quote_provider=market_service.get_active_quote_provider_name(),
+        environment=settings.app_env,
+        is_vercel=settings.is_vercel,
+        stats=telemetry["stats"],
+        recent_audit_events=telemetry["recent_audit_events"],
+        leaderboard=telemetry["leaderboard"],
         timestamp=datetime.now(timezone.utc),
     )
 
@@ -189,6 +241,49 @@ def get_market_quote(
     market_service: MarketDataService = Depends(get_market_service),
 ) -> QuoteSnapshot:
     return market_service.get_quote(symbol, exchange=exchange)
+
+
+@router.get("/market/depth/{symbol}", response_model=MarketDepthResponse, tags=["Market Data"])
+def get_market_depth(
+    symbol: str,
+    exchange: Exchange = Exchange.NSE,
+    _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> MarketDepthResponse:
+    return market_service.get_market_depth(symbol, exchange=exchange)
+
+
+@router.get(
+    "/derivatives/option-chain/{symbol}",
+    response_model=OptionChainResponse,
+    tags=["Derivatives & F&O"],
+)
+def get_option_chain(
+    symbol: str,
+    exchange: Exchange = Exchange.NSE,
+    expiry: Optional[date] = None,
+    strikes_each_side: int = Query(default=8, ge=3, le=15),
+    _user: AuthenticatedUser = Depends(get_current_user),
+    market_service: MarketDataService = Depends(get_market_service),
+) -> OptionChainResponse:
+    return market_service.get_option_chain(
+        symbol,
+        exchange=exchange,
+        expiry=expiry,
+        strikes_each_side=strikes_each_side,
+    )
+
+
+@router.post(
+    "/derivatives/payoff",
+    response_model=OptionPayoffResponse,
+    tags=["Derivatives & F&O"],
+)
+def evaluate_option_payoff(
+    req: OptionPayoffRequest,
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> OptionPayoffResponse:
+    return compute_strategy_payoff(req)
 
 
 @router.get("/market/candles/{symbol}", response_model=CandleSeriesResponse, tags=["Market Data"])
@@ -215,13 +310,29 @@ def get_market_candles(
 @router.get("/market/search", response_model=list[SymbolSearchItem], tags=["Market Data"])
 def search_market_symbols(
     q: str = "",
+    sector: Optional[str] = None,
     exchange: Exchange = Exchange.NSE,
     limit: int = Query(default=25, ge=1, le=100),
     include_quotes: bool = False,
     _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> list[SymbolSearchItem]:
-    items = search_catalog(q, exchange=exchange, limit=limit)
+    if sector and sector.strip():
+        sec_needle = sector.strip().lower()
+        items = [
+            SymbolSearchItem(
+                symbol=entry.symbol,
+                exchange=exchange,
+                company_name=entry.company_name,
+                sector=entry.sector,
+                index_universe=entry.index_universe,
+            )
+            for entry in NSE_STOCK_CATALOG.values()
+            if entry.sector.lower() == sec_needle
+            and (not q.strip() or q.strip().upper() in entry.symbol or q.strip().lower() in entry.company_name.lower())
+        ][:limit]
+    else:
+        items = search_catalog(q, exchange=exchange, limit=limit)
     if not include_quotes or not items:
         return items
     batch = market_service.get_quotes_batch([(it.symbol, it.exchange) for it in items[:15]])
@@ -366,10 +477,25 @@ def adjust_portfolio_funds(
 def reset_portfolio(
     portfolio_id: str,
     req: PortfolioResetRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
     execution_service: PaperExecutionService = Depends(get_execution_service),
 ) -> PortfolioResetResponse:
-    return execution_service.reset_portfolio(user.id, portfolio_id, req)
+    res = execution_service.reset_portfolio(user.id, portfolio_id, req)
+    repo.record_audit_log(
+        user_id=user.id,
+        event_type="PORTFOLIO_RESET",
+        actor_mode=user.auth_mode,
+        target_id=portfolio_id,
+        ip_address=get_client_ip(request),
+        metadata={
+            "archived_positions": res.archived_positions,
+            "cancelled_orders": res.cancelled_orders,
+            "new_initial_capital": str(res.portfolio.initial_capital),
+        },
+    )
+    return res
 
 
 # ------------------------------------------------------------------
@@ -394,6 +520,7 @@ def list_trade_history(
         user.id,
         portfolio_id,
         symbol=symbol,
+        exact_symbol=False,
         side=side,
         date_from=date_from,
         date_to=date_to,
@@ -417,6 +544,7 @@ def list_symbol_trade_history(
         user.id,
         portfolio_id,
         symbol=symbol,
+        exact_symbol=True,
     )
 
 
@@ -460,6 +588,31 @@ def cancel_order(
     return execution_service.cancel_order(user.id, order_id)
 
 
+@router.patch("/orders/{order_id}", response_model=OrderRecord, tags=["Orders"])
+def modify_order(
+    order_id: str,
+    req: OrderModifyRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    execution_service: PaperExecutionService = Depends(get_execution_service),
+) -> OrderRecord:
+    return execution_service.modify_order(user.id, order_id, req)
+
+
+@router.patch(
+    "/portfolios/{portfolio_id}/positions/{position_id}",
+    response_model=PositionView,
+    tags=["Portfolios"],
+)
+def update_position_metadata(
+    portfolio_id: str,
+    position_id: str,
+    req: PositionUpdateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    execution_service: PaperExecutionService = Depends(get_execution_service),
+) -> PositionView:
+    return execution_service.update_position_meta(user.id, portfolio_id, position_id, req)
+
+
 @router.post(
     "/orders/process-resting",
     response_model=list[OrderRecord],
@@ -498,6 +651,25 @@ def create_strategy(
     repo: TradingRepository = Depends(get_repo),
 ) -> StrategyRecord:
     return repo.create_strategy(user.id, req)
+
+
+@router.patch("/strategies/{strategy_id}", response_model=StrategyRecord, tags=["Strategies"])
+def update_strategy(
+    strategy_id: str,
+    req: StrategyUpdateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> StrategyRecord:
+    return repo.update_strategy(user.id, strategy_id, req)
+
+
+@router.delete("/strategies/{strategy_id}", tags=["Strategies"])
+def delete_strategy(
+    strategy_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    return repo.delete_strategy(user.id, strategy_id)
 
 
 @router.get("/journal", response_model=list[JournalEntryRecord], tags=["Journal"])
@@ -544,6 +716,15 @@ def update_journal_entry(
     return repo.update_journal_entry(user.id, entry_id, req)
 
 
+@router.delete("/journal/{entry_id}", tags=["Journal"])
+def delete_journal_entry(
+    entry_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    return repo.delete_journal_entry(user.id, entry_id)
+
+
 # ------------------------------------------------------------------
 # Quantitative Analytics
 # ------------------------------------------------------------------
@@ -577,6 +758,8 @@ def run_historical_backtest(
     if req.start_date > req.end_date:
         raise DomainValidationError("start_date must be on or before end_date.")
 
+    seen_syms: set[str] = set()
+    clean_req_symbols: list[str] = []
     bars_by_symbol: dict[str, list[Any]] = {}
     for raw_sym in req.symbols:
         sym_key = raw_sym.strip().upper()
@@ -584,7 +767,11 @@ def run_historical_backtest(
             continue
         clean_sym, _, _ = normalize_symbol(sym_key, req.exchange)
         eff_exch = resolve_exchange(sym_key, req.exchange)
-        bars_by_symbol[sym_key] = market_service.get_historical_bars(
+        if clean_sym in seen_syms:
+            continue
+        seen_syms.add(clean_sym)
+        clean_req_symbols.append(clean_sym)
+        bars_by_symbol[clean_sym] = market_service.get_historical_bars(
             clean_sym,
             exchange=eff_exch,
             timeframe=req.timeframe,
@@ -595,8 +782,9 @@ def run_historical_backtest(
     if not bars_by_symbol:
         raise DomainValidationError("At least one valid symbol is required for backtest.")
 
+    normalized_req = req.model_copy(update={"symbols": clean_req_symbols})
     data_source = market_service.get_active_quote_provider_name()
-    result = run_backtest(req, bars_by_symbol, data_source=data_source)
+    result = run_backtest(normalized_req, bars_by_symbol, data_source=data_source)
 
     params_payload = {
         **req.params,
@@ -631,6 +819,15 @@ def get_backtest_detail(
     return repo.get_backtest_run(user.id, run_id)
 
 
+@router.delete("/backtests/{run_id}", tags=["Backtests"])
+def delete_backtest(
+    run_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    return repo.delete_backtest_run(user.id, run_id)
+
+
 # ------------------------------------------------------------------
 # Market Scanner
 # ------------------------------------------------------------------
@@ -641,17 +838,23 @@ def run_market_scanner(
     market_service: MarketDataService = Depends(get_market_service),
 ) -> list[ScannerHit]:
     raw_symbols = req.symbols if req.symbols else list(_DEFAULT_SCANNER_SYMBOLS)
+    if req.rsi_above is not None and req.rsi_below is not None and req.rsi_above >= req.rsi_below:
+        raise DomainValidationError("rsi_above must be less than rsi_below when both filters are set.")
     bars_by_symbol: dict[str, tuple[QuoteSnapshot, list[Any]]] = {}
     last_error: Optional[MarketDataUnavailableError] = None
 
     resolved_targets: list[tuple[str, Exchange]] = []
+    seen_scan: set[tuple[str, str]] = set()
     for raw_sym in raw_symbols:
         sym = raw_sym.strip().upper()
         if not sym:
             continue
-        clean_sym, _, _ = normalize_symbol(sym)
-        eff_exch = resolve_exchange(sym)
-        resolved_targets.append((clean_sym, eff_exch))
+        clean_sym, _, _ = normalize_symbol(sym, req.exchange)
+        eff_exch = resolve_exchange(sym, req.exchange)
+        tkey = (clean_sym, eff_exch.value)
+        if tkey not in seen_scan:
+            seen_scan.add(tkey)
+            resolved_targets.append((clean_sym, eff_exch))
 
     batch_quotes = market_service.get_quotes_batch(resolved_targets)
 
@@ -765,6 +968,15 @@ def rename_watchlist(
     return _enrich_watchlist(repo.rename_watchlist(user.id, watchlist_id, req))
 
 
+@router.delete("/watchlists/{watchlist_id}", tags=["Watchlists"])
+def delete_watchlist(
+    watchlist_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    return repo.delete_watchlist(user.id, watchlist_id)
+
+
 @router.put(
     "/watchlists/{watchlist_id}/reorder",
     response_model=WatchlistResponse,
@@ -830,12 +1042,27 @@ def delete_watchlist_item_by_symbol(
     return repo.remove_watchlist_item(user.id, watchlist_id, symbol=symbol)
 
 
+def _to_alert_response(a: dict[str, Any]) -> PriceAlertResponse:
+    is_active = bool(a.get("is_active", True))
+    triggered = not is_active or a.get("triggered_at") is not None
+    cond = str(a.get("condition") or "ABOVE")
+    sym = str(a.get("symbol") or "")
+    thresh = a.get("threshold")
+    msg = f"{sym} {cond.replace('_', ' ')} {thresh}"
+    return PriceAlertResponse(
+        **a,
+        triggered=triggered,
+        status="TRIGGERED" if triggered else "ACTIVE",
+        message=f"Triggered: {msg}" if triggered else f"Watching {msg}",
+    )
+
+
 @router.get("/alerts", response_model=list[PriceAlertResponse], tags=["Alerts"])
 def list_alerts(
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
 ) -> list[PriceAlertResponse]:
-    return [PriceAlertResponse(**a) for a in repo.list_alerts(user.id)]
+    return [_to_alert_response(a) for a in repo.list_alerts(user.id)]
 
 
 @router.post(
@@ -849,7 +1076,7 @@ def create_alert(
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
 ) -> PriceAlertResponse:
-    return PriceAlertResponse(**repo.create_alert(user.id, req))
+    return _to_alert_response(repo.create_alert(user.id, req))
 
 
 @router.delete("/alerts/{alert_id}", tags=["Alerts"])
@@ -888,33 +1115,36 @@ def evaluate_alerts(
         cond = alert["condition"]
         threshold = alert["threshold"]
 
-        if cond in ("ABOVE", "BELOW"):
-            if key not in quote_cache:
-                quote_cache[key] = market_service.get_quote(sym, exchange=exch)
-            price = quote_cache[key].last_price
-            if cond == "ABOVE" and price >= threshold:
-                triggered_ids.append(alert["id"])
-            elif cond == "BELOW" and price <= threshold:
-                triggered_ids.append(alert["id"])
-        else:
-            if key not in rsi_cache:
-                series = market_service.get_candles(
-                    sym, exchange=exch, timeframe="1d", bars=60
-                )
-                latest_rsi = series.indicators[-1].rsi14 if series.indicators else None
-                rsi_cache[key] = latest_rsi
-            rsi_val = rsi_cache[key]
-            if rsi_val is not None:
-                if cond == "RSI_ABOVE" and rsi_val >= threshold:
+        try:
+            if cond in ("ABOVE", "BELOW"):
+                if key not in quote_cache:
+                    quote_cache[key] = market_service.get_quote(sym, exchange=exch)
+                price = quote_cache[key].last_price
+                if cond == "ABOVE" and price >= threshold:
                     triggered_ids.append(alert["id"])
-                elif cond == "RSI_BELOW" and rsi_val <= threshold:
+                elif cond == "BELOW" and price <= threshold:
                     triggered_ids.append(alert["id"])
+            else:
+                if key not in rsi_cache:
+                    series = market_service.get_candles(
+                        sym, exchange=exch, timeframe="1d", bars=60
+                    )
+                    latest_rsi = series.indicators[-1].rsi14 if series.indicators else None
+                    rsi_cache[key] = latest_rsi
+                rsi_val = rsi_cache[key]
+                if rsi_val is not None:
+                    if cond == "RSI_ABOVE" and rsi_val >= threshold:
+                        triggered_ids.append(alert["id"])
+                    elif cond == "RSI_BELOW" and rsi_val <= threshold:
+                        triggered_ids.append(alert["id"])
+        except MarketDataUnavailableError:
+            continue
 
     triggered_models: list[PriceAlertResponse] = []
     if triggered_ids:
         now_utc = datetime.now(timezone.utc)
         rows = repo.mark_alerts_triggered(user.id, triggered_ids, now_utc)
-        triggered_models = [PriceAlertResponse(**r) for r in rows]
+        triggered_models = [_to_alert_response(r) for r in rows]
 
     return AlertEvaluationResponse(
         evaluated_count=len(active_alerts),
@@ -933,9 +1163,11 @@ def evaluate_alerts(
 )
 def query_ai_assistant(
     req: AIAssistantQueryRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
     assistant: GroundedAIAssistant = Depends(get_assistant),
 ) -> AIAssistantQueryResponse:
+    rate_limiter.check(f"ai:{user.id}:{get_client_ip(request)}", limit=20, window_seconds=60)
     return assistant.query(user.id, req)
 
 
@@ -966,11 +1198,14 @@ def _ensure_builtin_accounts_ready(settings: Settings, repo: TradingRepository) 
 )
 def register_local_account(
     req: AccountRegisterRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     repo: TradingRepository = Depends(get_repo),
 ) -> AccountAuthResponse:
+    rate_limiter.check(f"register:{get_client_ip(request)}", limit=10, window_seconds=60)
     _ensure_builtin_accounts_ready(settings, repo)
     profile = repo.create_local_account(req)
+    creds = repo.get_local_account_credentials(profile.user_id)
     token = issue_local_account_jwt(
         user_id=profile.user_id,
         username=profile.username or req.username.strip(),
@@ -978,6 +1213,14 @@ def register_local_account(
         email=profile.email,
         settings=settings,
         repo=repo,
+        token_version=int(creds.get("token_version") or 0) if creds else 0,
+    )
+    repo.record_audit_log(
+        user_id=profile.user_id,
+        event_type="AUTH_REGISTER",
+        actor_mode="LOCAL_MULTIUSER_JWT",
+        target_id=profile.username,
+        ip_address=get_client_ip(request),
     )
     return AccountAuthResponse(access_token=token, user=profile)
 
@@ -989,17 +1232,28 @@ def register_local_account(
 )
 def login_local_account(
     req: AccountLoginRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     repo: TradingRepository = Depends(get_repo),
 ) -> AccountAuthResponse:
+    ip = get_client_ip(request)
+    rate_limiter.check(f"login:{ip}", limit=15, window_seconds=60)
     _ensure_builtin_accounts_ready(settings, repo)
     profile = repo.authenticate_local_account(req.identifier, req.password)
     if profile is None:
+        repo.record_audit_log(
+            user_id=None,
+            event_type="AUTH_LOGIN_FAILED",
+            actor_mode="LOCAL_MULTIUSER_JWT",
+            target_id=req.identifier.strip()[:60],
+            ip_address=ip,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username/email or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    creds = repo.get_local_account_credentials(profile.user_id)
     token = issue_local_account_jwt(
         user_id=profile.user_id,
         username=profile.username or req.identifier.strip(),
@@ -1007,8 +1261,162 @@ def login_local_account(
         email=profile.email,
         settings=settings,
         repo=repo,
+        token_version=int(creds.get("token_version") or 0) if creds else 0,
+    )
+    repo.record_audit_log(
+        user_id=profile.user_id,
+        event_type="AUTH_LOGIN_SUCCESS",
+        actor_mode="LOCAL_MULTIUSER_JWT",
+        target_id=profile.username,
+        ip_address=ip,
     )
     return AccountAuthResponse(access_token=token, user=profile)
+
+
+@router.post(
+    "/auth/change-password",
+    response_model=AccountAuthResponse,
+    tags=["Accounts & Preferences"],
+)
+def change_local_password(
+    req: PasswordChangeRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    repo: TradingRepository = Depends(get_repo),
+) -> AccountAuthResponse:
+    _ensure_builtin_accounts_ready(settings, repo)
+    creds = repo.get_local_account_credentials(user.id)
+    if creds is None:
+        raise DomainValidationError("Password change is only available for signed-in TradeLab accounts.")
+    if not verify_password(req.current_password, str(creds["password_hash"])):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+        )
+    next_ver = repo.update_local_password(user.id, req.new_password)
+    profile = repo.get_profile_settings(
+        user.id,
+        default_email=str(creds["email"]) if creds.get("email") else None,
+        default_username=str(creds["username"]),
+        auth_mode="LOCAL_MULTIUSER_JWT",
+    )
+    token = issue_local_account_jwt(
+        user_id=profile.user_id,
+        username=profile.username or "",
+        display_name=profile.display_name,
+        email=profile.email,
+        settings=settings,
+        repo=repo,
+        token_version=next_ver,
+    )
+    repo.record_audit_log(
+        user_id=user.id,
+        event_type="AUTH_PASSWORD_CHANGED",
+        actor_mode=user.auth_mode,
+        ip_address=get_client_ip(request),
+    )
+    return AccountAuthResponse(access_token=token, user=profile)
+
+
+@router.post(
+    "/auth/forgot-password",
+    response_model=ForgotPasswordResponse,
+    tags=["Accounts & Preferences"],
+)
+def forgot_local_password(
+    req: ForgotPasswordRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    repo: TradingRepository = Depends(get_repo),
+) -> ForgotPasswordResponse:
+    ip = get_client_ip(request)
+    rate_limiter.check(f"forgot:{ip}", limit=8, window_seconds=60)
+    _ensure_builtin_accounts_ready(settings, repo)
+    acct = repo.find_local_account_by_identifier(req.identifier)
+    if acct is not None:
+        repo.record_audit_log(
+            user_id=str(acct["id"]),
+            event_type="AUTH_PASSWORD_RESET_REQUESTED",
+            actor_mode="LOCAL_MULTIUSER_JWT",
+            ip_address=ip,
+        )
+    # Only expose one-click in-app preview token in local SQLite dev mode; never return reset tokens in production.
+    if not settings.is_production and repo.db_mode == "LOCAL_SQLITE" and acct is not None:
+        token = issue_password_reset_token(
+            user_id=str(acct["id"]),
+            password_hash=str(acct["password_hash"]),
+            settings=settings,
+            repo=repo,
+        )
+        return ForgotPasswordResponse(
+            message="Local sandbox reset token issued (15-minute expiry).",
+            reset_token=token,
+            expires_in_minutes=15,
+            delivery_mode="LOCAL_SANDBOX_PREVIEW",
+        )
+    return ForgotPasswordResponse(
+        message="If a matching account exists, recovery instructions apply via your configured auth provider or local sandbox.",
+        reset_token=None,
+        expires_in_minutes=15,
+        delivery_mode="REDACTED_FOR_PRODUCTION",
+    )
+
+
+@router.post(
+    "/auth/reset-password",
+    response_model=AccountAuthResponse,
+    tags=["Accounts & Preferences"],
+)
+def reset_local_password(
+    req: ResetPasswordRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    repo: TradingRepository = Depends(get_repo),
+) -> AccountAuthResponse:
+    _ensure_builtin_accounts_ready(settings, repo)
+    acct = verify_password_reset_token(token=req.reset_token, settings=settings, repo=repo)
+    uid = str(acct["id"])
+    next_ver = repo.update_local_password(uid, req.new_password)
+    profile = repo.get_profile_settings(
+        uid,
+        default_email=str(acct["email"]) if acct.get("email") else None,
+        default_username=str(acct["username"]),
+        auth_mode="LOCAL_MULTIUSER_JWT",
+    )
+    token = issue_local_account_jwt(
+        user_id=profile.user_id,
+        username=profile.username or "",
+        display_name=profile.display_name,
+        email=profile.email,
+        settings=settings,
+        repo=repo,
+        token_version=next_ver,
+    )
+    repo.record_audit_log(
+        user_id=uid,
+        event_type="AUTH_PASSWORD_RESET_COMPLETED",
+        actor_mode="LOCAL_MULTIUSER_JWT",
+        ip_address=get_client_ip(request),
+    )
+    return AccountAuthResponse(access_token=token, user=profile)
+
+
+@router.get(
+    "/auth/me",
+    response_model=UserProfileSettingsResponse,
+    tags=["Accounts & Preferences"],
+)
+def get_authenticated_me(
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: TradingRepository = Depends(get_repo),
+) -> UserProfileSettingsResponse:
+    return repo.get_profile_settings(
+        user.id,
+        default_email=user.email,
+        default_username=user.username,
+        auth_mode=user.auth_mode,
+    )
 
 
 @router.get(
@@ -1063,6 +1471,7 @@ def update_user_profile_settings(
 
 @router.get("/account/export", tags=["Accounts & Preferences"])
 def export_account_data(
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
     repo: TradingRepository = Depends(get_repo),
 ) -> dict[str, Any]:
@@ -1073,6 +1482,12 @@ def export_account_data(
         auth_mode=user.auth_mode,
     )
     bundle = repo.export_user_data(user.id)
+    repo.record_audit_log(
+        user_id=user.id,
+        event_type="ACCOUNT_EXPORT",
+        actor_mode=user.auth_mode,
+        ip_address=get_client_ip(request),
+    )
     return {
         "profile": profile,
         **bundle,

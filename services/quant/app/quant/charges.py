@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from app.schemas.common import ChargeBreakdownModel, ChargeProfile, OrderSide
+from app.schemas.common import ChargeBreakdownModel, ChargeProfile, Exchange, OrderSide
 
 TWO_DP = Decimal("0.01")
 FOUR_DP = Decimal("0.0001")
 BPS_DIVISOR = Decimal("10000")
 
-# NSE equity transaction charge (0.00297%) + SEBI & IPFT combined (0.0002%)
+# NSE (0.00297%) vs BSE (0.00375%) equity transaction charge + SEBI & IPFT combined (0.0002%)
 EXCHANGE_FEE_RATE = Decimal("0.0000297")
+BSE_EXCHANGE_FEE_RATE = Decimal("0.0000375")
 SEBI_FEE_RATE = Decimal("0.000002")
 GST_RATE = Decimal("0.18")
 
@@ -85,6 +86,7 @@ def calculate_order_charges(
     side: OrderSide,
     charge_profile: ChargeProfile,
     slippage_cost: Decimal = Decimal("0.00"),
+    exchange: Exchange = Exchange.NSE,
 ) -> ChargeBreakdownModel:
     """Calculate exact Indian NSE equity charges in INR using Decimal arithmetic.
 
@@ -142,7 +144,9 @@ def calculate_order_charges(
             explanation=explanation,
         )
 
-    exchange_raw = turnover_d * EXCHANGE_FEE_RATE
+    exch_rate = BSE_EXCHANGE_FEE_RATE if exchange == Exchange.BSE else EXCHANGE_FEE_RATE
+    exch_pct_label = "0.00375% BSE txn" if exchange == Exchange.BSE else "0.00297% NSE txn"
+    exchange_raw = turnover_d * exch_rate
     sebi_raw = turnover_d * SEBI_FEE_RATE
 
     if profile == ChargeProfile.NSE_CNC:
@@ -182,7 +186,7 @@ def calculate_order_charges(
         brokerage_r + stt_r + exchange_r + sebi_r + stamp_r + gst_r + slippage_r
     )
 
-    explanation = f"{profile_desc}, 0.00297% NSE txn, 0.0002% SEBI/IPFT, 18% GST."
+    explanation = f"{profile_desc}, {exch_pct_label}, 0.0002% SEBI/IPFT, 18% GST."
     if slippage_r > Decimal("0.00"):
         explanation += f" Includes ₹{slippage_r:,.2f} estimated slippage."
 

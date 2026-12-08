@@ -2,8 +2,8 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
-from pydantic import Field
+from typing import Literal, Optional
+from pydantic import Field, field_validator
 
 from app.schemas.common import (
     ChargeBreakdownModel,
@@ -19,14 +19,26 @@ from app.schemas.common import (
 )
 
 
+def _strip_required_text(val: str, field_name: str, min_len: int = 1) -> str:
+    cleaned = str(val or "").strip()
+    if len(cleaned) < min_len:
+        raise ValueError(f"{field_name} must contain at least {min_len} non-space characters.")
+    return cleaned
+
+
 class PortfolioCreateRequest(StrictBaseModel):
     name: str = Field(min_length=2, max_length=60)
     market: Exchange = Exchange.NSE
-    initial_capital: Decimal = Field(gt=0, default=Decimal("100000.00"))
+    initial_capital: Decimal = Field(gt=0, le=Decimal("1000000000.00"), default=Decimal("100000.00"))
     charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
     max_trade_risk_pct: Decimal = Field(gt=0, le=25, default=Decimal("1.00"))
     daily_loss_limit_pct: Decimal = Field(gt=0, le=50, default=Decimal("3.00"))
     max_sector_exposure_pct: Decimal = Field(gt=0, le=100, default=Decimal("35.00"))
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, v: str) -> str:
+        return _strip_required_text(v, "Portfolio name", min_len=2)
 
 
 class PortfolioSummary(StrictBaseModel):
@@ -37,6 +49,8 @@ class PortfolioSummary(StrictBaseModel):
     charge_profile: ChargeProfile
     initial_capital: Decimal
     cash_balance: Decimal
+    reserved_cash: Decimal = Decimal("0.00")
+    available_cash: Decimal = Decimal("0.00")
     invested_cost: Decimal
     market_value: Decimal
     unrealized_pnl: Decimal
@@ -54,8 +68,8 @@ class PortfolioSummary(StrictBaseModel):
 
 class FundsAdjustmentRequest(StrictBaseModel):
     entry_type: str = Field(pattern="^(DEPOSIT|WITHDRAW)$")
-    amount: Decimal = Field(gt=0)
-    note: str = ""
+    amount: Decimal = Field(gt=0, le=Decimal("1000000000.00"))
+    note: str = Field(default="", max_length=250)
 
 
 class FundsLedgerItem(StrictBaseModel):
@@ -75,12 +89,14 @@ class OrderPreviewRequest(StrictBaseModel):
     segment: Segment = Segment.CNC
     side: OrderSide
     order_type: OrderType = OrderType.MARKET
-    quantity: Decimal = Field(gt=0)
-    limit_price: Optional[Decimal] = Field(default=None, gt=0)
-    stop_price: Optional[Decimal] = Field(default=None, gt=0)
-    planned_sl: Optional[Decimal] = Field(default=None, gt=0)
-    planned_target: Optional[Decimal] = Field(default=None, gt=0)
+    quantity: Decimal = Field(gt=0, le=Decimal("100000000.00"))
+    limit_price: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    stop_price: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    planned_sl: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    planned_target: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
     slippage_bps: Decimal = Field(ge=0, le=200, default=Decimal("5.00"))
+    order_mode: Literal["REGULAR", "BRACKET", "COVER"] = "REGULAR"
+    validity: Literal["DAY", "GTC", "IOC"] = "DAY"
 
 
 class OrderPreviewResponse(StrictBaseModel):
@@ -103,15 +119,36 @@ class OrderPlaceRequest(OrderPreviewRequest):
     idempotency_key: str = Field(min_length=8, max_length=120)
     max_fill_pct: Decimal = Field(gt=0, le=100, default=Decimal("100.00"))
     strategy_id: Optional[str] = None
-    thesis: str = ""
-    entry_reason: str = ""
-    exit_reason: str = ""
-    risk_factors: str = ""
-    market_conditions: str = ""
+    thesis: str = Field(default="", max_length=2000)
+    entry_reason: str = Field(default="", max_length=1000)
+    exit_reason: str = Field(default="", max_length=1000)
+    risk_factors: str = Field(default="", max_length=1000)
+    market_conditions: str = Field(default="", max_length=1000)
     intended_holding_months: Optional[int] = Field(default=None, ge=1, le=120)
     conviction: int = Field(ge=1, le=5, default=3)
     emotional_state: EmotionalState = EmotionalState.CALM
-    mistake_tags: list[str] = Field(default_factory=list)
+    mistake_tags: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("idempotency_key", mode="before")
+    @classmethod
+    def _clean_idempotency(cls, v: str) -> str:
+        return _strip_required_text(v, "idempotency_key", min_len=8)
+
+
+class OrderModifyRequest(StrictBaseModel):
+    quantity: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    limit_price: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    stop_price: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    planned_sl: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    planned_target: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+
+
+class PositionUpdateRequest(StrictBaseModel):
+    planned_sl: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    planned_target: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("100000000.00"))
+    intended_holding_months: Optional[int] = Field(default=None, ge=1, le=120)
+    investment_thesis: Optional[str] = Field(default=None, max_length=2000)
+    strategy_id: Optional[str] = None
 
 
 class ExecutionRecord(StrictBaseModel):
@@ -148,11 +185,17 @@ class OrderRecord(StrictBaseModel):
     planned_sl: Optional[Decimal] = None
     planned_target: Optional[Decimal] = None
     intended_holding_months: Optional[int] = None
+    slippage_bps: Decimal = Decimal("5.00")
+    max_fill_pct: Decimal = Decimal("100.00")
+    triggered: bool = False
+    validity: str = "DAY"
+    order_mode: str = "REGULAR"
     status: OrderStatus
     rejection_reason: str = ""
     data_source: str
     data_freshness: FreshnessTier
     created_at: datetime
+    updated_at: Optional[datetime] = None
     executions: list[ExecutionRecord] = Field(default_factory=list)
 
 

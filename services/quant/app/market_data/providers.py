@@ -674,7 +674,6 @@ class AngelOneSmartAPIProvider(BaseMarketDataProvider):
         with self._lock:
             if self._master_loaded:
                 return
-            self._master_loaded = True
         try:
             with httpx.Client(timeout=8.0) as client:
                 resp = client.get(self._SCRIP_MASTER_URL)
@@ -698,6 +697,7 @@ class AngelOneSmartAPIProvider(BaseMarketDataProvider):
                     self._token_cache.setdefault(("NSE", tsym[:-3]), (tsym, token))
                 elif exch == "BSE":
                     self._token_cache.setdefault(("BSE", tsym), (tsym, token))
+            self._master_loaded = True
 
     def _resolve_instrument(
         self,
@@ -984,7 +984,6 @@ class UpstoxProvider(BaseMarketDataProvider):
         with self._lock:
             if exch_code in self._loaded_exchanges:
                 return
-            self._loaded_exchanges.add(exch_code)
 
         segment = f"{exch_code}_EQ"
         url = self._INSTRUMENTS_URL.format(exch=exch_code)
@@ -1014,6 +1013,7 @@ class UpstoxProvider(BaseMarketDataProvider):
                 ikey = str(item.get("instrument_key") or "").strip()
                 if tsym and ikey:
                     self._instrument_keys.setdefault((exch_code, tsym), ikey)
+            self._loaded_exchanges.add(exch_code)
 
     def _resolve_instrument_key(self, clean_symbol: str, effective_exchange: Exchange) -> str:
         exch_code = effective_exchange.value
@@ -1319,14 +1319,18 @@ class TwelveDataProvider(BaseMarketDataProvider):
         except MarketDataUnavailableError:
             raise
         except httpx.HTTPError as exc:
+            from app.core.auth import redact_secrets
+
             raise MarketDataUnavailableError(
-                f"Twelve Data HTTP request failed: {exc}",
+                f"Twelve Data HTTP request failed: {redact_secrets(str(exc))}",
                 symbol=symbol,
                 provider=self.provider_id,
             ) from exc
         except ValueError as exc:
+            from app.core.auth import redact_secrets
+
             raise MarketDataUnavailableError(
-                f"Twelve Data returned invalid JSON: {exc}",
+                f"Twelve Data returned invalid JSON: {redact_secrets(str(exc))}",
                 symbol=symbol,
                 provider=self.provider_id,
             ) from exc
@@ -1733,8 +1737,16 @@ class YFinanceProvider(BaseMarketDataProvider):
                         sub_df = dl.xs(yahoo_sym, axis=1, level=1)
                     else:
                         continue
-                else:
+                elif len(unique_yahoo) == 1:
                     sub_df = dl
+                else:
+                    # Non-MultiIndex on multi-symbol yf.download is ambiguous; fetch individually cleanly
+                    for clean_sym, eff_exch, _ in meta_list:
+                        try:
+                            out[(clean_sym, eff_exch.value)] = self.get_quote(clean_sym, eff_exch)
+                        except MarketDataUnavailableError:
+                            continue
+                    continue
                 hist = normalize_ohlcv_dataframe(sub_df, preferred_symbol=yahoo_sym)
                 if hist.empty:
                     continue

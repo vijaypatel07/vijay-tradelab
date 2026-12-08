@@ -214,6 +214,7 @@ export interface OrderValidationInput {
   plannedTarget?: number | null;
   referencePrice?: number | null;
   maxFillPct?: number;
+  isClosingLong?: boolean;
 }
 
 export function validateOrderInput(input: OrderValidationInput): {
@@ -258,7 +259,7 @@ export function validateOrderInput(input: OrderValidationInput): {
         ? input.stopPrice
         : input.referencePrice ?? 0;
 
-  if (entryRef > 0 && input.plannedSl && input.plannedSl > 0) {
+  if (entryRef > 0 && input.plannedSl && input.plannedSl > 0 && !input.isClosingLong) {
     if (input.side === "BUY" && input.plannedSl >= entryRef) {
       errors.push("For BUY orders, Planned Stop Loss must be below entry price.");
     }
@@ -267,7 +268,7 @@ export function validateOrderInput(input: OrderValidationInput): {
     }
   }
 
-  if (entryRef > 0 && input.plannedTarget && input.plannedTarget > 0) {
+  if (entryRef > 0 && input.plannedTarget && input.plannedTarget > 0 && !input.isClosingLong) {
     if (input.side === "BUY" && input.plannedTarget <= entryRef) {
       errors.push("For BUY orders, Planned Target must be above entry price.");
     }

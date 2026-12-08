@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { HelpCircle, X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
@@ -168,6 +168,32 @@ export function ExplainBadge({
 }) {
   const { explainMode } = useWorkspace();
   const [open, setOpen] = useState(false);
+  const [align, setAlign] = useState<"center" | "left" | "right">("center");
+  const [dropBelow, setDropBelow] = useState(false);
+  const wrapperRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    if (wrapperRef.current && typeof window !== "undefined") {
+      const rect = wrapperRef.current.getBoundingClientRect();
+      if (rect.left < 150) setAlign("left");
+      else if (window.innerWidth - rect.right < 150) setAlign("right");
+      else setAlign("center");
+      setDropBelow(rect.top < 170);
+    }
+    function onDoc(e: MouseEvent) {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   if (!explainMode && !forceShow) return null;
 
@@ -176,7 +202,11 @@ export function ExplainBadge({
   const summary = customText ?? entry.summary;
 
   return (
-    <span className={cn("relative inline-flex items-center align-middle", className)}>
+    <span
+      ref={wrapperRef}
+      onMouseLeave={() => setOpen(false)}
+      className={cn("relative inline-flex items-center align-middle", className)}
+    >
       <button
         type="button"
         onClick={(e) => {
@@ -184,8 +214,8 @@ export function ExplainBadge({
           setOpen((v) => !v);
         }}
         onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
         aria-label={`Explain ${title}`}
+        aria-expanded={open}
         className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-brand/40 bg-brand/10 text-brand transition hover:bg-brand/20"
       >
         <HelpCircle className="h-3 w-3" />
@@ -195,7 +225,15 @@ export function ExplainBadge({
         <div
           role="tooltip"
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 rounded-lg border border-subtle bg-elevated p-2.5 text-left text-xs shadow-xl"
+          className={cn(
+            "absolute z-50 w-64 max-w-[85vw] rounded-lg border border-subtle bg-elevated p-2.5 text-left text-xs shadow-xl",
+            dropBelow ? "top-full mt-2" : "bottom-full mb-2",
+            align === "left"
+              ? "left-0"
+              : align === "right"
+                ? "right-0"
+                : "left-1/2 -translate-x-1/2"
+          )}
         >
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="font-semibold text-ink-primary">{title}</span>

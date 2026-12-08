@@ -1,19 +1,21 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   CandlestickChart,
   Clock,
+  Layers,
   LineChart,
   Search,
   TrendingUp,
   X,
 } from "lucide-react";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import type { SymbolSearchItem } from "@/types/api";
+import type { Exchange, SymbolSearchItem } from "@/types/api";
 
 const RECENT_KEY = "vtl_recent_searched_symbols_v1";
 
@@ -45,6 +47,8 @@ export function GlobalStockSearch({
   onExternalOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const { preferences } = useWorkspace();
+  const listboxId = useId();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
   const setOpen = (next: boolean) => {
@@ -52,6 +56,9 @@ export function GlobalStockSearch({
     else setInternalOpen(next);
   };
 
+  const [exchangeFilter, setExchangeFilter] = useState<Exchange>(
+    preferences.preferred_market === "BSE" ? "BSE" : "NSE"
+  );
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SymbolSearchItem[]>(POPULAR_PICKS);
   const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
@@ -59,6 +66,15 @@ export function GlobalStockSearch({
   const [highlightIdx, setHighlightIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
+
+  useEffect(() => {
+    setExchangeFilter(preferences.preferred_market === "BSE" ? "BSE" : "NSE");
+  }, [preferences.preferred_market]);
+
+  useEffect(() => {
+    itemRefs.current[highlightIdx]?.scrollIntoView({ block: "nearest" });
+  }, [highlightIdx]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -93,7 +109,10 @@ export function GlobalStockSearch({
           target.isContentEditable);
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        if (variant === "palette" || !inInput) {
+        if (variant === "palette") {
+          e.preventDefault();
+          setOpen(true);
+        } else if (!inInput && !document.querySelector('[aria-label="Global stock command palette"]')) {
           e.preventDefault();
           setOpen(true);
         }
@@ -126,22 +145,37 @@ export function GlobalStockSearch({
     if (!open) return;
     const trimmed = query.trim();
     if (!trimmed) {
-      setResults(POPULAR_PICKS);
+      setResults(
+        exchangeFilter === "BSE"
+          ? [
+              { symbol: "^BSESN", exchange: "BSE", company_name: "S&P BSE SENSEX Index", sector: "Index", index_universe: "Index" },
+              ...POPULAR_PICKS.filter((p) => !p.symbol.startsWith("^")).map((p) => ({ ...p, exchange: "BSE" as Exchange })),
+            ]
+          : POPULAR_PICKS
+      );
       setHighlightIdx(0);
       setLoading(false);
       return;
     }
 
+    const abortController = new AbortController();
     let cancelled = false;
     setLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const items = await quantApi.searchSymbols(trimmed, "NSE", 20, false);
+        const items = await quantApi.searchSymbols(
+          trimmed,
+          exchangeFilter,
+          20,
+          false,
+          { signal: abortController.signal }
+        );
         if (!cancelled) {
           setResults(items);
           setHighlightIdx(0);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         if (!cancelled) {
           const upper = trimmed.toUpperCase();
           setResults(
@@ -149,7 +183,7 @@ export function GlobalStockSearch({
               (p) =>
                 p.symbol.includes(upper) ||
                 p.company_name.toUpperCase().includes(upper)
-            )
+            ).map((p) => ({ ...p, exchange: exchangeFilter }))
           );
         }
       } finally {
@@ -159,9 +193,10 @@ export function GlobalStockSearch({
 
     return () => {
       cancelled = true;
+      abortController.abort();
       window.clearTimeout(timer);
     };
-  }, [query, open]);
+  }, [query, open, exchangeFilter]);
 
   function saveRecent(sym: string) {
     const nextRecent = [sym, ...recentSymbols.filter((s) => s !== sym)].slice(0, 6);
@@ -177,7 +212,7 @@ export function GlobalStockSearch({
 
   function handleSelect(
     item: SymbolSearchItem,
-    destination: "chart" | "desk" = "chart"
+    destination: "chart" | "desk" | "derivatives" = "chart"
   ) {
     const sym = item.symbol.toUpperCase();
     saveRecent(sym);
@@ -187,7 +222,12 @@ export function GlobalStockSearch({
       onSelectSymbol(sym, item.exchange);
       return;
     }
-    const base = destination === "chart" ? "/chart" : "/desk";
+    const base =
+      destination === "derivatives"
+        ? "/derivatives"
+        : destination === "chart"
+          ? "/chart"
+          : "/desk";
     router.push(
       `${base}?symbol=${encodeURIComponent(sym)}&exchange=${encodeURIComponent(item.exchange)}`
     );
@@ -210,7 +250,7 @@ export function GlobalStockSearch({
         handleSelect(
           {
             symbol: query.trim().toUpperCase(),
-            exchange: "NSE",
+            exchange: exchangeFilter,
             company_name: query.trim().toUpperCase(),
             sector: "Equity",
           },
@@ -230,21 +270,21 @@ export function GlobalStockSearch({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {recentSymbols.map((sym) => (
-                <button
-                  key={sym}
-                  type="button"
-                  onClick={() =>
-                    handleSelect({
-                      symbol: sym,
-                      exchange: "NSE",
-                      company_name: sym,
-                      sector: "",
-                    })
-                  }
-                  className="rounded border border-subtle bg-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand"
-                >
-                  {sym}
-                </button>
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() =>
+                      handleSelect({
+                        symbol: sym,
+                        exchange: sym.includes("BSESN") ? "BSE" : exchangeFilter,
+                        company_name: sym,
+                        sector: "",
+                      })
+                    }
+                    className="rounded border border-subtle bg-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand"
+                  >
+                    {sym}
+                  </button>
               ))}
             </div>
           </div>
@@ -256,9 +296,28 @@ export function GlobalStockSearch({
               <TrendingUp className="h-3 w-3 text-brand" />
               {query.trim()
                 ? `Matches (${results.length})`
-                : "Popular NSE Stocks & Benchmark Indices"}
+                : `Popular ${exchangeFilter} Stocks & Benchmark Indices`}
             </span>
-            {loading && <span className="text-[10px] text-brand">Searching...</span>}
+            <div className="flex items-center gap-1.5">
+              {loading && <span className="text-[10px] text-brand">Searching...</span>}
+              <div className="flex rounded border border-subtle bg-elevated p-0.5 text-[9px]">
+                {(["NSE", "BSE"] as Exchange[]).map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => setExchangeFilter(ex)}
+                    className={cn(
+                      "rounded px-1.5 py-0.5 font-semibold transition",
+                      exchangeFilter === ex
+                        ? "bg-brand text-slate-950"
+                        : "text-ink-muted hover:text-ink-primary"
+                    )}
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {results.length === 0 ? (
@@ -267,13 +326,19 @@ export function GlobalStockSearch({
               <span className="font-mono font-bold text-ink-primary">
                 {query.trim().toUpperCase()}
               </span>{" "}
-              directly via Yahoo Finance.
+              on {exchangeFilter} directly via Yahoo Finance.
             </div>
           ) : (
-            <ul className="space-y-1">
+            <ul id={listboxId} role="listbox" className="space-y-1">
               {results.map((item, idx) => (
                 <li
                   key={`${item.symbol}-${item.exchange}`}
+                  id={`${listboxId}-opt-${idx}`}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  role="option"
+                  aria-selected={idx === highlightIdx}
                   onMouseEnter={() => setHighlightIdx(idx)}
                   className={cn(
                     "flex items-center justify-between gap-3 rounded-md px-2.5 py-2 transition",
@@ -311,7 +376,7 @@ export function GlobalStockSearch({
                   </button>
 
                   {showDualActions && !onSelectSymbol ? (
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         onClick={() => handleSelect(item, "chart")}
@@ -322,12 +387,22 @@ export function GlobalStockSearch({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSelect(item, "desk")}
-                        className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/25 whitespace-nowrap"
+                        onClick={() => handleSelect(item, "derivatives")}
+                        className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/20 whitespace-nowrap"
                       >
-                        <CandlestickChart className="h-3 w-3" />
-                        Trade
+                        <Layers className="h-3 w-3" />
+                        F&amp;O
                       </button>
+                      {!item.symbol.startsWith("^") && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelect(item, "desk")}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/25 whitespace-nowrap"
+                        >
+                          <CandlestickChart className="h-3 w-3" />
+                          Trade
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -369,6 +444,9 @@ export function GlobalStockSearch({
 
         {open && (
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Global stock command palette"
             className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-3 pt-12 sm:pt-16 backdrop-blur-sm"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) setOpen(false);
@@ -380,6 +458,12 @@ export function GlobalStockSearch({
                 <input
                   ref={inputRef}
                   type="text"
+                  role="combobox"
+                  aria-expanded={open}
+                  aria-controls={listboxId}
+                  aria-activedescendant={
+                    results[highlightIdx] ? `${listboxId}-opt-${highlightIdx}` : undefined
+                  }
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -427,6 +511,12 @@ export function GlobalStockSearch({
         <input
           ref={inputRef}
           type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          aria-activedescendant={
+            open && results[highlightIdx] ? `${listboxId}-opt-${highlightIdx}` : undefined
+          }
           value={query}
           onFocus={() => setOpen(true)}
           onChange={(e) => {

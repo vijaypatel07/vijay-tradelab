@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import type { ChargeProfile, Exchange } from "@/types/api";
@@ -23,18 +23,47 @@ export function PortfolioCreateModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !submitting) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose, submitting]);
+
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     const cap = Number(initialCapital);
+    const risk = Number(maxTradeRiskPct);
+    const dailyCap = Number(dailyLossLimitPct);
+    const sectorCap = Number(maxSectorPct);
     if (!name.trim() || name.trim().length < 2) {
       setError("Portfolio name must be at least 2 characters.");
       return;
     }
-    if (!Number.isFinite(cap) || cap <= 0) {
-      setError("Initial capital must be positive.");
+    if (!Number.isFinite(cap) || cap < 1000 || cap > 1_000_000_000) {
+      setError("Initial capital must be between ₹1,000 and ₹100 Cr.");
+      return;
+    }
+    if (!Number.isFinite(risk) || risk <= 0 || risk > 25) {
+      setError("Max risk per trade must be between 0.1% and 25%.");
+      return;
+    }
+    if (!Number.isFinite(dailyCap) || dailyCap <= 0 || dailyCap > 50) {
+      setError("Daily loss cap must be between 0.5% and 50%.");
+      return;
+    }
+    if (!Number.isFinite(sectorCap) || sectorCap <= 0 || sectorCap > 100) {
+      setError("Sector cap must be between 5% and 100%.");
       return;
     }
     setSubmitting(true);
@@ -44,9 +73,9 @@ export function PortfolioCreateModal({
         market,
         initial_capital: cap,
         charge_profile: chargeProfile,
-        max_trade_risk_pct: Number(maxTradeRiskPct) || 1.0,
-        daily_loss_limit_pct: Number(dailyLossLimitPct) || 3.0,
-        max_sector_exposure_pct: Number(maxSectorPct) || 35.0,
+        max_trade_risk_pct: risk,
+        daily_loss_limit_pct: dailyCap,
+        max_sector_exposure_pct: sectorCap,
       });
       onClose();
     } catch (err) {
@@ -57,11 +86,19 @@ export function PortfolioCreateModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div className="panel w-full max-w-md p-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="portfolio-create-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
+      <div className="panel w-full max-w-md max-h-[90vh] overflow-y-auto p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between border-b border-subtle pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-ink-primary">
+            <h2 id="portfolio-create-title" className="text-sm font-semibold text-ink-primary">
               Create Virtual Portfolio
             </h2>
             <p className="text-[11px] text-ink-muted">

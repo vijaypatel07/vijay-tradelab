@@ -17,32 +17,45 @@ import type {
   BacktestRunResult,
   CandleSeriesResponse,
   Exchange,
+  ForgotPasswordRequest,
+  ForgotPasswordResponse,
   FundsAdjustmentRequest,
   FundsLedgerItem,
   HealthStatus,
   JournalEntryCreateRequest,
   JournalEntryRecord,
   JournalEntryUpdateRequest,
+  MarketDepthResponse,
   MarketOverviewResponse,
   MarketStatusInfo,
+  OptionChainResponse,
+  OptionPayoffRequest,
+  OptionPayoffResponse,
+  OrderModifyRequest,
   OrderPlaceRequest,
   OrderPreviewRequest,
   OrderPreviewResponse,
   OrderRecord,
+  PasswordChangeRequest,
   PortfolioAnalyticsResponse,
   PortfolioCreateRequest,
   PortfolioResetRequest,
   PortfolioResetResponse,
   PortfolioSummary,
   PortfolioWorkspaceResponse,
+  PositionUpdateRequest,
+  PositionView,
   ProviderHealthItem,
   PublicAccountSummary,
   QuoteSnapshot,
+  ResetPasswordRequest,
   ScannerHit,
   ScannerRequest,
   StrategyCreateRequest,
   StrategyRecord,
+  StrategyUpdateRequest,
   SymbolSearchItem,
+  SystemTelemetryResponse,
   TradeHistoryResponse,
   UserProfileSettingsResponse,
   UserProfileSettingsUpdateRequest,
@@ -104,6 +117,7 @@ export class ApiError extends Error {
 
 type ColdStartListener = (waking: boolean) => void;
 const coldStartListeners = new Set<ColdStartListener>();
+let activeColdStartRequests = 0;
 
 export function subscribeColdStart(listener: ColdStartListener): () => void {
   coldStartListeners.add(listener);
@@ -113,7 +127,17 @@ export function subscribeColdStart(listener: ColdStartListener): () => void {
 }
 
 function notifyColdStart(waking: boolean) {
-  coldStartListeners.forEach((fn) => fn(waking));
+  if (waking) {
+    activeColdStartRequests += 1;
+    if (activeColdStartRequests === 1) {
+      coldStartListeners.forEach((fn) => fn(true));
+    }
+  } else {
+    activeColdStartRequests = Math.max(0, activeColdStartRequests - 1);
+    if (activeColdStartRequests === 0) {
+      coldStartListeners.forEach((fn) => fn(false));
+    }
+  }
 }
 
 function parseFastApiErrorDetail(payload: unknown, fallbackStatusText: string): {
@@ -171,7 +195,7 @@ export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { body, timeoutMs = 20000, headers: customHeaders, ...rest } = options;
+  const { body, timeoutMs = 20000, headers: customHeaders, signal: externalSignal, ...rest } = options;
 
   const headers = new Headers(customHeaders);
   if (body !== undefined && !headers.has("Content-Type")) {
@@ -193,7 +217,29 @@ export async function apiFetch<T>(
   }
 
   const controller = new AbortController();
-  const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+  let abortedByTimeout = false;
+  let abortedByCaller = false;
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      abortedByCaller = true;
+      controller.abort();
+    } else {
+      externalSignal.addEventListener(
+        "abort",
+        () => {
+          abortedByCaller = true;
+          controller.abort();
+        },
+        { once: true }
+      );
+    }
+  }
+
+  const timeoutTimer = setTimeout(() => {
+    abortedByTimeout = true;
+    controller.abort();
+  }, timeoutMs);
   let coldStartMarked = false;
   const coldStartTimer = setTimeout(() => {
     coldStartMarked = true;
@@ -214,6 +260,7 @@ export async function apiFetch<T>(
     });
 
     if (coldStartMarked) {
+      coldStartMarked = false;
       notifyColdStart(false);
     }
 
@@ -278,12 +325,19 @@ export async function apiFetch<T>(
     return parsed as T;
   } catch (err) {
     if (coldStartMarked) {
+      coldStartMarked = false;
       notifyColdStart(false);
     }
     if (err instanceof ApiError) {
       throw err;
     }
-    if (err instanceof DOMException && err.name === "AbortError") {
+    if (abortedByCaller) {
+      throw err instanceof Error ? err : new DOMException("Aborted", "AbortError");
+    }
+    if (
+      abortedByTimeout ||
+      (err instanceof DOMException && err.name === "AbortError")
+    ) {
       throw new ApiError(
         "Quant Engine took too long to respond (possible cloud cold start). Please retry.",
         {
@@ -321,23 +375,70 @@ export async function apiFetch<T>(
 }
 
 export const quantApi = {
-  async health(): Promise<HealthStatus> {
-    try {
-      return await apiFetch<HealthStatus>("/api/v1/health", { timeoutMs: 12000 });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        return apiFetch<HealthStatus>("/health", { timeoutMs: 12000 });
-      }
-      throw err;
-    }
+  health(): Promise<HealthStatus> {
+    return apiFetch<HealthStatus>("/api/v1/health", { timeoutMs: 12000 });
   },
 
-  // --- Market Data ---
-  getQuote(symbol: string, exchange: Exchange = "NSE"): Promise<QuoteSnapshot> {
+  getSystemTelemetry(): Promise<SystemTelemetryResponse> {
+    return apiFetch<SystemTelemetryResponse>("/api/v1/system/telemetry", {
+      timeoutMs: 15000,
+    });
+  },
+
+  // --- Market Data & Derivatives ---
+  getQuote(
+    symbol: string,
+    exchange: Exchange = "NSE",
+    signal?: AbortSignal
+  ): Promise<QuoteSnapshot> {
     const params = new URLSearchParams({ exchange });
     return apiFetch<QuoteSnapshot>(
-      `/api/v1/market/quote/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`
+      `/api/v1/market/quote/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
+      { signal }
     );
+  },
+
+  getMarketDepth(
+    symbol: string,
+    exchange: Exchange = "NSE",
+    signal?: AbortSignal
+  ): Promise<MarketDepthResponse> {
+    const params = new URLSearchParams({ exchange });
+    return apiFetch<MarketDepthResponse>(
+      `/api/v1/market/depth/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
+      { signal }
+    );
+  },
+
+  getOptionChain(
+    symbol: string,
+    options?: {
+      exchange?: Exchange;
+      expiry?: string;
+      strikes_each_side?: number;
+      signal?: AbortSignal;
+    }
+  ): Promise<OptionChainResponse> {
+    const params = new URLSearchParams({
+      exchange: options?.exchange ?? "NSE",
+      strikes_each_side: String(options?.strikes_each_side ?? 8),
+    });
+    if (options?.expiry) params.set("expiry", options.expiry);
+    return apiFetch<OptionChainResponse>(
+      `/api/v1/derivatives/option-chain/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
+      { signal: options?.signal, timeoutMs: 25000 }
+    );
+  },
+
+  computeOptionPayoff(
+    payload: OptionPayoffRequest,
+    signal?: AbortSignal
+  ): Promise<OptionPayoffResponse> {
+    return apiFetch<OptionPayoffResponse>("/api/v1/derivatives/payoff", {
+      method: "POST",
+      body: payload,
+      signal,
+    });
   },
 
   getCandles(
@@ -345,7 +446,7 @@ export const quantApi = {
     timeframe = "1d",
     bars = 240,
     exchange: Exchange = "NSE",
-    options?: { start_date?: string; end_date?: string }
+    options?: { start_date?: string; end_date?: string; signal?: AbortSignal }
   ): Promise<CandleSeriesResponse> {
     const params = new URLSearchParams({
       timeframe,
@@ -355,7 +456,8 @@ export const quantApi = {
     if (options?.start_date) params.set("start_date", options.start_date);
     if (options?.end_date) params.set("end_date", options.end_date);
     return apiFetch<CandleSeriesResponse>(
-      `/api/v1/market/candles/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`
+      `/api/v1/market/candles/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
+      { signal: options?.signal }
     );
   },
 
@@ -363,7 +465,8 @@ export const quantApi = {
     query: string,
     exchange: Exchange = "NSE",
     limit = 25,
-    includeQuotes = false
+    includeQuotes = false,
+    options?: { sector?: string; signal?: AbortSignal }
   ): Promise<SymbolSearchItem[]> {
     const params = new URLSearchParams({
       q: query,
@@ -371,7 +474,10 @@ export const quantApi = {
       limit: String(limit),
       include_quotes: includeQuotes ? "true" : "false",
     });
-    return apiFetch<SymbolSearchItem[]>(`/api/v1/market/search?${params.toString()}`);
+    if (options?.sector) params.set("sector", options.sector);
+    return apiFetch<SymbolSearchItem[]>(`/api/v1/market/search?${params.toString()}`, {
+      signal: options?.signal,
+    });
   },
 
   getMarketStatus(exchange: Exchange = "NSE"): Promise<MarketStatusInfo> {
@@ -522,13 +628,34 @@ export const quantApi = {
     );
   },
 
+  modifyOrder(
+    orderId: string,
+    payload: OrderModifyRequest
+  ): Promise<OrderRecord> {
+    return apiFetch<OrderRecord>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}`,
+      { method: "PATCH", body: payload }
+    );
+  },
+
+  updatePositionMeta(
+    portfolioId: string,
+    positionId: string,
+    payload: PositionUpdateRequest
+  ): Promise<PositionView> {
+    return apiFetch<PositionView>(
+      `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/positions/${encodeURIComponent(positionId)}`,
+      { method: "PATCH", body: payload }
+    );
+  },
+
   processRestingOrders(
     portfolioId?: string
-  ): Promise<OrderRecord[] | { updated?: number; orders?: OrderRecord[] }> {
+  ): Promise<OrderRecord[]> {
     const qs = portfolioId
       ? `?${new URLSearchParams({ portfolio_id: portfolioId }).toString()}`
       : "";
-    return apiFetch(`/api/v1/orders/process-resting${qs}`, {
+    return apiFetch<OrderRecord[]>(`/api/v1/orders/process-resting${qs}`, {
       method: "POST",
     });
   },
@@ -543,6 +670,23 @@ export const quantApi = {
       method: "POST",
       body: payload,
     });
+  },
+
+  updateStrategy(
+    strategyId: string,
+    payload: StrategyUpdateRequest
+  ): Promise<StrategyRecord> {
+    return apiFetch<StrategyRecord>(
+      `/api/v1/strategies/${encodeURIComponent(strategyId)}`,
+      { method: "PATCH", body: payload }
+    );
+  },
+
+  deleteStrategy(strategyId: string): Promise<void> {
+    return apiFetch<void>(
+      `/api/v1/strategies/${encodeURIComponent(strategyId)}`,
+      { method: "DELETE" }
+    );
   },
 
   listJournalEntries(params?: {
@@ -578,6 +722,12 @@ export const quantApi = {
     );
   },
 
+  deleteJournalEntry(entryId: string): Promise<void> {
+    return apiFetch<void>(`/api/v1/journal/${encodeURIComponent(entryId)}`, {
+      method: "DELETE",
+    });
+  },
+
   // --- Quant Analytics & Backtesting ---
   getAnalytics(portfolioId: string): Promise<PortfolioAnalyticsResponse> {
     return apiFetch<PortfolioAnalyticsResponse>(
@@ -602,6 +752,12 @@ export const quantApi = {
     return apiFetch<BacktestRunResult>(
       `/api/v1/backtests/${encodeURIComponent(runId)}`
     );
+  },
+
+  deleteBacktest(runId: string): Promise<void> {
+    return apiFetch<void>(`/api/v1/backtests/${encodeURIComponent(runId)}`, {
+      method: "DELETE",
+    });
   },
 
   // --- Scanner, Watchlists & Alerts ---
@@ -638,6 +794,12 @@ export const quantApi = {
     );
   },
 
+  deleteWatchlist(watchlistId: string): Promise<void> {
+    return apiFetch<void>(`/api/v1/watchlists/${encodeURIComponent(watchlistId)}`, {
+      method: "DELETE",
+    });
+  },
+
   reorderWatchlist(
     watchlistId: string,
     payload: WatchlistReorderRequest
@@ -664,7 +826,17 @@ export const quantApi = {
     );
   },
 
-  removeWatchlistItem(watchlistId: string, symbol: string): Promise<void> {
+  removeWatchlistItem(
+    watchlistId: string,
+    symbol: string,
+    itemId?: string
+  ): Promise<void> {
+    if (itemId) {
+      return apiFetch<void>(
+        `/api/v1/watchlists/${encodeURIComponent(watchlistId)}/items?${new URLSearchParams({ item_id: itemId }).toString()}`,
+        { method: "DELETE" }
+      );
+    }
     return apiFetch<void>(
       `/api/v1/watchlists/${encodeURIComponent(watchlistId)}/items/${encodeURIComponent(symbol)}`,
       { method: "DELETE" }
@@ -724,6 +896,31 @@ export const quantApi = {
 
   listLocalAccounts(): Promise<PublicAccountSummary[]> {
     return apiFetch<PublicAccountSummary[]>("/api/v1/auth/accounts");
+  },
+
+  changePassword(payload: PasswordChangeRequest): Promise<AccountAuthResponse> {
+    return apiFetch<AccountAuthResponse>("/api/v1/auth/change-password", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  forgotPassword(payload: ForgotPasswordRequest): Promise<ForgotPasswordResponse> {
+    return apiFetch<ForgotPasswordResponse>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  resetPassword(payload: ResetPasswordRequest): Promise<AccountAuthResponse> {
+    return apiFetch<AccountAuthResponse>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  getMe(): Promise<UserProfileSettingsResponse> {
+    return apiFetch<UserProfileSettingsResponse>("/api/v1/auth/me");
   },
 
   getProfileSettings(): Promise<UserProfileSettingsResponse> {

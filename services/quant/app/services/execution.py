@@ -8,6 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional, Sequence
 
 from app.db.repository import (
+    ConflictError,
     DomainValidationError,
     InsufficientFundsError,
     InsufficientHoldingsError,
@@ -47,6 +48,7 @@ from app.schemas.common import (
 )
 from app.schemas.market import QuoteSnapshot
 from app.schemas.trading import (
+    OrderModifyRequest,
     OrderPlaceRequest,
     OrderPreviewRequest,
     OrderPreviewResponse,
@@ -56,6 +58,7 @@ from app.schemas.trading import (
     PortfolioResetResponse,
     PortfolioSummary,
     PortfolioWorkspaceResponse,
+    PositionUpdateRequest,
     PositionView,
     TradeHistoryItem,
     TradeHistoryResponse,
@@ -99,17 +102,39 @@ def _resolve_segment_and_profile(
     return _PROFILE_TO_SEGMENT[portfolio_profile], portfolio_profile
 
 
-def _validate_order_request_prices(req: OrderPreviewRequest) -> None:
-    if req.order_type == OrderType.LIMIT and req.limit_price is None:
+def _validate_order_request_prices(
+    req: OrderPreviewRequest | OrderModifyRequest,
+    *,
+    order_type: Optional[OrderType] = None,
+    side: Optional[OrderSide] = None,
+) -> None:
+    eff_type = order_type or getattr(req, "order_type", OrderType.MARKET)
+    eff_side = side or getattr(req, "side", OrderSide.BUY)
+    if eff_type == OrderType.LIMIT and req.limit_price is None:
         raise DomainValidationError("limit_price is required for LIMIT orders.")
-    if req.order_type == OrderType.STOP and req.stop_price is None:
+    if eff_type == OrderType.STOP and req.stop_price is None:
         raise DomainValidationError("stop_price is required for STOP orders.")
-    if req.order_type == OrderType.STOP_LIMIT and (
-        req.stop_price is None or req.limit_price is None
-    ):
-        raise DomainValidationError(
-            "Both stop_price and limit_price are required for STOP_LIMIT orders."
-        )
+    if eff_type == OrderType.STOP_LIMIT:
+        if req.stop_price is None or req.limit_price is None:
+            raise DomainValidationError(
+                "Both stop_price and limit_price are required for STOP_LIMIT orders."
+            )
+        if eff_side == OrderSide.BUY and req.limit_price < req.stop_price:
+            raise DomainValidationError(
+                "For BUY STOP_LIMIT orders, limit_price must be >= stop_price."
+            )
+        if eff_side == OrderSide.SELL and req.limit_price > req.stop_price:
+            raise DomainValidationError(
+                "For SELL STOP_LIMIT orders, limit_price must be <= stop_price."
+            )
+    if getattr(req, "order_mode", "REGULAR") == "BRACKET":
+        if req.planned_sl is None or req.planned_target is None:
+            raise DomainValidationError(
+                "Bracket orders require both Stop Loss (planned_sl) and Target (planned_target)."
+            )
+    elif getattr(req, "order_mode", "REGULAR") == "COVER":
+        if req.planned_sl is None:
+            raise DomainValidationError("Cover orders require a Stop Loss price (planned_sl).")
 
 
 def _evaluate_trigger_and_fill(
@@ -120,6 +145,7 @@ def _evaluate_trigger_and_fill(
     limit_price: Optional[Decimal],
     stop_price: Optional[Decimal],
     slippage_bps: Decimal,
+    already_triggered: bool = False,
 ) -> tuple[bool, Decimal, Decimal]:
     """Determine if order executes at `quote_price` and return `(triggers, fill_price, per_unit_slippage)`."""
     if order_type == OrderType.MARKET:
@@ -152,13 +178,15 @@ def _evaluate_trigger_and_fill(
         stp = _q4(stop_price)
         lim = _q4(limit_price)
         if side == OrderSide.BUY:
-            if quote_price >= stp and quote_price <= lim:
+            is_triggered = already_triggered or quote_price >= stp
+            if is_triggered and quote_price <= lim:
                 raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
                 if raw_fill > lim:
                     return True, lim, max(ZERO_4DP, _q4(lim - quote_price))
                 return True, raw_fill, per_unit_slip
             return False, lim, ZERO_4DP
-        if quote_price <= stp and quote_price >= lim:
+        is_triggered = already_triggered or quote_price <= stp
+        if is_triggered and quote_price >= lim:
             raw_fill, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
             if raw_fill < lim:
                 return True, lim, max(ZERO_4DP, _q4(quote_price - lim))
@@ -170,13 +198,13 @@ def _evaluate_trigger_and_fill(
         raise DomainValidationError("stop_price is required for STOP orders.")
     stp = _q4(stop_price)
     if side == OrderSide.BUY:
-        if quote_price >= stp:
+        if already_triggered or quote_price >= stp:
             fill_price, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
             return True, fill_price, per_unit_slip
         fill_price, per_unit_slip = apply_slippage(stp, side, slippage_bps)
         return False, fill_price, per_unit_slip
 
-    if quote_price <= stp:
+    if already_triggered or quote_price <= stp:
         fill_price, per_unit_slip = apply_slippage(quote_price, side, slippage_bps)
         return True, fill_price, per_unit_slip
     fill_price, per_unit_slip = apply_slippage(stp, side, slippage_bps)
@@ -211,9 +239,9 @@ class PaperExecutionService:
         portfolio_profile: ChargeProfile,
         *,
         exclude_order_id: Optional[str] = None,
-    ) -> tuple[Decimal, dict[tuple[str, str], Decimal]]:
+    ) -> tuple[Decimal, dict[tuple[str, str, str], Decimal]]:
         reserved_cash = ZERO_2DP
-        reserved_sells: dict[tuple[str, str], Decimal] = {}
+        reserved_sells: dict[tuple[str, str, str], Decimal] = {}
 
         for order in open_orders:
             if exclude_order_id is not None and order.id == exclude_order_id:
@@ -225,18 +253,30 @@ class PaperExecutionService:
                 continue
 
             if order.side == OrderSide.BUY:
-                ref_price = order.limit_price or order.stop_price
-                if ref_price is None and order.executions:
+                if order.limit_price is not None:
+                    ref_price = order.limit_price
+                elif order.stop_price is not None:
+                    ref_price, _ = apply_slippage(
+                        order.stop_price, OrderSide.BUY, order.slippage_bps
+                    )
+                elif order.executions:
                     ref_price = order.executions[-1].fill_price
+                else:
+                    ref_price = None
                 if ref_price is not None and ref_price > ZERO_4DP:
                     profile = _SEGMENT_TO_PROFILE.get(order.segment, portfolio_profile)
                     est_turnover = _q2(rem_qty * ref_price)
                     est_fees = statutory_charges_total(
-                        calculate_order_charges(est_turnover, OrderSide.BUY, profile)
+                        calculate_order_charges(
+                            est_turnover,
+                            OrderSide.BUY,
+                            profile,
+                            exchange=order.exchange,
+                        )
                     )
                     reserved_cash += _q2(est_turnover + est_fees)
             else:
-                key = (order.symbol, order.segment.value)
+                key = (order.symbol, order.exchange.value, order.segment.value)
                 reserved_sells[key] = _q4(reserved_sells.get(key, ZERO_4DP) + rem_qty)
 
         return _q2(reserved_cash), reserved_sells
@@ -248,7 +288,18 @@ class PaperExecutionService:
         portfolio = self._repo.get_portfolio(user_id, portfolio_id)
         positions = self._repo.list_positions(user_id, portfolio_id)
         executions = self._repo.list_executions(user_id, portfolio_id)
-        funds_agg = self._repo.get_funds_aggregates(user_id, portfolio_id)
+        latest_reset_at = self._repo.get_latest_reset_at(user_id, portfolio_id)
+        funds_agg = self._repo.get_funds_aggregates(
+            user_id, portfolio_id, since=latest_reset_at
+        )
+        open_orders = [
+            o
+            for o in self._repo.list_orders(user_id, portfolio_id=portfolio_id)
+            if o.status in (OrderStatus.OPEN, OrderStatus.PARTIAL)
+        ]
+        reserved_cash, _ = self._compute_open_reservations(
+            open_orders, portfolio["charge_profile"]
+        )
 
         quotes = self._fetch_quotes_for_positions(positions)
         strategy_names: dict[str, str] = (
@@ -325,12 +376,18 @@ class PaperExecutionService:
                 )
             )
 
+        active_executions = [
+            ex
+            for ex in executions
+            if latest_reset_at is None or ex["executed_at"] > latest_reset_at
+        ]
         invested_cost = _q2(invested_cost)
         market_value = _q2(market_value)
         unrealized_pnl = _q2(market_value - invested_cost)
-        realized_pnl = _q2(sum((ex["realized_net_pnl"] for ex in executions), ZERO_2DP))
-        total_fees_paid = _q2(sum((ex["total_charges"] for ex in executions), ZERO_2DP))
+        realized_pnl = _q2(sum((ex["realized_net_pnl"] for ex in active_executions), ZERO_2DP))
+        total_fees_paid = _q2(sum((ex["total_charges"] for ex in active_executions), ZERO_2DP))
         cash_balance = _q2(portfolio["cash_balance"])
+        available_cash = max(ZERO_2DP, _q2(cash_balance - reserved_cash))
         net_equity = _q2(cash_balance + market_value)
 
         net_capital = (
@@ -352,7 +409,7 @@ class PaperExecutionService:
             sum(
                 (
                     ex["realized_net_pnl"]
-                    for ex in executions
+                    for ex in active_executions
                     if ex["executed_at"].astimezone(IST).date() == today_ist
                 ),
                 ZERO_2DP,
@@ -375,6 +432,8 @@ class PaperExecutionService:
             charge_profile=portfolio["charge_profile"],
             initial_capital=_q2(portfolio["initial_capital"]),
             cash_balance=cash_balance,
+            reserved_cash=reserved_cash,
+            available_cash=available_cash,
             invested_cost=invested_cost,
             market_value=market_value,
             unrealized_pnl=unrealized_pnl,
@@ -399,7 +458,7 @@ class PaperExecutionService:
 
         closed_pnls = [
             ex["realized_net_pnl"]
-            for ex in executions
+            for ex in active_executions
             if ex["side"] == OrderSide.SELL
         ]
         streak, _ = detect_consecutive_losses(closed_pnls)
@@ -499,6 +558,7 @@ class PaperExecutionService:
             side=req.side,
             charge_profile=charge_profile,
             slippage_cost=slippage_cost,
+            exchange=eff_exchange,
         )
         statutory_fees = statutory_charges_total(charges)
 
@@ -563,12 +623,14 @@ class PaperExecutionService:
                 (
                     pv.quantity
                     for pv in position_views
-                    if pv.symbol == clean_symbol and pv.segment == eff_segment
+                    if pv.symbol == clean_symbol
+                    and pv.exchange == eff_exchange
+                    and pv.segment == eff_segment
                 ),
                 ZERO_4DP,
             )
             reserved_qty = reserved_sells.get(
-                (clean_symbol, eff_segment.value), ZERO_4DP
+                (clean_symbol, eff_exchange.value, eff_segment.value), ZERO_4DP
             )
             available_qty = _q4(held_qty - reserved_qty)
             if available_qty < req.quantity:
@@ -631,12 +693,19 @@ class PaperExecutionService:
             side=side,
             charge_profile=charge_profile,
             slippage_cost=slippage_cost,
+            exchange=exchange,
         )
         statutory_fees = statutory_charges_total(charges)
         current_cash = _q2(portfolio["cash_balance"])
 
         pos = self._repo.tx_get_position(
-            tx, user_id, portfolio["id"], symbol, segment, lock=True
+            tx,
+            user_id,
+            portfolio["id"],
+            symbol,
+            segment,
+            exchange=exchange,
+            lock=True,
         )
 
         if side == OrderSide.BUY:
@@ -716,7 +785,7 @@ class PaperExecutionService:
             if pos is None or pos["quantity"] < fill_qty:
                 held = pos["quantity"] if pos is not None else ZERO_4DP
                 raise InsufficientHoldingsError(
-                    f"Insufficient {segment.value} holdings for {symbol}: held {held}, selling {fill_qty}."
+                    f"Insufficient {exchange.value} {segment.value} holdings for {symbol}: held {held}, selling {fill_qty}."
                 )
 
             pos_cost_before = _q2(pos["quantity"] * pos["avg_entry_price"])
@@ -724,26 +793,12 @@ class PaperExecutionService:
             if rem_qty <= ZERO_4DP:
                 rem_cost_after = ZERO_2DP
                 allocated_buy_fees = _q2(pos["open_buy_fees"])
-                self._repo.tx_delete_position(
-                    tx, position_id=pos["id"], user_id=user_id
-                )
             else:
                 rem_cost_after = _q2(rem_qty * pos["avg_entry_price"])
                 allocated_buy_fees = _q2(
                     pos["open_buy_fees"] * fill_qty / pos["quantity"]
                 )
                 rem_buy_fees = _q2(pos["open_buy_fees"] - allocated_buy_fees)
-                self._repo.tx_update_position(
-                    tx,
-                    position_id=pos["id"],
-                    user_id=user_id,
-                    quantity=rem_qty,
-                    avg_entry_price=pos["avg_entry_price"],
-                    open_buy_fees=rem_buy_fees,
-                    planned_sl=pos["planned_sl"],
-                    planned_target=pos["planned_target"],
-                    now_utc=now_utc,
-                )
 
             sold_cost = _q2(pos_cost_before - rem_cost_after)
             realized_gross = _q2(turnover - sold_cost)
@@ -754,6 +809,23 @@ class PaperExecutionService:
             if new_cash < ZERO_2DP:
                 raise InsufficientFundsError(
                     "Cash balance cannot become negative after exit charges."
+                )
+
+            if rem_qty <= ZERO_4DP:
+                self._repo.tx_delete_position(
+                    tx, position_id=pos["id"], user_id=user_id
+                )
+            else:
+                self._repo.tx_update_position(
+                    tx,
+                    position_id=pos["id"],
+                    user_id=user_id,
+                    quantity=rem_qty,
+                    avg_entry_price=pos["avg_entry_price"],
+                    open_buy_fees=rem_buy_fees,
+                    planned_sl=pos["planned_sl"],
+                    planned_target=pos["planned_target"],
+                    now_utc=now_utc,
                 )
 
             self._repo.tx_update_portfolio_cash(
@@ -804,18 +876,40 @@ class PaperExecutionService:
         portfolio["cash_balance"] = new_cash
         return new_cash, realized_gross, realized_net
 
+    @staticmethod
+    def _assert_idempotency_parity(
+        existing: OrderRecord,
+        *,
+        clean_symbol: str,
+        eff_exchange: Exchange,
+        req: OrderPlaceRequest,
+    ) -> None:
+        if (
+            existing.symbol != clean_symbol
+            or existing.exchange != eff_exchange
+            or existing.side != req.side
+            or existing.order_type != req.order_type
+            or existing.quantity != _q4(req.quantity)
+        ):
+            raise ConflictError(
+                f"Idempotency key '{req.idempotency_key}' was already used for a different order payload."
+            )
+
     def place_order(self, user_id: str, req: OrderPlaceRequest) -> OrderRecord:
         """Place an idempotent paper order with atomic cash/position/ledger/journal updates."""
         _validate_order_request_prices(req)
+        clean_symbol, _, _ = normalize_symbol(req.symbol, req.exchange)
+        eff_exchange = resolve_exchange(req.symbol, req.exchange)
 
         existing = self._repo.get_order_by_idempotency(
             user_id, req.portfolio_id, req.idempotency_key
         )
         if existing is not None:
+            self._assert_idempotency_parity(
+                existing, clean_symbol=clean_symbol, eff_exchange=eff_exchange, req=req
+            )
             return existing
 
-        clean_symbol, _, _ = normalize_symbol(req.symbol, req.exchange)
-        eff_exchange = resolve_exchange(req.symbol, req.exchange)
         sector = get_sector(clean_symbol)
 
         quote = self._market.get_quote(clean_symbol, eff_exchange)
@@ -830,6 +924,9 @@ class PaperExecutionService:
                 tx, user_id, req.portfolio_id, req.idempotency_key
             )
             if existing_in_tx is not None:
+                self._assert_idempotency_parity(
+                    existing_in_tx, clean_symbol=clean_symbol, eff_exchange=eff_exchange, req=req
+                )
                 return existing_in_tx
 
             if strategy_id is not None:
@@ -855,7 +952,9 @@ class PaperExecutionService:
             else:
                 fill_qty = _q4(req.quantity * req.max_fill_pct / HUNDRED)
                 if fill_qty <= ZERO_4DP:
-                    fill_qty = _q4(req.quantity)
+                    raise DomainValidationError(
+                        "Requested max_fill_pct produces zero executable quantity."
+                    )
 
             open_orders = self._repo.tx_list_open_orders(
                 tx, user_id, req.portfolio_id, lock=True
@@ -866,10 +965,16 @@ class PaperExecutionService:
 
             if req.side == OrderSide.BUY:
                 available_cash = _q2(portfolio["cash_balance"] - reserved_cash)
-                check_qty = fill_qty if fill_qty > ZERO_4DP else _q4(req.quantity)
+                # Always validate funds against full requested quantity so partial fills never leave unfunded remainders
+                check_qty = _q4(req.quantity)
                 check_turnover = _q2(check_qty * fill_price)
                 check_fees = statutory_charges_total(
-                    calculate_order_charges(check_turnover, OrderSide.BUY, charge_profile)
+                    calculate_order_charges(
+                        check_turnover,
+                        OrderSide.BUY,
+                        charge_profile,
+                        exchange=eff_exchange,
+                    )
                 )
                 required_cash = _q2(check_turnover + check_fees)
                 if available_cash < required_cash:
@@ -879,16 +984,22 @@ class PaperExecutionService:
                     )
             else:
                 pos = self._repo.tx_get_position(
-                    tx, user_id, req.portfolio_id, clean_symbol, eff_segment, lock=True
+                    tx,
+                    user_id,
+                    req.portfolio_id,
+                    clean_symbol,
+                    eff_segment,
+                    exchange=eff_exchange,
+                    lock=True,
                 )
                 held_qty = pos["quantity"] if pos is not None else ZERO_4DP
                 reserved_qty = reserved_sells.get(
-                    (clean_symbol, eff_segment.value), ZERO_4DP
+                    (clean_symbol, eff_exchange.value, eff_segment.value), ZERO_4DP
                 )
                 available_qty = _q4(held_qty - reserved_qty)
                 if available_qty < req.quantity:
                     raise InsufficientHoldingsError(
-                        f"Insufficient {eff_segment.value} holdings for {clean_symbol}: "
+                        f"Insufficient {eff_exchange.value} {eff_segment.value} holdings for {clean_symbol}: "
                         f"need {req.quantity}, available {available_qty}."
                     )
 
@@ -898,6 +1009,10 @@ class PaperExecutionService:
                 status = OrderStatus.FILLED
             else:
                 status = OrderStatus.PARTIAL
+
+            # Once IOC fails to immediately execute, reject remaining unfilled balance cleanly
+            if req.validity == "IOC" and status in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                status = OrderStatus.CANCELLED if fill_qty > ZERO_4DP else OrderStatus.REJECTED
 
             order_id = str(uuid.uuid4())
             self._repo.tx_insert_order(
@@ -919,8 +1034,17 @@ class PaperExecutionService:
                 planned_sl=req.planned_sl,
                 planned_target=req.planned_target,
                 intended_holding_months=req.intended_holding_months,
+                slippage_bps=req.slippage_bps,
+                max_fill_pct=req.max_fill_pct,
+                triggered=should_fill,
+                validity=req.validity,
+                order_mode=req.order_mode,
                 status=status,
-                rejection_reason="",
+                rejection_reason=(
+                    "Unfilled IOC order automatically expired."
+                    if (req.validity == "IOC" and fill_qty <= ZERO_4DP)
+                    else ""
+                ),
                 data_source=quote.source,
                 data_freshness=quote.freshness_tier,
                 now_utc=now_utc,
@@ -929,7 +1053,13 @@ class PaperExecutionService:
             realized_net = ZERO_2DP
             pos_before_exit = (
                 self._repo.tx_get_position(
-                    tx, user_id, req.portfolio_id, clean_symbol, eff_segment, lock=False
+                    tx,
+                    user_id,
+                    req.portfolio_id,
+                    clean_symbol,
+                    eff_segment,
+                    exchange=eff_exchange,
+                    lock=False,
                 )
                 if (fill_qty > ZERO_4DP and req.side == OrderSide.SELL)
                 else None
@@ -1051,14 +1181,126 @@ class PaperExecutionService:
             )
             return self._repo.tx_get_order(tx, user_id, order_id)
 
+    def modify_order(
+        self, user_id: str, order_id: str, req: OrderModifyRequest
+    ) -> OrderRecord:
+        """Modify price/quantity/SL/target on an OPEN or PARTIAL resting order safely."""
+        now_utc = datetime.now(timezone.utc)
+        fields_set = req.model_fields_set
+        with self._repo.transaction() as tx:
+            order = self._repo.tx_get_order(tx, user_id, order_id, lock=True)
+            if order.status not in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                raise DomainValidationError(
+                    f"Cannot modify order in status {order.status.value}."
+                )
+            portfolio = self._repo.tx_lock_portfolio(tx, user_id, order.portfolio_id)
+
+            new_qty = _q4(req.quantity) if ("quantity" in fields_set and req.quantity is not None) else order.quantity
+            if new_qty <= order.filled_quantity:
+                raise DomainValidationError(
+                    f"Modified quantity ({new_qty}) must exceed already filled quantity ({order.filled_quantity})."
+                )
+            new_limit = req.limit_price if "limit_price" in fields_set else order.limit_price
+            new_stop = req.stop_price if "stop_price" in fields_set else order.stop_price
+            new_sl = req.planned_sl if "planned_sl" in fields_set else order.planned_sl
+            new_target = req.planned_target if "planned_target" in fields_set else order.planned_target
+
+            temp_preview = OrderModifyRequest(
+                quantity=new_qty,
+                limit_price=new_limit,
+                stop_price=new_stop,
+                planned_sl=new_sl,
+                planned_target=new_target,
+            )
+            _validate_order_request_prices(
+                temp_preview, order_type=order.order_type, side=order.side
+            )
+
+            open_orders = self._repo.tx_list_open_orders(
+                tx, user_id, order.portfolio_id, lock=True
+            )
+            reserved_cash, reserved_sells = self._compute_open_reservations(
+                open_orders,
+                portfolio["charge_profile"],
+                exclude_order_id=order.id,
+            )
+            rem_qty = _q4(new_qty - order.filled_quantity)
+            if order.side == OrderSide.BUY:
+                ref_price = new_limit
+                if ref_price is None and new_stop is not None:
+                    ref_price, _ = apply_slippage(new_stop, OrderSide.BUY, order.slippage_bps)
+                if ref_price is None and order.executions:
+                    ref_price = order.executions[-1].fill_price
+                if ref_price is not None and ref_price > ZERO_4DP:
+                    profile = _SEGMENT_TO_PROFILE[order.segment]
+                    turnover = _q2(rem_qty * ref_price)
+                    fees = statutory_charges_total(
+                        calculate_order_charges(
+                            turnover, OrderSide.BUY, profile, exchange=order.exchange
+                        )
+                    )
+                    need_cash = _q2(turnover + fees)
+                    avail = _q2(portfolio["cash_balance"] - reserved_cash)
+                    if avail < need_cash:
+                        raise InsufficientFundsError(
+                            f"Insufficient available cash for modification: need ₹{need_cash:,.2f}, available ₹{avail:,.2f}."
+                        )
+            else:
+                pos = self._repo.tx_get_position(
+                    tx,
+                    user_id,
+                    order.portfolio_id,
+                    order.symbol,
+                    order.segment,
+                    exchange=order.exchange,
+                    lock=True,
+                )
+                held = pos["quantity"] if pos is not None else ZERO_4DP
+                res_sell = reserved_sells.get(
+                    (order.symbol, order.exchange.value, order.segment.value), ZERO_4DP
+                )
+                avail_qty = _q4(held - res_sell)
+                if avail_qty < rem_qty:
+                    raise InsufficientHoldingsError(
+                        f"Insufficient {order.exchange.value} {order.segment.value} holdings: need {rem_qty}, available {avail_qty}."
+                    )
+
+            self._repo.tx_update_order_fields(
+                tx,
+                user_id=user_id,
+                order_id=order_id,
+                quantity=new_qty,
+                limit_price=new_limit,
+                stop_price=new_stop,
+                planned_sl=new_sl,
+                planned_target=new_target,
+                now_utc=now_utc,
+            )
+            return self._repo.tx_get_order(tx, user_id, order_id)
+
+    def update_position_meta(
+        self,
+        user_id: str,
+        portfolio_id: str,
+        position_id: str,
+        req: PositionUpdateRequest,
+    ) -> PositionView:
+        """Update SL/Target/Thesis/Horizon on an active holding and return marked view."""
+        self._repo.update_position_meta(user_id, portfolio_id, position_id, req)
+        _, positions, _ = self.build_portfolio_summary(user_id, portfolio_id)
+        for pv in positions:
+            if pv.id == position_id:
+                return pv
+        raise NotFoundError(f"Position {position_id} not found.")
+
     def process_resting_orders(
         self,
         user_id: str,
         portfolio_id: Optional[str] = None,
         *,
-        slippage_bps: Decimal = Decimal("5.00"),
+        slippage_bps: Optional[Decimal] = None,
     ) -> list[OrderRecord]:
-        """Evaluate OPEN/PARTIAL resting orders against latest verified market quotes."""
+        """Evaluate OPEN/PARTIAL resting orders (and BRACKET/COVER OCO triggers) against live quotes."""
         if portfolio_id is not None:
             portfolio_ids = [self._repo.get_portfolio(user_id, portfolio_id)["id"]]
         else:
@@ -1067,17 +1309,38 @@ class PaperExecutionService:
         updated_records: list[OrderRecord] = []
 
         for pid in portfolio_ids:
+            all_orders = self._repo.list_orders(user_id, portfolio_id=pid)
             open_snapshot = [
-                o
-                for o in self._repo.list_orders(user_id, portfolio_id=pid)
-                if o.status in (OrderStatus.OPEN, OrderStatus.PARTIAL)
+                o for o in all_orders if o.status in (OrderStatus.OPEN, OrderStatus.PARTIAL)
             ]
-            if not open_snapshot:
+            # Check open positions tied to FILLED BRACKET/COVER orders
+            positions = self._repo.list_positions(user_id, pid)
+            bracket_keys: dict[tuple[str, str, str], OrderRecord] = {}
+            for ord_item in all_orders:
+                if (
+                    ord_item.side == OrderSide.BUY
+                    and ord_item.status == OrderStatus.FILLED
+                    and ord_item.order_mode in ("BRACKET", "COVER")
+                ):
+                    k = (ord_item.symbol, ord_item.exchange.value, ord_item.segment.value)
+                    bracket_keys[k] = ord_item
+
+            bracket_positions = [
+                pos
+                for pos in positions
+                if (pos["symbol"], Exchange(pos["exchange"]).value, Segment(pos["segment"]).value)
+                in bracket_keys
+                and (pos.get("planned_sl") is not None or pos.get("planned_target") is not None)
+            ]
+            if not open_snapshot and not bracket_positions:
                 continue
 
-            quotes = self._market.get_quotes_batch(
-                [(order.symbol, order.exchange) for order in open_snapshot]
-            )
+            quote_targets = [
+                (order.symbol, order.exchange) for order in open_snapshot
+            ] + [
+                (str(pos["symbol"]), Exchange(pos["exchange"])) for pos in bracket_positions
+            ]
+            quotes = self._market.get_quotes_batch(quote_targets)
 
             now_utc = datetime.now(timezone.utc)
             updated_ids: list[str] = []
@@ -1097,13 +1360,16 @@ class PaperExecutionService:
                     if quote is None:
                         continue
 
+                    eff_slippage = (
+                        slippage_bps if slippage_bps is not None else order.slippage_bps
+                    )
                     if (
                         order.order_type == OrderType.MARKET
                         and order.status == OrderStatus.PARTIAL
                     ):
                         triggered = True
                         fill_price, per_unit_slip = apply_slippage(
-                            quote.last_price, order.side, slippage_bps
+                            quote.last_price, order.side, eff_slippage
                         )
                     else:
                         triggered, fill_price, per_unit_slip = _evaluate_trigger_and_fill(
@@ -1112,8 +1378,33 @@ class PaperExecutionService:
                             quote_price=quote.last_price,
                             limit_price=order.limit_price,
                             stop_price=order.stop_price,
-                            slippage_bps=slippage_bps,
+                            slippage_bps=eff_slippage,
+                            already_triggered=order.triggered,
                         )
+
+                    # Track two-stage stop trigger even if STOP_LIMIT gaps beyond limit
+                    if (
+                        not triggered
+                        and not order.triggered
+                        and order.stop_price is not None
+                        and order.order_type in (OrderType.STOP, OrderType.STOP_LIMIT)
+                    ):
+                        crossed_stop = (
+                            quote.last_price >= order.stop_price
+                            if order.side == OrderSide.BUY
+                            else quote.last_price <= order.stop_price
+                        )
+                        if crossed_stop:
+                            self._repo.tx_update_order_status(
+                                tx,
+                                user_id=user_id,
+                                order_id=order.id,
+                                filled_quantity=order.filled_quantity,
+                                status=order.status,
+                                rejection_reason="",
+                                now_utc=now_utc,
+                                triggered=True,
+                            )
 
                     if not triggered:
                         continue
@@ -1151,19 +1442,116 @@ class PaperExecutionService:
                             status=OrderStatus.FILLED,
                             rejection_reason="",
                             now_utc=now_utc,
+                            triggered=True,
                         )
                         updated_ids.append(order.id)
                     except (InsufficientFundsError, InsufficientHoldingsError) as exc:
+                        # Preserve partial execution record: cancel unfilled remainder instead of overwriting PARTIAL to REJECTED
+                        next_status = (
+                            OrderStatus.CANCELLED
+                            if order.filled_quantity > ZERO_4DP
+                            else OrderStatus.REJECTED
+                        )
                         self._repo.tx_update_order_status(
                             tx,
                             user_id=user_id,
                             order_id=order.id,
                             filled_quantity=order.filled_quantity,
-                            status=OrderStatus.REJECTED,
+                            status=next_status,
                             rejection_reason=str(exc),
                             now_utc=now_utc,
                         )
                         updated_ids.append(order.id)
+
+                # Evaluate active BRACKET / COVER auto SL/Target triggers
+                for bp in bracket_positions:
+                    b_exch = Exchange(bp["exchange"])
+                    b_seg = Segment(bp["segment"])
+                    b_sym = str(bp["symbol"])
+                    parent_ord = bracket_keys.get((b_sym, b_exch.value, b_seg.value))
+                    q = quotes.get((b_sym, b_exch.value))
+                    if parent_ord is None or q is None:
+                        continue
+                    live_pos = self._repo.tx_get_position(
+                        tx, user_id, pid, b_sym, b_seg, exchange=b_exch, lock=True
+                    )
+                    if live_pos is None or live_pos["quantity"] <= ZERO_4DP:
+                        continue
+                    sl_val = live_pos.get("planned_sl")
+                    tgt_val = live_pos.get("planned_target")
+                    trigger_reason: Optional[str] = None
+                    if sl_val is not None and q.last_price <= sl_val:
+                        trigger_reason = f"AUTO_BRACKET_SL triggered @ ₹{q.last_price}"
+                    elif (
+                        parent_ord.order_mode == "BRACKET"
+                        and tgt_val is not None
+                        and q.last_price >= tgt_val
+                    ):
+                        trigger_reason = f"AUTO_BRACKET_TARGET triggered @ ₹{q.last_price}"
+                    if trigger_reason is None:
+                        continue
+
+                    exit_qty = live_pos["quantity"]
+                    exit_fill, per_unit_slip = apply_slippage(
+                        q.last_price, OrderSide.SELL, parent_ord.slippage_bps
+                    )
+                    auto_oid = str(uuid.uuid4())
+                    self._repo.tx_insert_order(
+                        tx,
+                        order_id=auto_oid,
+                        portfolio_id=pid,
+                        user_id=user_id,
+                        strategy_id=live_pos.get("strategy_id"),
+                        idempotency_key=f"auto-oco-{auto_oid}",
+                        symbol=b_sym,
+                        exchange=b_exch,
+                        segment=b_seg,
+                        side=OrderSide.SELL,
+                        order_type=OrderType.MARKET,
+                        quantity=exit_qty,
+                        filled_quantity=exit_qty,
+                        limit_price=None,
+                        stop_price=sl_val,
+                        planned_sl=sl_val,
+                        planned_target=tgt_val,
+                        intended_holding_months=live_pos.get("intended_holding_months"),
+                        slippage_bps=parent_ord.slippage_bps,
+                        max_fill_pct=HUNDRED,
+                        triggered=True,
+                        validity="DAY",
+                        order_mode=parent_ord.order_mode,
+                        status=OrderStatus.FILLED,
+                        rejection_reason=trigger_reason,
+                        data_source=q.source,
+                        data_freshness=q.freshness_tier,
+                        now_utc=now_utc,
+                    )
+                    try:
+                        self._apply_execution_in_tx(
+                            tx,
+                            user_id=user_id,
+                            portfolio=portfolio,
+                            order_id=auto_oid,
+                            symbol=b_sym,
+                            exchange=b_exch,
+                            segment=b_seg,
+                            sector=get_sector(b_sym),
+                            side=OrderSide.SELL,
+                            charge_profile=_SEGMENT_TO_PROFILE[b_seg],
+                            fill_qty=exit_qty,
+                            reference_price=q.last_price,
+                            fill_price=exit_fill,
+                            per_unit_slippage=per_unit_slip,
+                            planned_sl=sl_val,
+                            planned_target=tgt_val,
+                            strategy_id=live_pos.get("strategy_id"),
+                            data_source=q.source,
+                            data_freshness=q.freshness_tier,
+                            now_utc=now_utc,
+                        )
+                        updated_ids.append(auto_oid)
+                    except (InsufficientFundsError, InsufficientHoldingsError):
+                        pass
 
                 for oid in updated_ids:
                     updated_records.append(self._repo.tx_get_order(tx, user_id, oid))
@@ -1182,13 +1570,21 @@ class PaperExecutionService:
         summary, position_views, _ = self.build_portfolio_summary(
             user_id, portfolio_id
         )
-        executions = self._repo.list_executions(user_id, portfolio_id)
+        all_executions = self._repo.list_executions(user_id, portfolio_id)
+        latest_reset_at = self._repo.get_latest_reset_at(user_id, portfolio_id)
+        executions = [
+            ex
+            for ex in all_executions
+            if latest_reset_at is None or ex["executed_at"] > latest_reset_at
+        ]
         raw_orders = self._repo.list_raw_orders(user_id, portfolio_id)
         journal_entries = self._repo.list_journal_entries(
             user_id, portfolio_id=portfolio_id
         )
         strategy_names = {s.id: s.name for s in self._repo.list_strategies(user_id)}
-        funds_agg = self._repo.get_funds_aggregates(user_id, portfolio_id)
+        funds_agg = self._repo.get_funds_aggregates(
+            user_id, portfolio_id, since=latest_reset_at
+        )
 
         sell_executions = [
             ex for ex in executions if ex["side"] == OrderSide.SELL
@@ -1196,19 +1592,24 @@ class PaperExecutionService:
         trade_pnls = [ex["realized_net_pnl"] for ex in sell_executions]
         total_costs_list = [ex["total_charges"] for ex in executions]
 
-        # Build chronological equity curve from portfolio creation + execution checkpoints + live MTM
-        ledger_items = list(
-            reversed(self._repo.list_funds_ledger(user_id, portfolio_id, limit=1000))
-        )
+        # Build chronological equity curve from portfolio creation/latest reset + execution checkpoints + live MTM
+        ledger_items = [
+            item
+            for item in reversed(self._repo.list_funds_ledger(user_id, portfolio_id, limit=1000))
+            if latest_reset_at is None or item.created_at > latest_reset_at
+        ]
 
+        start_ts = latest_reset_at if latest_reset_at is not None else portfolio["created_at"]
         running_cash = portfolio["initial_capital"]
         open_qty: dict[str, Decimal] = {}
         last_price_by_sym: dict[str, Decimal] = {}
         equity_series: list[tuple[datetime, Decimal]] = [
-            (portfolio["created_at"], _q2(portfolio["initial_capital"]))
+            (start_ts, _q2(portfolio["initial_capital"]))
         ]
+        # Cash-flow-neutral Time-Weighted Return (TWR) NAV series so deposits/withdrawals never distort Sharpe/drawdown
+        twr_nav = portfolio["initial_capital"]
+        twr_series: list[tuple[datetime, Decimal]] = [(start_ts, _q2(twr_nav))]
 
-        # Interleave DEPOSIT/WITHDRAW and executions chronologically
         events: list[tuple[datetime, str, Any]] = []
         for item in ledger_items:
             if item.entry_type in ("DEPOSIT", "WITHDRAW"):
@@ -1217,39 +1618,64 @@ class PaperExecutionService:
             events.append((ex["executed_at"], "EXEC", ex))
         events.sort(key=lambda ev: ev[0])
 
-        for ts, kind, obj in events:
-            if kind == "LEDGER":
-                if obj.entry_type == "DEPOSIT":
-                    running_cash = _q2(running_cash + obj.amount)
-                else:
-                    running_cash = _q2(running_cash - obj.amount)
-            else:
-                sym = obj["symbol"]
-                last_price_by_sym[sym] = obj["fill_price"]
-                turnover = _q2(obj["fill_qty"] * obj["fill_price"])
-                if obj["side"] == OrderSide.BUY:
-                    running_cash = _q2(running_cash - turnover - obj["total_charges"])
-                    open_qty[sym] = _q4(open_qty.get(sym, ZERO_4DP) + obj["fill_qty"])
-                else:
-                    running_cash = _q2(running_cash + turnover - obj["total_charges"])
-                    rem = _q4(open_qty.get(sym, ZERO_4DP) - obj["fill_qty"])
-                    if rem <= ZERO_4DP:
-                        open_qty.pop(sym, None)
-                    else:
-                        open_qty[sym] = rem
+        order_map: dict[str, dict[str, Any]] = {o["id"]: o for o in raw_orders}
 
-            open_mv = sum(
+        for ts, kind, obj in events:
+            open_mv_before = sum(
                 (
                     _q2(qty * last_price_by_sym.get(sym, ZERO_4DP))
                     for sym, qty in open_qty.items()
                 ),
                 ZERO_2DP,
             )
-            equity_series.append((ts, _q2(running_cash + open_mv)))
+            eq_before = _q2(running_cash + open_mv_before)
+
+            if kind == "LEDGER":
+                if obj.entry_type == "DEPOSIT":
+                    running_cash = _q2(running_cash + obj.amount)
+                else:
+                    running_cash = _q2(running_cash - obj.amount)
+                open_mv_after = open_mv_before
+                eq_after = _q2(running_cash + open_mv_after)
+                equity_series.append((ts, eq_after))
+                # Do not scale TWR NAV on external cash flows
+                twr_series.append((ts, _q2(twr_nav)))
+            else:
+                ord_meta = order_map.get(obj["order_id"], {})
+                sym_ex_key = f"{obj['symbol']}:{ord_meta.get('exchange', 'NSE')}:{ord_meta.get('segment', 'CNC')}"
+                last_price_by_sym[sym_ex_key] = obj["fill_price"]
+                turnover = _q2(obj["fill_qty"] * obj["fill_price"])
+                if obj["side"] == OrderSide.BUY:
+                    running_cash = _q2(running_cash - turnover - obj["total_charges"])
+                    open_qty[sym_ex_key] = _q4(open_qty.get(sym_ex_key, ZERO_4DP) + obj["fill_qty"])
+                else:
+                    running_cash = _q2(running_cash + turnover - obj["total_charges"])
+                    rem = _q4(open_qty.get(sym_ex_key, ZERO_4DP) - obj["fill_qty"])
+                    if rem <= ZERO_4DP:
+                        open_qty.pop(sym_ex_key, None)
+                    else:
+                        open_qty[sym_ex_key] = rem
+
+                open_mv_after = sum(
+                    (
+                        _q2(qty * last_price_by_sym.get(sym, ZERO_4DP))
+                        for sym, qty in open_qty.items()
+                    ),
+                    ZERO_2DP,
+                )
+                eq_after = _q2(running_cash + open_mv_after)
+                equity_series.append((ts, eq_after))
+                if eq_before > ZERO_2DP:
+                    twr_nav = _q2(twr_nav * (eq_after / eq_before))
+                twr_series.append((ts, _q2(twr_nav)))
 
         now_utc = datetime.now(timezone.utc)
+        last_recorded_eq = equity_series[-1][1] if equity_series else portfolio["initial_capital"]
         if not equity_series or now_utc >= equity_series[-1][0]:
             equity_series.append((now_utc, summary.net_equity))
+            if last_recorded_eq > ZERO_2DP:
+                twr_nav = _q2(twr_nav * (summary.net_equity / last_recorded_eq))
+            twr_series.append((now_utc, _q2(twr_nav)))
 
         effective_initial = (
             portfolio["initial_capital"]
@@ -1259,21 +1685,38 @@ class PaperExecutionService:
         if effective_initial <= ZERO_2DP:
             effective_initial = portfolio["initial_capital"]
 
-        metrics, equity_curve = compute_performance_metrics(
+        _, equity_curve = compute_performance_metrics(
             trade_pnls=trade_pnls,
             total_costs_list=total_costs_list,
             initial_capital=effective_initial,
             equity_series=equity_series,
             timeframe="1d",
         )
+        metrics, _ = compute_performance_metrics(
+            trade_pnls=trade_pnls,
+            total_costs_list=total_costs_list,
+            initial_capital=portfolio["initial_capital"],
+            equity_series=twr_series,
+            timeframe="1d",
+        )
 
         sector_exposure: dict[str, Decimal] = {}
+        asset_allocation: dict[str, Decimal] = {}
         if summary.net_equity > ZERO_2DP:
             sector_mv: dict[str, Decimal] = {}
             for pv in position_views:
                 sector_mv[pv.sector] = sector_mv.get(pv.sector, ZERO_2DP) + pv.market_value
             for sec, mv in sorted(sector_mv.items()):
                 sector_exposure[sec] = _q2((mv / summary.net_equity) * HUNDRED)
+
+            eq_pct = _q2((summary.market_value / summary.net_equity) * HUNDRED)
+            res_pct = _q2((summary.reserved_cash / summary.net_equity) * HUNDRED)
+            free_cash_pct = max(ZERO_2DP, _q2(HUNDRED - eq_pct - res_pct))
+            asset_allocation = {
+                "Equity Holdings": eq_pct,
+                "Free Virtual Cash": free_cash_pct,
+                "Reserved Order Cash": res_pct,
+            }
 
         current_streak, max_streak = detect_consecutive_losses(trade_pnls)
 
@@ -1283,6 +1726,18 @@ class PaperExecutionService:
         for je in journal_entries:
             if je.order_id and je.strategy_id and not order_strategy_map.get(je.order_id):
                 order_strategy_map[je.order_id] = je.strategy_id
+
+        # Propagate BUY strategy_id onto SELL closes lacking explicit strategy_id
+        active_strat_by_key: dict[tuple[str, str, str], Optional[str]] = {}
+        for ex in sorted(executions, key=lambda e: e["executed_at"]):
+            ord_meta = order_map.get(ex["order_id"], {})
+            key = (ex["symbol"], str(ord_meta.get("exchange", "NSE")), str(ord_meta.get("segment", "CNC")))
+            sid = order_strategy_map.get(ex["order_id"])
+            if ex["side"] == OrderSide.BUY:
+                if sid:
+                    active_strat_by_key[key] = sid
+            elif not sid and active_strat_by_key.get(key):
+                order_strategy_map[ex["order_id"]] = active_strat_by_key[key]
 
         strat_buckets: dict[str, list[Decimal]] = {}
         for ex in sell_executions:
@@ -1397,6 +1852,7 @@ class PaperExecutionService:
             metrics=metrics,
             equity_curve=equity_curve,
             sector_exposure=sector_exposure,
+            asset_allocation=asset_allocation,
             consecutive_losses=current_streak,
             max_consecutive_losses=max_streak,
             strategy_attribution=strategy_attribution,
@@ -1412,23 +1868,36 @@ class PaperExecutionService:
         portfolio_id: str,
         *,
         symbol: Optional[str] = None,
+        exact_symbol: bool = False,
         side: Optional[OrderSide] = None,
         date_from: Optional[datetime] = None,
         date_to: Optional[datetime] = None,
         sort_by: str = "executed_at",
         sort_dir: str = "desc",
     ) -> TradeHistoryResponse:
-        # Replay full portfolio execution ledger chronologically so SELL exits carry exact entry price & holding days even under filters
+        # Replay full portfolio execution ledger chronologically across RESET boundaries
         all_rows = self._repo.get_trade_history_rows(
             user_id,
             portfolio_id,
             symbol=symbol,
-            limit=10000,
+            exact_symbol=exact_symbol,
+            limit=50000,
         )
-        lot_state: dict[tuple[str, str], dict[str, Any]] = {}
+        reset_points = self._repo.get_reset_timestamps(user_id, portfolio_id)
+        reset_idx = 0
+        lot_state: dict[tuple[str, str, str], dict[str, Any]] = {}
         derived_by_trade_id: dict[str, dict[str, Any]] = {}
         for row in sorted(all_rows, key=lambda r: r["executed_at"]):
-            lot_key = (str(row["symbol"]), Segment(row["segment"]).value)
+            ex_dt = row["executed_at"]
+            while reset_idx < len(reset_points) and ex_dt > reset_points[reset_idx]:
+                lot_state.clear()
+                reset_idx += 1
+
+            lot_key = (
+                str(row["symbol"]),
+                Exchange(row["exchange"]).value,
+                Segment(row["segment"]).value,
+            )
             state = lot_state.setdefault(
                 lot_key,
                 {
@@ -1439,7 +1908,6 @@ class PaperExecutionService:
             )
             ex_qty = row["quantity"]
             ex_px = row["execution_price"]
-            ex_dt = row["executed_at"]
 
             if row["side"] == OrderSide.BUY:
                 if state["qty"] <= ZERO_4DP:
@@ -1504,9 +1972,11 @@ class PaperExecutionService:
             user_id,
             portfolio_id,
             symbol=symbol,
+            exact_symbol=exact_symbol,
             side=side,
             date_from=date_from,
             date_to=date_to,
+            limit=50000,
         )
         trades: list[TradeHistoryItem] = []
         monthly_map: dict[str, dict[str, Any]] = {}

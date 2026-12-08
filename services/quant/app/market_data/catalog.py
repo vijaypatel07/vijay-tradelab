@@ -223,7 +223,6 @@ _CATALOG_ITEMS: tuple[CatalogEntry, ...] = (
     CatalogEntry("CUMMINSIND", "Cummins India Ltd.", "Capital Goods", "NIFTY 500"),
     CatalogEntry("THERMAX", "Thermax Ltd.", "Capital Goods", "NIFTY 500"),
     CatalogEntry("KEI", "KEI Industries Ltd.", "Capital Goods", "NIFTY 500"),
-    CatalogEntry("SUZLON", "Suzlon Energy Ltd.", "Power & Utilities", "NIFTY 500"),
     CatalogEntry("APLAPOLLO", "APL Apollo Tubes Ltd.", "Metals", "NIFTY 500"),
     CatalogEntry("SAIL", "Steel Authority of India Ltd.", "Metals", "NIFTY 500"),
     CatalogEntry("NMDC", "NMDC Ltd.", "Metals", "NIFTY 500"),
@@ -315,13 +314,13 @@ def _strip_symbol_affixes(raw_symbol: str) -> tuple[str, Optional[Exchange]]:
 
 
 def resolve_exchange(symbol: str, exchange: Exchange = Exchange.NSE) -> Exchange:
-    """Resolve effective exchange from explicit argument or ticker suffix (.NS/.BO)."""
+    """Resolve effective exchange from explicit ticker suffix (.NS/.BO) or argument."""
     clean_symbol, hinted = _strip_symbol_affixes(symbol)
     if clean_symbol in _INDEX_BY_SYMBOL:
         return _INDEX_BY_SYMBOL[clean_symbol].exchange
+    if hinted is not None:
+        return hinted
     if exchange == Exchange.BSE:
-        return Exchange.BSE
-    if hinted == Exchange.BSE:
         return Exchange.BSE
     return Exchange.NSE
 
@@ -388,7 +387,7 @@ def search_catalog(
         needle_upper, hinted = _strip_symbol_affixes(raw)
     except ValueError:
         return []
-    effective_exchange = exchange if exchange == Exchange.BSE else (hinted or exchange)
+    effective_exchange = hinted or exchange
     needle_lower = needle_upper.lower()
 
     scored: list[tuple[int, SymbolSearchItem]] = []
@@ -425,6 +424,8 @@ def search_catalog(
         if sym == needle_upper:
             rank = 0
         elif sym.startswith(needle_upper):
+            rank = 1
+        elif sector_lower == needle_lower:
             rank = 1
         elif needle_upper in sym:
             rank = 2

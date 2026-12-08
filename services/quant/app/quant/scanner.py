@@ -130,6 +130,7 @@ def scan_universe(
         hits.append(
             ScannerHit(
                 symbol=quote.symbol,
+                exchange=quote.exchange,
                 company_name=quote.company_name,
                 sector=quote.sector,
                 last_price=quote.last_price,

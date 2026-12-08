@@ -13,6 +13,8 @@ export type ChargeProfile = "NSE_CNC" | "NSE_MIS" | "RAW";
 export type OrderSide = "BUY" | "SELL";
 export type OrderType = "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
 export type OrderStatus = "OPEN" | "PARTIAL" | "FILLED" | "CANCELLED" | "REJECTED";
+export type OrderMode = "REGULAR" | "BRACKET" | "COVER";
+export type OrderValidity = "DAY" | "GTC" | "IOC";
 export type FreshnessTier = "LIVE" | "DELAYED" | "EOD_HISTORICAL";
 export type EmotionalState =
   | "CALM"
@@ -42,6 +44,8 @@ export type AlertCondition = "ABOVE" | "BELOW" | "RSI_BELOW" | "RSI_ABOVE";
 export interface HealthStatus {
   status: string;
   db_mode: string;
+  db_healthy?: boolean;
+  latency_ms?: number | null;
   auth_mode: string;
   active_quote_provider: string;
   available_providers: string[];
@@ -79,10 +83,41 @@ export interface QuoteSnapshot {
   volume: number;
   week52_high?: DecimalValue | null;
   week52_low?: DecimalValue | null;
+  bid_price?: DecimalValue | null;
+  ask_price?: DecimalValue | null;
+  upper_circuit?: DecimalValue | null;
+  lower_circuit?: DecimalValue | null;
   source: string;
   freshness_tier: FreshnessTier;
   quote_ts: string;
   cached: boolean;
+}
+
+export interface DepthLevel {
+  price: DecimalValue;
+  quantity: number;
+  orders: number;
+}
+
+export interface MarketDepthResponse {
+  symbol: string;
+  exchange: Exchange;
+  last_price: DecimalValue;
+  best_bid: DecimalValue;
+  best_ask: DecimalValue;
+  spread: DecimalValue;
+  spread_pct: DecimalValue;
+  total_bid_qty: number;
+  total_ask_qty: number;
+  upper_circuit: DecimalValue;
+  lower_circuit: DecimalValue;
+  bids: DepthLevel[];
+  asks: DepthLevel[];
+  depth_mode: string;
+  source: string;
+  freshness_tier: FreshnessTier;
+  quote_ts: string;
+  disclaimer: string;
 }
 
 export interface CandleBar {
@@ -106,6 +141,9 @@ export interface IndicatorPoint {
   bb_upper?: DecimalValue | null;
   bb_middle?: DecimalValue | null;
   bb_lower?: DecimalValue | null;
+  vwap?: DecimalValue | null;
+  supertrend?: DecimalValue | null;
+  supertrend_dir?: number | null;
   rsi14?: DecimalValue | null;
   macd?: DecimalValue | null;
   macd_signal?: DecimalValue | null;
@@ -177,6 +215,7 @@ export interface ProviderHealthItem {
 
 export interface ScannerRequest {
   symbols?: string[];
+  exchange?: Exchange;
   timeframe?: string;
   rsi_below?: DecimalValue | null;
   rsi_above?: DecimalValue | null;
@@ -187,6 +226,7 @@ export interface ScannerRequest {
 
 export interface ScannerHit {
   symbol: string;
+  exchange?: Exchange;
   company_name: string;
   sector: string;
   last_price: DecimalValue;
@@ -222,6 +262,8 @@ export interface PortfolioSummary {
   charge_profile: ChargeProfile;
   initial_capital: DecimalValue;
   cash_balance: DecimalValue;
+  reserved_cash?: DecimalValue;
+  available_cash?: DecimalValue;
   invested_cost: DecimalValue;
   market_value: DecimalValue;
   unrealized_pnl: DecimalValue;
@@ -266,6 +308,24 @@ export interface OrderPreviewRequest {
   planned_sl?: DecimalValue | null;
   planned_target?: DecimalValue | null;
   slippage_bps?: DecimalValue;
+  order_mode?: OrderMode;
+  validity?: OrderValidity;
+}
+
+export interface OrderModifyRequest {
+  quantity?: DecimalValue | null;
+  limit_price?: DecimalValue | null;
+  stop_price?: DecimalValue | null;
+  planned_sl?: DecimalValue | null;
+  planned_target?: DecimalValue | null;
+}
+
+export interface PositionUpdateRequest {
+  planned_sl?: DecimalValue | null;
+  planned_target?: DecimalValue | null;
+  intended_holding_months?: number | null;
+  investment_thesis?: string | null;
+  strategy_id?: string | null;
 }
 
 export interface OrderPreviewResponse {
@@ -333,11 +393,17 @@ export interface OrderRecord {
   planned_sl?: DecimalValue | null;
   planned_target?: DecimalValue | null;
   intended_holding_months?: number | null;
+  slippage_bps?: DecimalValue;
+  max_fill_pct?: DecimalValue;
+  triggered?: boolean;
+  validity?: OrderValidity;
+  order_mode?: OrderMode;
   status: OrderStatus;
   rejection_reason: string;
   data_source: string;
   data_freshness: FreshnessTier;
   created_at: string;
+  updated_at?: string | null;
   executions: ExecutionRecord[];
 }
 
@@ -590,6 +656,7 @@ export interface PortfolioAnalyticsResponse {
   metrics: BacktestMetricsSummary;
   equity_curve: EquityPoint[];
   sector_exposure: Record<string, DecimalValue>;
+  asset_allocation?: Record<string, DecimalValue>;
   consecutive_losses: number;
   max_consecutive_losses: number;
   strategy_attribution: StrategyAttributionRow[];
@@ -612,6 +679,14 @@ export interface StrategyCreateRequest {
 export interface StrategyRecord extends StrategyCreateRequest {
   id: string;
   updated_at: string;
+}
+
+export interface StrategyUpdateRequest {
+  name?: string | null;
+  category?: StrategyCategory | null;
+  rules_markdown?: string | null;
+  target_rr?: DecimalValue | null;
+  default_timeframe?: string | null;
 }
 
 export interface JournalEntryCreateRequest {
@@ -750,7 +825,7 @@ export interface AIAssistantQueryResponse {
 export type NavLayout = "top_tabs" | "sidebar" | "both";
 export type CompactDensity = "compact" | "comfortable";
 export type PreferredMarket = "NSE" | "BSE" | "BOTH";
-export type ChartTimeframe = "5m" | "15m" | "1h" | "1d" | "1wk" | "1mo";
+export type ChartTimeframe = "1m" | "5m" | "15m" | "30m" | "1h" | "1d" | "1wk" | "1mo";
 
 export interface UserPreferences {
   theme: "dark" | "light";
@@ -814,4 +889,139 @@ export interface PublicAccountSummary {
   username: string;
   display_name: string;
   created_at: string;
+}
+
+export interface PasswordChangeRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ForgotPasswordRequest {
+  identifier: string;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  reset_token?: string | null;
+  expires_in_minutes: number;
+  delivery_mode: string;
+}
+
+export interface ResetPasswordRequest {
+  reset_token: string;
+  new_password: string;
+}
+
+// --- Simulated F&O Option Chain, Strategy Payoff & Admin Telemetry (`derivatives.py`) ---
+
+export interface OptionSideContract {
+  ltp: DecimalValue;
+  iv_pct: DecimalValue;
+  delta: DecimalValue;
+  gamma: DecimalValue;
+  theta: DecimalValue;
+  vega: DecimalValue;
+  oi: number;
+  change_in_oi: number;
+  volume: number;
+  intrinsic_value: DecimalValue;
+  time_value: DecimalValue;
+}
+
+export interface OptionChainStrikeRow {
+  strike: DecimalValue;
+  is_atm: boolean;
+  call: OptionSideContract;
+  put: OptionSideContract;
+}
+
+export interface OptionChainResponse {
+  symbol: string;
+  exchange: Exchange;
+  spot_price: DecimalValue;
+  spot_source: string;
+  spot_freshness: FreshnessTier;
+  lot_size: number;
+  step_size: DecimalValue;
+  risk_free_rate_pct: DecimalValue;
+  base_iv_pct: DecimalValue;
+  pcr_oi: DecimalValue;
+  max_pain_strike: DecimalValue;
+  selected_expiry: string;
+  expiry_dates: string[];
+  days_to_expiry: number;
+  rows: OptionChainStrikeRow[];
+  simulation_mode: string;
+  disclaimer: string;
+  generated_at: string;
+}
+
+export interface OptionStrategyLeg {
+  instrument_type: "CE" | "PE" | "FUT";
+  side: "BUY" | "SELL";
+  strike: DecimalValue;
+  lots: number;
+  premium?: DecimalValue | null;
+  iv_pct?: DecimalValue | null;
+}
+
+export interface OptionPayoffRequest {
+  symbol: string;
+  spot_price: DecimalValue;
+  lot_size?: number;
+  days_to_expiry?: number;
+  legs: OptionStrategyLeg[];
+  template_name?: string | null;
+}
+
+export interface PayoffCurvePoint {
+  spot: DecimalValue;
+  expiry_pnl: DecimalValue;
+  t0_pnl: DecimalValue;
+}
+
+export interface OptionPayoffResponse {
+  symbol: string;
+  spot_price: DecimalValue;
+  lot_size: number;
+  days_to_expiry: number;
+  net_premium_inr: DecimalValue;
+  max_profit_inr?: DecimalValue | null;
+  max_loss_inr?: DecimalValue | null;
+  unlimited_profit: boolean;
+  unlimited_loss: boolean;
+  breakevens: DecimalValue[];
+  estimated_margin_inr: DecimalValue;
+  net_delta: DecimalValue;
+  net_gamma: DecimalValue;
+  net_theta: DecimalValue;
+  net_vega: DecimalValue;
+  curve: PayoffCurvePoint[];
+  disclaimer: string;
+}
+
+export interface SystemLeaderboardEntry {
+  rank: number;
+  trader_handle: string;
+  portfolio_name: string;
+  return_pct: DecimalValue;
+  net_equity: DecimalValue;
+  realized_pnl: DecimalValue;
+  trades_count: number;
+}
+
+export interface SystemTelemetryResponse {
+  status: string;
+  db_mode: string;
+  db_healthy: boolean;
+  db_latency_ms?: number | null;
+  auth_mode: string;
+  active_quote_provider: string;
+  environment: string;
+  is_vercel: boolean;
+  stats: Record<string, number>;
+  recent_audit_events: Array<Record<string, string>>;
+  leaderboard: SystemLeaderboardEntry[];
+  timestamp: string;
+  disclaimer: string;
 }

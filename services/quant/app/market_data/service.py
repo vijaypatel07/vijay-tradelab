@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional, Protocol, Sequence, runtime_checkabl
 
 import pandas as pd
 
+from app.core.auth import redact_secrets
 from app.core.config import Settings, get_settings
 from app.market_data.catalog import (
     INDIAN_INDICES,
@@ -25,6 +26,7 @@ from app.market_data.catalog import (
 from app.market_data.providers import (
     AngelOneSmartAPIProvider,
     INTRADAY_TIMEFRAMES,
+    IST,
     MarketDataProvider,
     MarketDataUnavailableError,
     TwelveDataProvider,
@@ -33,11 +35,14 @@ from app.market_data.providers import (
     get_indian_market_status,
     validate_timeframe,
 )
+from app.quant.derivatives import build_simulated_market_depth
+from app.quant.indicators import compute_indicators
 from app.schemas.common import Exchange, FreshnessTier
 from app.schemas.market import (
     CandleBar,
     CandleSeriesResponse,
     IndicatorPoint,
+    MarketDepthResponse,
     MarketIndexSnapshot,
     MarketOverviewResponse,
     MarketStatusInfo,
@@ -100,79 +105,6 @@ def _coerce_date(value: Optional[date | datetime]) -> Optional[date]:
     if isinstance(value, datetime):
         return value.date()
     return value
-
-
-def _opt_indicator_decimal(value: Any, places: str) -> Optional[Decimal]:
-    if value is None or pd.isna(value):
-        return None
-    num = float(value)
-    if not math.isfinite(num):
-        return None
-    return Decimal(str(num)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
-
-
-def compute_indicators(bars: Sequence[CandleBar]) -> list[IndicatorPoint]:
-    """Compute EMA20/50/100/200, SMA20/50/200, Bollinger Bands, Wilder RSI14, and MACD."""
-    if not bars:
-        return []
-
-    close = pd.Series([float(bar.close) for bar in bars], dtype="float64")
-    ema20 = close.ewm(span=20, adjust=False, min_periods=20).mean()
-    ema50 = close.ewm(span=50, adjust=False, min_periods=50).mean()
-    ema100 = close.ewm(span=100, adjust=False, min_periods=100).mean()
-    ema200 = close.ewm(span=200, adjust=False, min_periods=200).mean()
-
-    sma20 = close.rolling(window=20, min_periods=20).mean()
-    sma50 = close.rolling(window=50, min_periods=50).mean()
-    sma200 = close.rolling(window=200, min_periods=200).mean()
-    std20 = close.rolling(window=20, min_periods=20).std(ddof=0)
-    bb_upper = sma20 + (2.0 * std20)
-    bb_lower = sma20 - (2.0 * std20)
-
-    delta = close.diff()
-    gain = delta.clip(lower=0.0)
-    loss = (-delta).clip(lower=0.0)
-    avg_gain = gain.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean()
-
-    rsi14 = pd.Series(float("nan"), index=close.index, dtype="float64")
-    valid_rsi = avg_gain.notna() & avg_loss.notna()
-    both_zero = valid_rsi & (avg_gain == 0.0) & (avg_loss == 0.0)
-    zero_loss = valid_rsi & (avg_loss == 0.0) & (avg_gain > 0.0)
-    normal_rsi = valid_rsi & (avg_loss > 0.0)
-    rsi14.loc[both_zero] = 50.0
-    rsi14.loc[zero_loss] = 100.0
-    rs = avg_gain.loc[normal_rsi] / avg_loss.loc[normal_rsi]
-    rsi14.loc[normal_rsi] = 100.0 - (100.0 / (1.0 + rs))
-
-    ema12 = close.ewm(span=12, adjust=False, min_periods=12).mean()
-    ema26 = close.ewm(span=26, adjust=False, min_periods=26).mean()
-    macd_line = ema12 - ema26
-    macd_signal = macd_line.ewm(span=9, adjust=False, min_periods=9).mean()
-    macd_hist = macd_line - macd_signal
-
-    points: list[IndicatorPoint] = []
-    for idx, bar in enumerate(bars):
-        points.append(
-            IndicatorPoint(
-                ts=bar.ts,
-                ema20=_opt_indicator_decimal(ema20.iloc[idx], "0.01"),
-                ema50=_opt_indicator_decimal(ema50.iloc[idx], "0.01"),
-                ema100=_opt_indicator_decimal(ema100.iloc[idx], "0.01"),
-                ema200=_opt_indicator_decimal(ema200.iloc[idx], "0.01"),
-                sma20=_opt_indicator_decimal(sma20.iloc[idx], "0.01"),
-                sma50=_opt_indicator_decimal(sma50.iloc[idx], "0.01"),
-                sma200=_opt_indicator_decimal(sma200.iloc[idx], "0.01"),
-                rsi14=_opt_indicator_decimal(rsi14.iloc[idx], "0.01"),
-                macd=_opt_indicator_decimal(macd_line.iloc[idx], "0.0001"),
-                macd_signal=_opt_indicator_decimal(macd_signal.iloc[idx], "0.0001"),
-                macd_hist=_opt_indicator_decimal(macd_hist.iloc[idx], "0.0001"),
-                bb_upper=_opt_indicator_decimal(bb_upper.iloc[idx], "0.01"),
-                bb_middle=_opt_indicator_decimal(sma20.iloc[idx], "0.01"),
-                bb_lower=_opt_indicator_decimal(bb_lower.iloc[idx], "0.01"),
-            )
-        )
-    return points
 
 
 class MarketDataService:
@@ -421,29 +353,44 @@ class MarketDataService:
                 )
                 return quote
             except MarketDataUnavailableError as exc:
-                errors.append(f"{provider.provider_id}: {exc}")
+                errors.append(f"{provider.provider_id}: {redact_secrets(str(exc))}")
             except Exception as exc:
                 logger.warning(
                     "Unexpected quote error from %s for %s: %s",
                     provider.provider_id,
                     clean_symbol,
-                    exc,
+                    redact_secrets(str(exc)),
                 )
-                errors.append(f"{provider.provider_id}: {exc}")
+                errors.append(f"{provider.provider_id}: {redact_secrets(str(exc))}")
 
         stale_cached = self._get_cache(self._quote_cache, cache_key, allow_stale=True)
         if isinstance(stale_cached, QuoteSnapshot):
-            return stale_cached.model_copy(update={"source": "CACHE", "cached": True})
+            age_sec = (datetime.now(IST) - stale_cached.quote_ts.astimezone(IST)).total_seconds()
+            fallback_tier = (
+                FreshnessTier.DELAYED if age_sec < 86400 else FreshnessTier.EOD_HISTORICAL
+            )
+            return stale_cached.model_copy(
+                update={"source": "CACHE", "cached": True, "freshness_tier": fallback_tier}
+            )
 
-        cached_bars = self._load_bars_from_db(
+        intraday_bars = self._load_bars_from_db(
+            clean_symbol, effective_exchange, "15m", None, None, 2
+        )
+        daily_bars = self._load_bars_from_db(
             clean_symbol, effective_exchange, "1d", None, None, 2
         )
+        cached_bars: list[CandleBar] = []
         fallback_tier = FreshnessTier.EOD_HISTORICAL
-        if not cached_bars:
-            cached_bars = self._load_bars_from_db(
-                clean_symbol, effective_exchange, "15m", None, None, 2
-            )
-            fallback_tier = FreshnessTier.DELAYED
+        if intraday_bars:
+            age_sec = (datetime.now(IST) - intraday_bars[-1].ts.astimezone(IST)).total_seconds()
+            if not daily_bars or intraday_bars[-1].ts >= daily_bars[-1].ts:
+                cached_bars = intraday_bars
+                fallback_tier = (
+                    FreshnessTier.DELAYED if age_sec < 86400 else FreshnessTier.EOD_HISTORICAL
+                )
+        if not cached_bars and daily_bars:
+            cached_bars = daily_bars
+            fallback_tier = FreshnessTier.EOD_HISTORICAL
         if cached_bars:
             last_bar = cached_bars[-1]
             prev_close = cached_bars[-2].close if len(cached_bars) >= 2 else last_bar.open
@@ -539,16 +486,16 @@ class MarketDataService:
                 )
                 return bars, provider.provider_id, tier
             except MarketDataUnavailableError as exc:
-                errors.append(f"{provider.provider_id}: {exc}")
+                errors.append(f"{provider.provider_id}: {redact_secrets(str(exc))}")
             except Exception as exc:
                 logger.warning(
                     "Unexpected candle error from %s for %s (%s): %s",
                     provider.provider_id,
                     clean_symbol,
                     tf,
-                    exc,
+                    redact_secrets(str(exc)),
                 )
-                errors.append(f"{provider.provider_id}: {exc}")
+                errors.append(f"{provider.provider_id}: {redact_secrets(str(exc))}")
 
         db_bars = self._load_bars_from_db(
             clean_symbol, effective_exchange, tf, start_d, end_d, effective_limit
@@ -556,9 +503,10 @@ class MarketDataService:
         if db_bars:
             if effective_limit is not None and effective_limit > 0 and len(db_bars) > effective_limit:
                 db_bars = db_bars[-effective_limit:]
+            last_age_sec = (datetime.now(IST) - db_bars[-1].ts.astimezone(IST)).total_seconds()
             db_tier = (
                 FreshnessTier.DELAYED
-                if tf in INTRADAY_TIMEFRAMES
+                if (tf in INTRADAY_TIMEFRAMES and last_age_sec < 86400)
                 else FreshnessTier.EOD_HISTORICAL
             )
             return db_bars, "CACHE", db_tier
@@ -566,9 +514,14 @@ class MarketDataService:
         stale = self._get_cache(self._candle_cache, cache_key, allow_stale=True)
         if isinstance(stale, tuple) and len(stale) == 3:
             bars, _, _ = stale
+            stale_age_sec = (
+                (datetime.now(IST) - bars[-1].ts.astimezone(IST)).total_seconds()
+                if bars
+                else 999999
+            )
             stale_tier = (
                 FreshnessTier.DELAYED
-                if tf in INTRADAY_TIMEFRAMES
+                if (tf in INTRADAY_TIMEFRAMES and stale_age_sec < 86400)
                 else FreshnessTier.EOD_HISTORICAL
             )
             return list(bars), "CACHE", stale_tier
@@ -815,3 +768,36 @@ class MarketDataService:
             valid_limit,
         )
         return candle_bars
+
+    def get_market_depth(
+        self, symbol: str, exchange: Exchange | str = Exchange.NSE
+    ) -> MarketDepthResponse:
+        """Return simulated 5-level Bid/Ask market depth anchored to verified LTP."""
+        eff_exch = _coerce_exchange(exchange)
+        quote = self.get_quote(symbol, exchange=eff_exch)
+        return build_simulated_market_depth(quote)
+
+    def get_option_chain(
+        self,
+        symbol: str,
+        exchange: Exchange | str = Exchange.NSE,
+        expiry: Optional[date] = None,
+        strikes_each_side: int = 8,
+    ):
+        """Return Black-Scholes F&O option chain anchored to verified spot quote & HV."""
+        from app.quant.derivatives import build_option_chain
+
+        eff_exch = _coerce_exchange(exchange)
+        quote = self.get_quote(symbol, exchange=eff_exch)
+        try:
+            bars = self.get_historical_bars(
+                quote.symbol, exchange=quote.exchange, timeframe="1d", limit=60
+            )
+        except MarketDataUnavailableError:
+            bars = []
+        return build_option_chain(
+            quote=quote,
+            bars=bars,
+            expiry=expiry,
+            strikes_each_side=strikes_each_side,
+        )

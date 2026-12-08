@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Optional
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.common import ChargeProfile, Exchange, StrictBaseModel
 
@@ -20,13 +20,21 @@ class BacktestRunRequest(StrictBaseModel):
     start_date: date
     end_date: date
     in_sample_ratio: Decimal = Field(gt=0, le=1, default=Decimal("0.70"))
-    initial_capital: Decimal = Field(gt=0, default=Decimal("100000.00"))
+    initial_capital: Decimal = Field(gt=0, le=Decimal("1000000000.00"), default=Decimal("100000.00"))
     position_size_pct: Decimal = Field(gt=1, le=100, default=Decimal("20.00"))
     stop_loss_pct: Decimal = Field(gt=0, le=50, default=Decimal("3.00"))
     target_pct: Decimal = Field(gt=0, le=100, default=Decimal("6.00"))
     slippage_bps: Decimal = Field(ge=0, le=200, default=Decimal("5.00"))
     charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
     params: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_dates(self) -> "BacktestRunRequest":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date.")
+        if (self.end_date - self.start_date).days > 3660:
+            raise ValueError("Backtest date range cannot exceed 10 years (3660 days).")
+        return self
 
 
 class BacktestTradeRecord(StrictBaseModel):
@@ -105,6 +113,7 @@ class PortfolioAnalyticsResponse(StrictBaseModel):
     metrics: BacktestMetricsSummary
     equity_curve: list[EquityPoint]
     sector_exposure: dict[str, Decimal]
+    asset_allocation: dict[str, Decimal] = Field(default_factory=dict)
     consecutive_losses: int
     max_consecutive_losses: int
     strategy_attribution: list[dict[str, Any]]

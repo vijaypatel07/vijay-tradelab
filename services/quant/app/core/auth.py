@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
+import re
 import secrets
 import threading
+import time
+import uuid
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,13 +23,76 @@ from fastapi import Depends, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
 
-DEFAULT_DEV_USER_ID = "00000000-0000-0000-0000-000000000001"
+DEFAULT_DEV_USER_ID = "00000000-0000-4000-8000-000000000001"
 _PLACEHOLDER_SUPABASE_URL = "https://your-project-ref.supabase.co"
 _LOCAL_JWT_ISSUER = "nse-quantlab-local"
+_LOCAL_RESET_PURPOSE = "password_reset"
 _PBKDF2_ITERATIONS = 200_000
 
+_logger = logging.getLogger("tradelab.auth")
 _SECRET_LOCK = threading.Lock()
 _IN_MEMORY_SECRETS: dict[str, str] = {}
+_JWKS_LOCK = threading.Lock()
+_JWKS_CLIENTS: dict[str, jwt.PyJWKClient] = {}
+
+_SECRET_URL_RE = re.compile(
+    r"((?:apikey|api_key|key|token|secret|password)=)([^&\s'\"]+)",
+    re.IGNORECASE,
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Strip sensitive query/secret parameters from error text or logs."""
+    if not text:
+        return ""
+    return _SECRET_URL_RE.sub(r"\1[REDACTED]", str(text))
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory sliding window rate limiter for auth & heavy endpoints."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, bucket: str, limit: int, window_seconds: int = 60) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            q = self._hits[bucket]
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(window_seconds - (now - q[0])))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Too many requests. Retry after {retry_after}s.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            q.append(now)
+
+
+rate_limiter = SlidingWindowRateLimiter()
+
+
+def get_client_ip(request: Request) -> str:
+    """Extract client IP safely honoring forwarded headers when behind proxy."""
+    fwd = request.headers.get("x-forwarded-for", "").strip()
+    if fwd:
+        first = fwd.split(",")[0].strip()
+        if first:
+            return first
+    if request.client and request.client.host:
+        return str(request.client.host)
+    return "unknown"
+
+
+def _is_valid_uuid_str(val: str) -> bool:
+    try:
+        uuid.UUID(str(val))
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +197,7 @@ def issue_local_account_jwt(
     settings: Settings,
     repo: Any = None,
     ttl_days: int = 14,
+    token_version: int = 0,
 ) -> str:
     """Issue a signed HS256 session token for a dedicated TradeLab user account."""
     if not is_local_multiuser_enabled(settings):
@@ -144,10 +213,75 @@ def issue_local_account_jwt(
         "username": username,
         "display_name": display_name,
         "email": email,
+        "ver": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=ttl_days)).timestamp()),
     }
     return jwt.encode(payload, _get_local_auth_secret(settings, repo=repo), algorithm="HS256")
+
+
+def issue_password_reset_token(
+    *,
+    user_id: str,
+    password_hash: str,
+    settings: Settings,
+    repo: Any = None,
+    ttl_minutes: int = 15,
+) -> str:
+    """Issue a single-use short-lived reset token bound to current password hash."""
+    if not is_local_multiuser_enabled(settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Local password reset is disabled when Supabase Auth is active.",
+        )
+    now = datetime.now(timezone.utc)
+    pwd_fp = hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+    payload = {
+        "sub": user_id,
+        "aud": "authenticated",
+        "iss": _LOCAL_JWT_ISSUER,
+        "purpose": _LOCAL_RESET_PURPOSE,
+        "fp": pwd_fp,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
+    }
+    return jwt.encode(payload, _get_local_auth_secret(settings, repo=repo), algorithm="HS256")
+
+
+def verify_password_reset_token(
+    *,
+    token: str,
+    settings: Settings,
+    repo: Any,
+) -> dict[str, Any]:
+    """Verify short-lived reset token and ensure password fingerprint still matches."""
+    try:
+        payload = jwt.decode(
+            token,
+            _get_local_auth_secret(settings, repo=repo),
+            algorithms=["HS256"],
+            issuer=_LOCAL_JWT_ISSUER,
+            options={"verify_aud": False},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise _unauthorized("Password reset token has expired. Request a new one.") from exc
+    except jwt.InvalidTokenError as exc:
+        raise _unauthorized("Invalid password reset token.") from exc
+
+    if payload.get("purpose") != _LOCAL_RESET_PURPOSE:
+        raise _unauthorized("Invalid password reset token purpose.")
+    subject = str(payload.get("sub") or "").strip()
+    fp = str(payload.get("fp") or "")
+    if not subject or not fp:
+        raise _unauthorized("Malformed reset token.")
+
+    acct = repo.get_local_account_credentials(subject)
+    if acct is None:
+        raise _unauthorized("Account not found for reset token.")
+    current_fp = hashlib.sha256(str(acct["password_hash"]).encode("utf-8")).hexdigest()[:16]
+    if not hmac.compare_digest(fp, current_fp):
+        raise _unauthorized("Reset token has already been used or invalidated.")
+    return acct
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -180,11 +314,16 @@ def _verify_via_supabase_userinfo(token: str, settings: Settings) -> Authenticat
     if not supabase_url or supabase_url == _PLACEHOLDER_SUPABASE_URL:
         raise _unauthorized("Bearer authentication is not configured.")
 
+    headers: dict[str, str] = {"Authorization": f"Bearer {token}"}
+    anon_key = settings.supabase_anon_key.strip()
+    if anon_key:
+        headers["apikey"] = anon_key
+
     try:
         with httpx.Client(timeout=5.0) as client:
             resp = client.get(
                 f"{supabase_url}/auth/v1/user",
-                headers={"Authorization": f"Bearer {token}"},
+                headers=headers,
             )
         if resp.status_code != 200:
             raise _unauthorized("Invalid or expired Supabase Bearer token.")
@@ -192,7 +331,8 @@ def _verify_via_supabase_userinfo(token: str, settings: Settings) -> Authenticat
     except HTTPException:
         raise
     except Exception as exc:
-        raise _unauthorized(f"Unable to verify Supabase token: {exc}") from exc
+        _logger.warning("Supabase userinfo lookup failed: %s", redact_secrets(str(exc)))
+        raise _unauthorized("Unable to verify Supabase authentication token.") from exc
 
     user_id = str(data.get("id") or "").strip()
     if not user_id:
@@ -226,6 +366,17 @@ def _verify_local_account_jwt(
     subject = str(payload.get("sub") or "").strip()
     if not subject:
         raise _unauthorized("Session token missing subject claim.")
+
+    # Verify account exists and token_version matches (revokes stale tokens on password reset/change)
+    if repo is not None and hasattr(repo, "get_local_account_credentials"):
+        acct = repo.get_local_account_credentials(subject)
+        if acct is None:
+            raise _unauthorized("Session account no longer exists. Please sign in again.")
+        token_ver = payload.get("ver")
+        db_ver = int(acct.get("token_version") or 0)
+        if token_ver is not None and int(token_ver) != db_ver:
+            raise _unauthorized("Session invalidated after password update. Please sign in again.")
+
     raw_email = payload.get("email")
     raw_username = payload.get("username")
     return AuthenticatedUser(
@@ -236,14 +387,29 @@ def _verify_local_account_jwt(
     )
 
 
+def _get_supabase_jwks_client(supabase_url: str) -> jwt.PyJWKClient:
+    jwks_url = f"{supabase_url}/auth/v1/.well-known/jwks.json"
+    with _JWKS_LOCK:
+        client = _JWKS_CLIENTS.get(jwks_url)
+        if client is None:
+            client = jwt.PyJWKClient(jwks_url, cache_keys=True)
+            _JWKS_CLIENTS[jwks_url] = client
+        return client
+
+
 def verify_supabase_jwt(
     token: str, settings: Settings, repo: Any = None
 ) -> AuthenticatedUser:
-    """Verify a Supabase HS256 JWT token (or built-in TradeLab multi-user token)."""
+    """Verify a Supabase HS256/RS256/ES256 JWT token (or built-in TradeLab multi-user token)."""
     secret = settings.supabase_jwt_secret.strip()
+    try:
+        header = jwt.get_unverified_header(token)
+        alg = str(header.get("alg") or "HS256").upper()
+    except jwt.InvalidTokenError:
+        alg = "HS256"
+
     if not secret:
         if is_local_multiuser_enabled(settings):
-            # Inspect issuer unverified strictly to route between TradeLab session JWT and Supabase userinfo
             try:
                 unverified = jwt.decode(
                     token,
@@ -259,12 +425,27 @@ def verify_supabase_jwt(
         return _verify_via_supabase_userinfo(token, settings)
 
     try:
-        payload = jwt.decode(
-            token,
-            secret,
-            algorithms=["HS256"],
-            options={"verify_aud": False},
-        )
+        if alg in ("RS256", "ES256"):
+            supabase_url = settings.supabase_url.strip().rstrip("/")
+            if not supabase_url or supabase_url == _PLACEHOLDER_SUPABASE_URL:
+                raise _unauthorized("Asymmetric Supabase JWKS verification requires SUPABASE_URL.")
+            jwks_client = _get_supabase_jwks_client(supabase_url)
+            signing_key = jwks_client.get_signing_key_from_jwt(token)
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=[alg],
+                options={"verify_aud": False},
+            )
+        else:
+            payload = jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                options={"verify_aud": False},
+            )
+    except HTTPException:
+        raise
     except jwt.ExpiredSignatureError as exc:
         raise _unauthorized("Bearer token has expired.") from exc
     except jwt.InvalidTokenError as exc:
@@ -312,8 +493,10 @@ def get_current_user(
             dev_user_id = DEFAULT_DEV_USER_ID
         if len(dev_user_id) > 128:
             raise _unauthorized("X-Dev-User-Id exceeds maximum allowed length.")
+        if not _is_valid_uuid_str(dev_user_id):
+            raise _unauthorized("X-Dev-User-Id must be a valid UUID.")
         return AuthenticatedUser(
-            id=dev_user_id,
+            id=str(uuid.UUID(dev_user_id)),
             email="sandbox@quantlab.local",
             username="sandbox",
             auth_mode="LOCAL_DEV",

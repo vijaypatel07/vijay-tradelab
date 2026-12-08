@@ -118,10 +118,13 @@ def _signal_rsi_mean_reversion(
     if r_prev is None or r_curr is None:
         return None
 
-    oversold = Decimal(str(params.get("oversold", "30")))
-    exit_threshold = Decimal(
-        str(params.get("exit_threshold", params.get("overbought", "60")))
-    )
+    try:
+        oversold = Decimal(str(params.get("oversold", "30")))
+        exit_threshold = Decimal(
+            str(params.get("exit_threshold", params.get("overbought", "60")))
+        )
+    except Exception as exc:
+        raise ValueError("RSI oversold/exit_threshold must be valid numeric values.") from exc
     if oversold >= exit_threshold:
         raise ValueError("RSI oversold threshold must be less than exit_threshold.")
 
@@ -276,25 +279,32 @@ def _precompute_symbol_indicators(
     params: dict[str, Any],
 ) -> _CausalIndicators:
     """Precompute causal indicator arrays once per symbol without future leakage."""
-    fast_ema = int(params.get("fast_period", 20))
-    slow_ema = int(params.get("slow_period", 50))
-    if fast_ema < 1 or slow_ema <= fast_ema:
-        raise ValueError("EMA fast_period must be >= 1 and less than slow_period.")
+    try:
+        fast_ema = int(params.get("fast_period", 20))
+        slow_ema = int(params.get("slow_period", 50))
+        if fast_ema < 1 or slow_ema <= fast_ema:
+            raise ValueError("EMA fast_period must be >= 1 and less than slow_period.")
 
-    sma_fast_p = int(params.get("sma_fast_period", params.get("fast_period", 20)))
-    sma_slow_p = int(params.get("sma_slow_period", params.get("slow_period", 50)))
-    if sma_fast_p < 1 or sma_slow_p <= sma_fast_p:
-        raise ValueError("SMA fast_period must be >= 1 and less than slow_period.")
+        sma_fast_p = int(params.get("sma_fast_period", params.get("fast_period", 20)))
+        sma_slow_p = int(params.get("sma_slow_period", params.get("slow_period", 50)))
+        if sma_fast_p < 1 or sma_slow_p <= sma_fast_p:
+            raise ValueError("SMA fast_period must be >= 1 and less than slow_period.")
 
-    bb_period = int(params.get("bb_period", 20))
-    bb_std = Decimal(str(params.get("bb_std", "2.0")))
-    if bb_period < 2 or bb_std <= ZERO:
-        raise ValueError("Bollinger period must be >= 2 and std > 0.")
+        bb_period = int(params.get("bb_period", 20))
+        bb_std = Decimal(str(params.get("bb_std", "2.0")))
+        if bb_period < 2 or bb_std <= ZERO:
+            raise ValueError("Bollinger period must be >= 2 and std > 0.")
 
-    rsi_period = int(params.get("rsi_period", 14))
-    macd_fast = int(params.get("fast", 12))
-    macd_slow = int(params.get("slow", 26))
-    macd_signal_p = int(params.get("signal", 9))
+        rsi_period = int(params.get("rsi_period", 14))
+        macd_fast = int(params.get("fast", 12))
+        macd_slow = int(params.get("slow", 26))
+        macd_signal_p = int(params.get("signal", 9))
+        if rsi_period < 2 or macd_fast < 1 or macd_slow <= macd_fast or macd_signal_p < 1:
+            raise ValueError("RSI/MACD indicator periods must be positive integers.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Backtest indicator parameters must be valid numbers.") from exc
 
     closes = [bar.close for bar in bars]
     sma50 = compute_sma(closes, 50)

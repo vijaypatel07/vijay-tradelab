@@ -1,6 +1,7 @@
 """Application configuration for the FastAPI Quantitative & Execution Service."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,8 +26,10 @@ class Settings(BaseSettings):
     # Database & Auth
     database_url: str = ""
     supabase_url: str = ""
+    supabase_anon_key: str = ""
     supabase_jwt_secret: str = ""
     app_auth_secret: str = ""
+    admin_api_key: str = ""
     allow_local_dev_store: bool = True
     local_sqlite_path: str = "./services/quant/data/quantlab_dev.db"
 
@@ -48,16 +51,15 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip() and o.strip() != "*"]
 
     @property
     def is_production(self) -> bool:
-        return self.app_env.lower() == "production"
+        vercel_env = os.environ.get("VERCEL_ENV", "").strip().lower()
+        return self.app_env.strip().lower() == "production" or vercel_env == "production"
 
     @property
     def is_vercel(self) -> bool:
-        import os
-
         return bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 
     @property
@@ -72,6 +74,9 @@ class Settings(BaseSettings):
         p = Path(raw)
         if p.is_absolute():
             return str(p)
+        # Prevent nested services/quant/services/quant/data duplication when _REPO_ROOT == _QUANT_ROOT
+        if _REPO_ROOT == _QUANT_ROOT and len(p.parts) >= 2 and p.parts[0] == "services" and p.parts[1] == "quant":
+            p = Path(*p.parts[2:]) if len(p.parts) > 2 else Path("data/quantlab_dev.db")
         return str((_REPO_ROOT / p).resolve())
 
 

@@ -221,57 +221,177 @@ def compute_atr(bars: Sequence[CandleBar], period: int = 14) -> list[Optional[De
     return result
 
 
+def compute_bollinger(
+    closes: Sequence[Decimal],
+    period: int = 20,
+    std_mult: Decimal = TWO,
+) -> tuple[list[Optional[Decimal]], list[Optional[Decimal]], list[Optional[Decimal]]]:
+    """Compute strictly causal Bollinger Bands `(upper, middle, lower)`."""
+    if period < 2:
+        raise ValueError("Bollinger period must be >= 2.")
+    n = len(closes)
+    if n < period:
+        return [None] * n, [None] * n, [None] * n
+    upper: list[Optional[Decimal]] = [None] * (period - 1)
+    middle: list[Optional[Decimal]] = [None] * (period - 1)
+    lower: list[Optional[Decimal]] = [None] * (period - 1)
+    period_d = Decimal(period)
+    for idx in range(period - 1, n):
+        window = closes[idx + 1 - period : idx + 1]
+        mean = sum(window, ZERO) / period_d
+        variance = sum(((c - mean) ** 2 for c in window), ZERO) / period_d
+        stdev = variance.sqrt() if variance > ZERO else ZERO
+        middle.append(_q4(mean))
+        upper.append(_q4(mean + std_mult * stdev))
+        lower.append(_q4(mean - std_mult * stdev))
+    return upper, middle, lower
+
+
+def compute_vwap(bars: Sequence[CandleBar]) -> list[Optional[Decimal]]:
+    """Compute cumulative typical-price VWAP resetting cleanly per IST trading date."""
+    if not bars:
+        return []
+    out: list[Optional[Decimal]] = []
+    curr_day = None
+    cum_pv = ZERO
+    cum_vol = ZERO
+    three = Decimal("3")
+    for bar in bars:
+        day = bar.ts.date()
+        if curr_day != day:
+            curr_day = day
+            cum_pv = ZERO
+            cum_vol = ZERO
+        typical = (bar.high + bar.low + bar.close) / three
+        vol = Decimal(max(0, bar.volume))
+        cum_pv += typical * vol
+        cum_vol += vol
+        if cum_vol > ZERO:
+            out.append(_q4(cum_pv / cum_vol))
+        else:
+            out.append(_q4(typical))
+    return out
+
+
+def compute_supertrend(
+    bars: Sequence[CandleBar],
+    period: int = 10,
+    multiplier: Decimal = Decimal("3.0"),
+) -> tuple[list[Optional[Decimal]], list[Optional[int]]]:
+    """Compute causal Supertrend line and direction (`1` bullish, `-1` bearish)."""
+    n = len(bars)
+    if n == 0:
+        return [], []
+    atr = compute_atr(bars, period=period)
+    st_line: list[Optional[Decimal]] = [None] * n
+    st_dir: list[Optional[int]] = [None] * n
+    final_upper: Optional[Decimal] = None
+    final_lower: Optional[Decimal] = None
+    prev_dir = 1
+    for i, bar in enumerate(bars):
+        a = atr[i]
+        if a is None:
+            continue
+        hl2 = (bar.high + bar.low) / TWO
+        basic_upper = hl2 + multiplier * a
+        basic_lower = hl2 - multiplier * a
+        prev_close = bars[i - 1].close if i > 0 else bar.close
+        if final_upper is None or final_lower is None:
+            final_upper = basic_upper
+            final_lower = basic_lower
+            direction = 1 if bar.close >= final_upper else -1
+        else:
+            final_upper = (
+                basic_upper
+                if (basic_upper < final_upper or prev_close > final_upper)
+                else final_upper
+            )
+            final_lower = (
+                basic_lower
+                if (basic_lower > final_lower or prev_close < final_lower)
+                else final_lower
+            )
+            if prev_dir == 1:
+                direction = -1 if bar.close < final_lower else 1
+            else:
+                direction = 1 if bar.close > final_upper else -1
+        prev_dir = direction
+        st_dir[i] = direction
+        st_line[i] = _q4(final_lower if direction == 1 else final_upper)
+    return st_line, st_dir
+
+
 def compute_relative_volume(
     bars: Sequence[CandleBar],
     period: int = 20,
 ) -> list[Optional[Decimal]]:
-    """Compute volume divided by trailing `period`-bar average volume.
+    """Compute current volume divided by trailing `period`-bar completed baseline SMA.
 
-    Returns `None` when fewer than `period` bars are available or when the
-    rolling average volume is zero.
+    Excludes the current bar from its own baseline so spikes are never self-diluted.
     """
     if period <= 0:
         raise ValueError("Relative volume period must be a positive integer.")
     n = len(bars)
     if n == 0:
         return []
-    if n < period:
+    if n <= period:
         return [None] * n
 
     volumes = [Decimal(max(0, bar.volume)) for bar in bars]
-    avg_volumes = compute_sma(volumes, period)
+    period_d = Decimal(period)
+    rel_vols: list[Optional[Decimal]] = [None] * period
+    running_sum = sum(volumes[:period], ZERO)
 
-    rel_vols: list[Optional[Decimal]] = []
-    for idx in range(n):
-        avg_v = avg_volumes[idx]
-        if avg_v is None or avg_v <= ZERO:
+    for idx in range(period, n):
+        avg_v = running_sum / period_d
+        if avg_v <= ZERO:
             rel_vols.append(None)
         else:
             rel_vols.append(_q4(volumes[idx] / avg_v))
+        running_sum += volumes[idx] - volumes[idx - period]
 
     return rel_vols
 
 
 def compute_indicators(bars: Sequence[CandleBar]) -> list[IndicatorPoint]:
-    """Compute EMA20, EMA50, RSI14, and MACD(12, 26, 9) for a series of `CandleBar`s."""
+    """Compute unified causal EMA/SMA/Bollinger/RSI14/MACD/VWAP/Supertrend series."""
     if not bars:
         return []
 
     closes = [bar.close for bar in bars]
     ema20 = compute_ema(closes, 20)
     ema50 = compute_ema(closes, 50)
+    ema100 = compute_ema(closes, 100)
+    ema200 = compute_ema(closes, 200)
+    sma20 = compute_sma(closes, 20)
+    sma50 = compute_sma(closes, 50)
+    sma200 = compute_sma(closes, 200)
+    bb_upper, bb_middle, bb_lower = compute_bollinger(closes, 20, TWO)
     rsi14 = compute_rsi(closes, 14)
     macd_line, macd_signal, macd_hist = compute_macd(closes, 12, 26, 9)
+    vwap = compute_vwap(bars)
+    supertrend, supertrend_dir = compute_supertrend(bars, period=10, multiplier=Decimal("3.0"))
 
     return [
         IndicatorPoint(
             ts=bar.ts,
             ema20=ema20[idx],
             ema50=ema50[idx],
+            ema100=ema100[idx],
+            ema200=ema200[idx],
+            sma20=sma20[idx],
+            sma50=sma50[idx],
+            sma200=sma200[idx],
             rsi14=rsi14[idx],
             macd=macd_line[idx],
             macd_signal=macd_signal[idx],
             macd_hist=macd_hist[idx],
+            bb_upper=bb_upper[idx],
+            bb_middle=bb_middle[idx],
+            bb_lower=bb_lower[idx],
+            vwap=vwap[idx],
+            supertrend=supertrend[idx],
+            supertrend_dir=supertrend_dir[idx],
         )
         for idx, bar in enumerate(bars)
     ]

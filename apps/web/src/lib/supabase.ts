@@ -6,6 +6,12 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 export const DEFAULT_DEV_USER_ID = "00000000-0000-4000-8000-000000000001";
 const DEV_USER_STORAGE_KEY = "nse_quantlab_dev_user_id";
 const LOCAL_ACCOUNT_TOKEN_KEY = "nse_quantlab_local_access_token";
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string | null | undefined): boolean {
+  return Boolean(value && UUID_RE.test(value.trim()));
+}
 
 /**
  * Returns true only when real Supabase credentials are configured in env.
@@ -51,13 +57,27 @@ export async function getSupabaseAccessToken(): Promise<string | null> {
 export function getLocalDevUserId(): string {
   if (typeof window === "undefined") return DEFAULT_DEV_USER_ID;
   const saved = window.localStorage.getItem(DEV_USER_STORAGE_KEY);
-  return saved && saved.trim().length >= 8 ? saved.trim() : DEFAULT_DEV_USER_ID;
+  return saved && isValidUuid(saved) ? saved.trim() : DEFAULT_DEV_USER_ID;
 }
 
 export function setLocalDevUserId(userId: string): void {
   if (typeof window === "undefined") return;
-  const cleaned = userId.trim() || DEFAULT_DEV_USER_ID;
+  const trimmed = userId.trim();
+  const cleaned = isValidUuid(trimmed) ? trimmed : DEFAULT_DEV_USER_ID;
   window.localStorage.setItem(DEV_USER_STORAGE_KEY, cleaned);
+}
+
+export async function resetSupabasePassword(email: string): Promise<{ error: string | null }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { error: "Supabase Auth is not configured in this environment." };
+  }
+  const redirectTo =
+    typeof window !== "undefined" ? `${window.location.origin}/settings` : undefined;
+  const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo,
+  });
+  return { error: error ? error.message : null };
 }
 
 export function getLocalAccountToken(): string | null {

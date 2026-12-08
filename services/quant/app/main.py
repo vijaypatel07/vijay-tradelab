@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
+from app.core.auth import redact_secrets
 from app.core.config import Settings, get_settings
 from app.db.repository import (
     ConflictError,
@@ -29,6 +31,14 @@ from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
 
 
+def _configure_logging(level_name: str) -> None:
+    lvl = getattr(logging, str(level_name or "INFO").strip().upper(), logging.INFO)
+    logging.basicConfig(
+        level=lvl,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+
+
 def create_app(
     settings: Optional[Settings] = None,
     repo: Optional[TradingRepository] = None,
@@ -36,6 +46,7 @@ def create_app(
 ) -> FastAPI:
     """Create and configure a FastAPI app instance with isolated dependencies."""
     effective_settings = settings or get_settings()
+    _configure_logging(effective_settings.log_level)
     owns_repo = repo is None
     effective_repo = repo or TradingRepository.from_settings(effective_settings)
     effective_market = market_service or MarketDataService(
@@ -84,13 +95,15 @@ def create_app(
         allow_headers=["*"],
     )
 
+    from decimal import InvalidOperation
+
     @fastapi_app.exception_handler(MarketDataUnavailableError)
     async def _handle_market_unavailable(
         _request: Request, exc: MarketDataUnavailableError
     ) -> JSONResponse:
         return JSONResponse(
             status_code=503,
-            content={"detail": str(exc), "code": "MARKET_DATA_UNAVAILABLE"},
+            content={"detail": redact_secrets(str(exc)), "code": "MARKET_DATA_UNAVAILABLE"},
         )
 
     @fastapi_app.exception_handler(NotFoundError)
@@ -109,13 +122,19 @@ def create_app(
     async def _handle_domain_validation(
         _request: Request, exc: DomainValidationError
     ) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return JSONResponse(status_code=400, content={"detail": redact_secrets(str(exc))})
+
+    @fastapi_app.exception_handler(InvalidOperation)
+    async def _handle_invalid_decimal(
+        _request: Request, _exc: InvalidOperation
+    ) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": "Invalid numeric parameter value."})
 
     @fastapi_app.exception_handler(ValueError)
     async def _handle_value_error(
         _request: Request, exc: ValueError
     ) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return JSONResponse(status_code=400, content={"detail": redact_secrets(str(exc))})
 
     fastapi_app.include_router(router)
     return fastapi_app

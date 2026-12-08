@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { quantApi, subscribeColdStart } from "@/lib/api";
+import { ApiError, quantApi, subscribeColdStart } from "@/lib/api";
 import {
   clearLocalAccountToken,
   DEFAULT_DEV_USER_ID,
@@ -53,7 +53,8 @@ interface WorkspaceContextValue {
   activePortfolio: PortfolioSummary | null;
   setActivePortfolioId: (id: string) => void;
   portfoliosLoading: boolean;
-  refreshPortfolios: () => Promise<PortfolioSummary[]>;
+  portfoliosError: string | null;
+  refreshPortfolios: (preferredDefaultId?: string | null) => Promise<PortfolioSummary[]>;
   createPortfolio: (payload: PortfolioCreateRequest) => Promise<PortfolioSummary>;
   health: HealthStatus | null;
   healthLoading: boolean;
@@ -62,16 +63,18 @@ interface WorkspaceContextValue {
   refreshHealth: () => Promise<void>;
   authMode: "SUPABASE" | "LOCAL_SANDBOX";
   accountSessionKind: AccountSessionKind;
+  isSignedIn: boolean;
   userEmail: string | null;
   profile: UserProfileSettingsResponse | null;
   preferences: UserPreferences;
   prefsSaving: boolean;
   prefsSavedAt: string | null;
+  prefsError: string | null;
   updatePreferences: (
     patch: Partial<UserPreferences>,
     options?: { displayName?: string }
-  ) => Promise<void>;
-  resetPreferences: () => Promise<void>;
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resetPreferences: () => Promise<{ ok: boolean; error?: string }>;
   refreshProfile: () => Promise<UserProfileSettingsResponse | null>;
   devUserId: string;
   updateDevUserId: (id: string) => void;
@@ -92,6 +95,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
 
 const ACTIVE_PORTFOLIO_PREFIX = "nse_quantlab_active_portfolio_";
+const THEME_STORAGE_KEY = "nse_quantlab_theme";
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [preferences, setPreferences] = useState<UserPreferences>(
@@ -100,10 +104,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfileSettingsResponse | null>(null);
   const [prefsSaving, setPrefsSaving] = useState<boolean>(false);
   const [prefsSavedAt, setPrefsSavedAt] = useState<string | null>(null);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
 
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
   const [activePortfolioId, setActivePortfolioIdState] = useState<string>("");
   const [portfoliosLoading, setPortfoliosLoading] = useState<boolean>(true);
+  const [portfoliosError, setPortfoliosError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
   const [engineWaking, setEngineWaking] = useState<boolean>(false);
@@ -119,6 +125,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const prefsRef = useRef<UserPreferences>(preferences);
   const profileRef = useRef<UserProfileSettingsResponse | null>(profile);
+  const persistSeqRef = useRef<number>(0);
+  const lastSupabaseUserIdRef = useRef<string | null>(null);
   prefsRef.current = preferences;
   profileRef.current = profile;
 
@@ -132,8 +140,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     : hasLocalToken
       ? "LOCAL_ACCOUNT"
       : "LOCAL_SANDBOX";
+  const isSignedIn = supabaseEnabled ? Boolean(userEmail) : hasLocalToken;
 
   const applyThemeClass = useCallback((next: ThemeMode) => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    }
     if (typeof document === "undefined") return;
     const html = document.documentElement;
     html.classList.remove("dark", "light");
@@ -180,8 +192,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (fetched.email) {
         setUserEmail(fetched.email);
       }
+      setPrefsError(null);
       return { ...fetched, preferences: normalized };
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "UNAUTHORIZED" && getLocalAccountToken()) {
+        clearLocalAccountToken();
+        setHasLocalToken(false);
+        setUserEmail(null);
+        setProfile(null);
+        try {
+          const fallback = await quantApi.getProfileSettings();
+          const normalized = normalizeUserPreferences(fallback.preferences);
+          setProfile({ ...fallback, preferences: normalized });
+          setPreferences(normalized);
+          applyThemeClass(normalized.theme);
+          return { ...fallback, preferences: normalized };
+        } catch {
+          return null;
+        }
+      }
       return null;
     }
   }, [applyThemeClass]);
@@ -192,6 +221,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       try {
         const list = await quantApi.listPortfolios();
         setPortfolios(list);
+        setPortfoliosError(null);
         const uid = profileRef.current?.user_id || getLocalDevUserId();
         const savedId =
           typeof window !== "undefined"
@@ -210,8 +240,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           return firstId;
         });
         return list;
-      } catch {
-        setPortfolios([]);
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "UNAUTHORIZED") {
+          setPortfolios([]);
+          setActivePortfolioIdState("");
+        }
+        setPortfoliosError(
+          err instanceof Error ? err.message : "Failed to load portfolios."
+        );
         return [];
       } finally {
         setPortfoliosLoading(false);
@@ -220,22 +256,47 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const refreshAlerts = useCallback(async () => {
+    try {
+      const list = await quantApi.listAlerts();
+      setAlerts(list);
+    } catch {
+      /* non-fatal alerts poll */
+    }
+  }, []);
+
   const persistToAccount = useCallback(
-    async (nextPrefs: UserPreferences, displayName?: string) => {
+    async (
+      nextPrefs: UserPreferences,
+      displayName?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const seq = ++persistSeqRef.current;
       setPrefsSaving(true);
+      setPrefsError(null);
       try {
         const updated = await quantApi.updateProfileSettings({
           display_name: displayName ?? profileRef.current?.display_name ?? undefined,
           preferences: nextPrefs,
         });
+        if (seq !== persistSeqRef.current) {
+          return { ok: true };
+        }
         const normalized = normalizeUserPreferences(updated.preferences);
         setProfile({ ...updated, preferences: normalized });
         setPreferences(normalized);
         setPrefsSavedAt(new Date().toISOString());
-      } catch {
-        /* keep optimistic local UI state if backend is temporarily unreachable */
+        return { ok: true };
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to save workspace settings.";
+        if (seq === persistSeqRef.current) {
+          setPrefsError(msg);
+        }
+        return { ok: false, error: msg };
       } finally {
-        setPrefsSaving(false);
+        if (seq === persistSeqRef.current) {
+          setPrefsSaving(false);
+        }
       }
     },
     []
@@ -245,7 +306,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     async (
       patch: Partial<UserPreferences>,
       options?: { displayName?: string }
-    ) => {
+    ): Promise<{ ok: boolean; error?: string }> => {
       const next = normalizeUserPreferences({
         ...prefsRef.current,
         ...patch,
@@ -261,19 +322,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           preferences: next,
         });
       }
-      await persistToAccount(next, options?.displayName);
+      return persistToAccount(next, options?.displayName);
     },
     [applyThemeClass, persistToAccount]
   );
 
-  const resetPreferences = useCallback(async () => {
+  const resetPreferences = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const next = normalizeUserPreferences({
       ...DEFAULT_USER_PREFERENCES,
       default_portfolio_id: prefsRef.current.default_portfolio_id ?? null,
     });
     setPreferences(next);
     applyThemeClass(next.theme);
-    await persistToAccount(next);
+    return persistToAccount(next);
   }, [applyThemeClass, persistToAccount]);
 
   const setTheme = useCallback(
@@ -325,9 +386,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const hydrateAfterAccountSwitch = useCallback(async () => {
     setActivePortfolioIdState("");
     const prof = await refreshProfile();
-    await refreshPortfolios(prof?.preferences.default_portfolio_id ?? null);
-    await refreshLocalAccounts();
-  }, [refreshLocalAccounts, refreshPortfolios, refreshProfile]);
+    await Promise.all([
+      refreshPortfolios(prof?.preferences.default_portfolio_id ?? null),
+      refreshLocalAccounts(),
+      refreshAlerts(),
+    ]);
+  }, [refreshAlerts, refreshLocalAccounts, refreshPortfolios, refreshProfile]);
 
   const registerLocalAccount = useCallback(
     async (payload: AccountRegisterRequest) => {
@@ -399,20 +463,29 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [applyThemeClass, hydrateAfterAccountSwitch]);
 
   const refreshMarketStatus = useCallback(async () => {
+    const ex = prefsRef.current.preferred_market === "BSE" ? "BSE" : "NSE";
     try {
-      const st = await quantApi.getMarketStatus("NSE");
+      const st = await quantApi.getMarketStatus(ex);
       setMarketStatus(st);
     } catch {
       /* non-fatal status check */
     }
   }, []);
 
-  const refreshAlerts = useCallback(async () => {
+  const refreshBenchmark = useCallback(async () => {
+    const isBse = prefsRef.current.preferred_market === "BSE";
+    const symbol = isBse ? "^BSESN" : "^NSEI";
+    const exchange = isBse ? "BSE" : "NSE";
     try {
-      const list = await quantApi.listAlerts();
-      setAlerts(list);
+      const q = await quantApi.getQuote(symbol, exchange);
+      setBenchmarkQuote(q);
     } catch {
-      /* non-fatal alerts poll */
+      try {
+        const qFallback = await quantApi.getQuote("RELIANCE", "NSE");
+        setBenchmarkQuote(qFallback);
+      } catch {
+        /* non-fatal header telemetry */
+      }
     }
   }, []);
 
@@ -420,8 +493,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined") {
       setDevUserId(getLocalDevUserId());
       setHasLocalToken(Boolean(getLocalAccountToken()));
+      const cachedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (cachedTheme === "light" || cachedTheme === "dark") {
+        setPreferences((prev) => ({ ...prev, theme: cachedTheme }));
+        applyThemeClass(cachedTheme);
+      } else {
+        applyThemeClass("dark");
+      }
+    } else {
+      applyThemeClass("dark");
     }
-    applyThemeClass("dark");
 
     const unsubscribeColdStart = subscribeColdStart((waking) => {
       setEngineWaking(waking);
@@ -431,11 +512,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     let subCleanup: (() => void) | undefined;
     if (sb) {
       sb.auth.getUser().then(({ data }) => {
+        lastSupabaseUserIdRef.current = data.user?.id ?? null;
         setUserEmail(data.user?.email ?? null);
       });
-      const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
+      const { data: authListener } = sb.auth.onAuthStateChange((event, session) => {
+        if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") {
+          setUserEmail(session?.user?.email ?? null);
+          return;
+        }
+        const nextUid = session?.user?.id ?? null;
         setUserEmail(session?.user?.email ?? null);
-        void hydrateAfterAccountSwitch();
+        if (event === "SIGNED_OUT" || nextUid !== lastSupabaseUserIdRef.current) {
+          lastSupabaseUserIdRef.current = nextUid;
+          void hydrateAfterAccountSwitch();
+        }
       });
       subCleanup = () => authListener.subscription.unsubscribe();
     }
@@ -444,22 +534,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     void refreshLocalAccounts();
     void refreshMarketStatus();
     void refreshAlerts();
+    void refreshBenchmark();
     void (async () => {
       const prof = await refreshProfile();
       await refreshPortfolios(prof?.preferences.default_portfolio_id ?? null);
     })();
-
-    quantApi
-      .getQuote("^NSEI", "NSE")
-      .then((q) => setBenchmarkQuote(q))
-      .catch(() => {
-        quantApi
-          .getQuote("RELIANCE", "NSE")
-          .then((q) => setBenchmarkQuote(q))
-          .catch(() => {
-            /* non-fatal header telemetry */
-          });
-      });
 
     const statusTimer = window.setInterval(() => {
       void refreshMarketStatus();
@@ -474,11 +553,35 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     applyThemeClass,
     hydrateAfterAccountSwitch,
     refreshAlerts,
+    refreshBenchmark,
     refreshHealth,
     refreshLocalAccounts,
     refreshMarketStatus,
     refreshPortfolios,
     refreshProfile,
+  ]);
+
+  useEffect(() => {
+    void refreshMarketStatus();
+    void refreshBenchmark();
+  }, [preferences.preferred_market, refreshBenchmark, refreshMarketStatus]);
+
+  useEffect(() => {
+    const intervalSec = Number(preferences.data_refresh_seconds ?? 30);
+    if (!Number.isFinite(intervalSec) || intervalSec <= 0) return;
+    const ms = Math.max(15, intervalSec) * 1000;
+    const timer = window.setInterval(() => {
+      void refreshBenchmark();
+      if (preferences.notifications_enabled !== false) {
+        void refreshAlerts();
+      }
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [
+    preferences.data_refresh_seconds,
+    preferences.notifications_enabled,
+    refreshAlerts,
+    refreshBenchmark,
   ]);
 
   const activePortfolio = useMemo(
@@ -499,6 +602,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       activePortfolio,
       setActivePortfolioId,
       portfoliosLoading,
+      portfoliosError,
       refreshPortfolios,
       createPortfolio,
       health,
@@ -508,11 +612,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       refreshHealth,
       authMode,
       accountSessionKind,
+      isSignedIn,
       userEmail,
       profile,
       preferences,
       prefsSaving,
       prefsSavedAt,
+      prefsError,
       updatePreferences,
       resetPreferences,
       refreshProfile,
@@ -542,6 +648,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       activePortfolio,
       setActivePortfolioId,
       portfoliosLoading,
+      portfoliosError,
       refreshPortfolios,
       createPortfolio,
       health,
@@ -551,10 +658,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       refreshHealth,
       authMode,
       accountSessionKind,
+      isSignedIn,
       userEmail,
       profile,
       prefsSaving,
       prefsSavedAt,
+      prefsError,
       updatePreferences,
       resetPreferences,
       refreshProfile,

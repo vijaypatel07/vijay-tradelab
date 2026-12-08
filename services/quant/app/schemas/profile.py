@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+import re
 from typing import Literal, Optional
 from pydantic import Field, field_validator
 
@@ -14,6 +15,7 @@ DEFAULT_TAB_ORDER: tuple[str, ...] = (
     "markets",
     "chart",
     "desk",
+    "derivatives",
     "holdings",
     "history",
     "watchlist",
@@ -22,9 +24,12 @@ DEFAULT_TAB_ORDER: tuple[str, ...] = (
     "scanner",
     "analytics",
     "backtest",
+    "admin",
     "settings",
 )
 VALID_TAB_IDS = frozenset(DEFAULT_TAB_ORDER)
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 DEFAULT_DESK_PANEL_ORDER: tuple[str, ...] = ("watchlist", "chart", "order_ticket")
 VALID_DESK_PANEL_IDS = frozenset(DEFAULT_DESK_PANEL_ORDER)
@@ -78,7 +83,7 @@ class UserPreferences(StrictBaseModel):
     )
     default_charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
     default_slippage_bps: Decimal = Field(ge=0, le=200, default=Decimal("5.00"))
-    default_timeframe: Literal["5m", "15m", "1h", "1d", "1wk", "1mo"] = "1d"
+    default_timeframe: Literal["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"] = "1d"
     default_order_type: Literal["MARKET", "LIMIT", "STOP", "STOP_LIMIT"] = "MARKET"
     data_refresh_seconds: int = Field(ge=0, le=300, default=30)
     notifications_enabled: bool = True
@@ -144,6 +149,16 @@ class UserProfileSettingsUpdateRequest(StrictBaseModel):
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     preferences: Optional[UserPreferences] = None
 
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def _strip_display_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        if not cleaned:
+            raise ValueError("Display name cannot be blank.")
+        return cleaned
+
 
 class AccountRegisterRequest(StrictBaseModel):
     username: str = Field(
@@ -154,14 +169,36 @@ class AccountRegisterRequest(StrictBaseModel):
     display_name: str = Field(min_length=2, max_length=60)
     email: Optional[str] = Field(default=None, max_length=120)
     password: str = Field(min_length=6, max_length=128)
-    initial_capital: Decimal = Field(gt=0, default=Decimal("100000.00"))
+    initial_capital: Decimal = Field(gt=0, le=Decimal("1000000000.00"), default=Decimal("100000.00"))
     preferred_market: Literal["NSE", "BSE", "BOTH"] = "NSE"
     charge_profile: ChargeProfile = ChargeProfile.NSE_CNC
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def _strip_reg_display(cls, v: str) -> str:
+        return str(v or "").strip()
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _validate_email(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = str(v).strip().lower()
+        if not cleaned:
+            return None
+        if not _EMAIL_RE.match(cleaned):
+            raise ValueError("Invalid email address format.")
+        return cleaned
 
 
 class AccountLoginRequest(StrictBaseModel):
     identifier: str = Field(min_length=2, max_length=120)
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("identifier", mode="before")
+    @classmethod
+    def _strip_identifier(cls, v: str) -> str:
+        return str(v or "").strip()
 
 
 class AccountAuthResponse(StrictBaseModel):
@@ -175,3 +212,29 @@ class PublicAccountSummary(StrictBaseModel):
     username: str
     display_name: str
     created_at: datetime
+
+
+class PasswordChangeRequest(StrictBaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class ForgotPasswordRequest(StrictBaseModel):
+    identifier: str = Field(min_length=2, max_length=120)
+
+    @field_validator("identifier", mode="before")
+    @classmethod
+    def _strip_forgot_identifier(cls, v: str) -> str:
+        return str(v or "").strip()
+
+
+class ForgotPasswordResponse(StrictBaseModel):
+    message: str
+    reset_token: Optional[str] = None
+    expires_in_minutes: int = 15
+    delivery_mode: str = "SIMULATED_IN_APP"
+
+
+class ResetPasswordRequest(StrictBaseModel):
+    reset_token: str = Field(min_length=20, max_length=2048)
+    new_password: str = Field(min_length=6, max_length=128)

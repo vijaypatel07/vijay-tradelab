@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { AlertTriangle, RefreshCw, ServerCrash, WifiOff } from "lucide-react";
-import { ApiError } from "@/lib/api";
+import { ApiError, getApiBaseUrl } from "@/lib/api";
 
 export function ErrorBanner({
   error,
@@ -21,8 +21,7 @@ export function ErrorBanner({
   const isColdStart = isApi && error.code === "QUANT_ENGINE_COLD_START";
   const isNetwork = isApi && error.code === "NETWORK_ERROR";
 
-  const configuredApiUrl =
-    process.env.NEXT_PUBLIC_QUANT_API_URL || "http://127.0.0.1:8000";
+  const configuredApiUrl = getApiBaseUrl();
   const isLocalhostTarget =
     configuredApiUrl.includes("127.0.0.1") || configuredApiUrl.includes("localhost");
   const isCloudLocalhostMismatch =

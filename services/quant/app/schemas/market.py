@@ -23,10 +23,44 @@ class QuoteSnapshot(StrictBaseModel):
     volume: int = 0
     week52_high: Optional[Decimal] = None
     week52_low: Optional[Decimal] = None
+    bid_price: Optional[Decimal] = None
+    ask_price: Optional[Decimal] = None
+    upper_circuit: Optional[Decimal] = None
+    lower_circuit: Optional[Decimal] = None
     source: str
     freshness_tier: FreshnessTier
     quote_ts: datetime
     cached: bool = False
+
+
+class DepthLevel(StrictBaseModel):
+    price: Decimal
+    quantity: int
+    orders: int = 1
+
+
+class MarketDepthResponse(StrictBaseModel):
+    symbol: str
+    exchange: Exchange = Exchange.NSE
+    last_price: Decimal
+    best_bid: Decimal
+    best_ask: Decimal
+    spread: Decimal
+    spread_pct: Decimal
+    total_bid_qty: int
+    total_ask_qty: int
+    upper_circuit: Decimal
+    lower_circuit: Decimal
+    bids: list[DepthLevel]
+    asks: list[DepthLevel]
+    depth_mode: str = "SIMULATED_L2_FROM_LTP"
+    source: str
+    freshness_tier: FreshnessTier
+    quote_ts: datetime
+    disclaimer: str = (
+        "Simulated 5-level bid/ask market depth anchored to verified LTP. "
+        "Unless live broker Level-2 websocket depth is connected, queue quantities are synthetic."
+    )
 
 
 class CandleBar(StrictBaseModel):
@@ -54,6 +88,9 @@ class IndicatorPoint(StrictBaseModel):
     bb_upper: Optional[Decimal] = None
     bb_middle: Optional[Decimal] = None
     bb_lower: Optional[Decimal] = None
+    vwap: Optional[Decimal] = None
+    supertrend: Optional[Decimal] = None
+    supertrend_dir: Optional[int] = None
 
 
 class CandleSeriesResponse(StrictBaseModel):
@@ -120,17 +157,19 @@ class ProviderHealthItem(StrictBaseModel):
 
 
 class ScannerRequest(StrictBaseModel):
-    symbols: list[str] = Field(default_factory=list)
+    symbols: list[str] = Field(default_factory=list, max_length=60)
+    exchange: Exchange = Exchange.NSE
     timeframe: str = "1d"
-    rsi_below: Optional[Decimal] = None
-    rsi_above: Optional[Decimal] = None
+    rsi_below: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    rsi_above: Optional[Decimal] = Field(default=None, ge=0, le=100)
     above_ema20: Optional[bool] = None
-    min_rel_volume: Optional[Decimal] = None
+    min_rel_volume: Optional[Decimal] = Field(default=None, ge=0, le=50)
     macd_bullish_only: bool = False
 
 
 class ScannerHit(StrictBaseModel):
     symbol: str
+    exchange: Exchange = Exchange.NSE
     company_name: str
     sector: str
     last_price: Decimal

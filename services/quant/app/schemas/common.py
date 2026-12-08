@@ -68,6 +68,8 @@ class StrictBaseModel(BaseModel):
 class HealthStatus(StrictBaseModel):
     status: str
     db_mode: str
+    db_healthy: bool = True
+    latency_ms: Optional[float] = None
     auth_mode: str
     active_quote_provider: str
     available_providers: list[str]

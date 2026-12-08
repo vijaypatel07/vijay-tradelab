@@ -13,6 +13,7 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
   { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts" },
   { id: "desk", href: "/desk", label: "Trade Terminal", shortLabel: "Trade" },
+  { id: "derivatives", href: "/derivatives", label: "F&O Options", shortLabel: "F&O" },
   { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings" },
   { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },
   { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist" },
@@ -21,6 +22,7 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "scanner", href: "/scanner", label: "Scanner", shortLabel: "Scanner" },
   { id: "analytics", href: "/analytics", label: "Analytics", shortLabel: "Analytics" },
   { id: "backtest", href: "/backtest", label: "Backtesting", shortLabel: "Backtest" },
+  { id: "admin", href: "/admin", label: "System & Admin", shortLabel: "Admin" },
   {
     id: "settings",
     href: "/settings",
@@ -175,14 +177,18 @@ export function normalizeUserPreferences(
       raw?.default_charge_profile === "RAW"
         ? raw.default_charge_profile
         : "NSE_CNC",
-    default_slippage_bps:
-      raw?.default_slippage_bps !== undefined &&
-      raw?.default_slippage_bps !== null
-        ? raw.default_slippage_bps
-        : 5,
+    default_slippage_bps: (() => {
+      const parsed = Number(raw?.default_slippage_bps);
+      if (Number.isFinite(parsed)) {
+        return Math.min(200, Math.max(0, parsed));
+      }
+      return 5;
+    })(),
     default_timeframe:
+      raw?.default_timeframe === "1m" ||
       raw?.default_timeframe === "5m" ||
       raw?.default_timeframe === "15m" ||
+      raw?.default_timeframe === "30m" ||
       raw?.default_timeframe === "1h" ||
       raw?.default_timeframe === "1d" ||
       raw?.default_timeframe === "1wk" ||
