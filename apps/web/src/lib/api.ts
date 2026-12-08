@@ -28,9 +28,6 @@ import type {
   MarketDepthResponse,
   MarketOverviewResponse,
   MarketStatusInfo,
-  OptionChainResponse,
-  OptionPayoffRequest,
-  OptionPayoffResponse,
   OrderModifyRequest,
   OrderPlaceRequest,
   OrderPreviewRequest,
@@ -408,37 +405,6 @@ export const quantApi = {
       `/api/v1/market/depth/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
       { signal }
     );
-  },
-
-  getOptionChain(
-    symbol: string,
-    options?: {
-      exchange?: Exchange;
-      expiry?: string;
-      strikes_each_side?: number;
-      signal?: AbortSignal;
-    }
-  ): Promise<OptionChainResponse> {
-    const params = new URLSearchParams({
-      exchange: options?.exchange ?? "NSE",
-      strikes_each_side: String(options?.strikes_each_side ?? 8),
-    });
-    if (options?.expiry) params.set("expiry", options.expiry);
-    return apiFetch<OptionChainResponse>(
-      `/api/v1/derivatives/option-chain/${encodeURIComponent(symbol.trim().toUpperCase())}?${params.toString()}`,
-      { signal: options?.signal, timeoutMs: 25000 }
-    );
-  },
-
-  computeOptionPayoff(
-    payload: OptionPayoffRequest,
-    signal?: AbortSignal
-  ): Promise<OptionPayoffResponse> {
-    return apiFetch<OptionPayoffResponse>("/api/v1/derivatives/payoff", {
-      method: "POST",
-      body: payload,
-      signal,
-    });
   },
 
   getCandles(

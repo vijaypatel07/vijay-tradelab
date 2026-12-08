@@ -8,8 +8,10 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
 import pytest
+from starlette.requests import Request
 from fastapi.testclient import TestClient
 
+from app.core.auth import get_client_ip
 from app.core.config import Settings, get_settings
 from app.db.repository import TradingRepository
 from app.main import create_app
@@ -19,6 +21,35 @@ from tests.conftest import FakeMarketDataService, UnavailableMarketDataService
 
 USER_A = "11111111-1111-4111-8111-111111111111"
 USER_B = "22222222-2222-4222-8222-222222222222"
+
+
+def test_client_ip_ignores_untrusted_forwarded_for_header() -> None:
+    request = Request(
+        {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/",
+            "raw_path": b"/",
+            "query_string": b"",
+            "headers": [(b"x-forwarded-for", b"203.0.113.10")],
+            "client": ("192.0.2.15", 8000),
+            "server": ("testserver", 80),
+        }
+    )
+
+    assert get_client_ip(request) == "192.0.2.15"
+
+
+def test_api_responses_include_security_headers(client: TestClient) -> None:
+    response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
 
 
 def _create_portfolio(

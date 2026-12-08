@@ -38,7 +38,7 @@ Verified in `supabase/migrations/001_initial_schema.sql`:
 
 Verified in `services/quant/app/core/config.py`, `services/quant/app/core/auth.py`, `services/quant/app/db/repository.py`, and `.env.example`:
 
-- [x] **Production fail-closed startup:** `get_settings()` raises `RuntimeError` whenever `APP_ENV=production` and either `DATABASE_URL` or `SUPABASE_JWT_SECRET` is unset. `TradingRepository.from_settings()` also raises `RuntimeError` if `DATABASE_URL` is empty when `APP_ENV=production` or `ALLOW_LOCAL_DEV_STORE=false`.
+- [x] **Production fail-closed startup:** `get_settings()` raises `RuntimeError` whenever production is detected (`APP_ENV=production` or `VERCEL_ENV=production`) and `DATABASE_URL` is unset, or both `SUPABASE_JWT_SECRET` and `APP_AUTH_SECRET` are unset. `TradingRepository.from_settings()` also raises `RuntimeError` if `DATABASE_URL` is empty when production is active or `ALLOW_LOCAL_DEV_STORE=false`.
 - [x] **JWT verification (`get_current_user` / `verify_supabase_jwt`):**
   - Verifies HS256 signature with `SUPABASE_JWT_SECRET` (or Supabase `/auth/v1/user` when secret is omitted in dev), validates `aud == "authenticated"` when present, and derives `AuthenticatedUser.id` strictly from the verified `sub` claim.
   - Rejects missing `Authorization: Bearer <token>`, malformed headers, expired tokens, wrong audiences, and tampered signatures with HTTP `401 Unauthorized`.
@@ -132,4 +132,4 @@ npm run build
 1. Start FastAPI: `uvicorn app.main:app --reload --port 8000` (from `services/quant`).
 2. Start Next.js: `npm run dev` (from `apps/web`).
 3. Visit `http://127.0.0.1:3000/settings` and confirm `Quant Engine Runtime Status` reports `status: ok`, `db_mode: LOCAL_SQLITE`, and active market providers.
-4. Before deploying to production, verify `.env` sets `APP_ENV=production`, `ALLOW_LOCAL_DEV_STORE=false`, `DATABASE_URL`, and `SUPABASE_JWT_SECRET`, and execute `supabase/migrations/001_initial_schema.sql` inside your Supabase SQL Editor.
+4. Before deploying to production, verify `DATABASE_URL` and one of `SUPABASE_JWT_SECRET` or `APP_AUTH_SECRET` are set in the hosting provider, set `ALLOW_LOCAL_DEV_STORE=false`, and execute the applicable Supabase migrations when using Supabase.

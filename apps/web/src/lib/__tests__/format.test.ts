@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  calculateRiskPositionQty,
   calculateRiskReward,
   csvEscape,
   formatINR,
@@ -54,13 +53,6 @@ describe("risk & order validation helpers", () => {
     const sellSetup = calculateRiskReward("SELL", 500, 525, 425);
     expect(sellSetup.isValid).toBe(true);
     expect(sellSetup.ratio).toBe(3);
-  });
-
-  it("calculates risk-based share quantity from portfolio equity", () => {
-    const sized = calculateRiskPositionQty(100000, 1.0, 2500, 2450);
-    expect(sized.riskBudgetInr).toBe(1000);
-    expect(sized.riskPerShare).toBe(50);
-    expect(sized.qty).toBe(20);
   });
 
   it("validates LIMIT, STOP, and SL/Target direction constraints", () => {

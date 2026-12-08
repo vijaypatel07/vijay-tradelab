@@ -277,6 +277,24 @@ def test_market_overview_watchlists_and_extended_backtest_routes(
     assert quotes_resp.status_code == 200
     assert len(quotes_resp.json()) == 2
 
+    depth_resp = client.get("/api/v1/market/depth/RELIANCE", headers=HEADERS)
+    assert depth_resp.status_code == 200
+    assert len(depth_resp.json()["bids"]) == 5
+    assert len(depth_resp.json()["asks"]) == 5
+
+    assert (
+        client.get("/api/v1/derivatives/option-chain/RELIANCE", headers=HEADERS).status_code
+        == 404
+    )
+    assert (
+        client.post("/api/v1/derivatives/payoff", json={}, headers=HEADERS).status_code
+        == 404
+    )
+
+    telemetry_resp = client.get("/api/v1/system/telemetry", headers=HEADERS)
+    assert telemetry_resp.status_code == 200
+    assert telemetry_resp.json()["db_healthy"] is True
+
     search_resp = client.get("/api/v1/market/search?q=NIFTY", headers=HEADERS)
     assert search_resp.status_code == 200
     assert any(item["symbol"] == "^NSEI" for item in search_resp.json())

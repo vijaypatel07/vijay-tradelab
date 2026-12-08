@@ -35,7 +35,7 @@ from app.market_data.providers import (
     get_indian_market_status,
     validate_timeframe,
 )
-from app.quant.derivatives import build_simulated_market_depth
+from app.market_data.depth import build_simulated_market_depth
 from app.quant.indicators import compute_indicators
 from app.schemas.common import Exchange, FreshnessTier
 from app.schemas.market import (
@@ -776,28 +776,3 @@ class MarketDataService:
         eff_exch = _coerce_exchange(exchange)
         quote = self.get_quote(symbol, exchange=eff_exch)
         return build_simulated_market_depth(quote)
-
-    def get_option_chain(
-        self,
-        symbol: str,
-        exchange: Exchange | str = Exchange.NSE,
-        expiry: Optional[date] = None,
-        strikes_each_side: int = 8,
-    ):
-        """Return Black-Scholes F&O option chain anchored to verified spot quote & HV."""
-        from app.quant.derivatives import build_option_chain
-
-        eff_exch = _coerce_exchange(exchange)
-        quote = self.get_quote(symbol, exchange=eff_exch)
-        try:
-            bars = self.get_historical_bars(
-                quote.symbol, exchange=quote.exchange, timeframe="1d", limit=60
-            )
-        except MarketDataUnavailableError:
-            bars = []
-        return build_option_chain(
-            quote=quote,
-            bars=bars,
-            expiry=expiry,
-            strikes_each_side=strikes_each_side,
-        )

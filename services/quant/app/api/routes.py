@@ -34,7 +34,6 @@ from app.market_data.catalog import (
 from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
-from app.quant.derivatives import compute_strategy_payoff
 from app.quant.scanner import scan_universe
 from app.schemas.backtest import (
     BacktestRunRequest,
@@ -64,12 +63,6 @@ from app.schemas.journal import (
     WatchlistReorderRequest,
     WatchlistUpdateRequest,
 )
-from app.schemas.derivatives import (
-    OptionChainResponse,
-    OptionPayoffRequest,
-    OptionPayoffResponse,
-    SystemTelemetryResponse,
-)
 from app.schemas.market import (
     CandleSeriesResponse,
     MarketDepthResponse,
@@ -81,6 +74,7 @@ from app.schemas.market import (
     ScannerRequest,
     SymbolSearchItem,
 )
+from app.schemas.telemetry import SystemTelemetryResponse
 from app.schemas.profile import (
     AccountAuthResponse,
     AccountLoginRequest,
@@ -251,39 +245,6 @@ def get_market_depth(
     market_service: MarketDataService = Depends(get_market_service),
 ) -> MarketDepthResponse:
     return market_service.get_market_depth(symbol, exchange=exchange)
-
-
-@router.get(
-    "/derivatives/option-chain/{symbol}",
-    response_model=OptionChainResponse,
-    tags=["Derivatives & F&O"],
-)
-def get_option_chain(
-    symbol: str,
-    exchange: Exchange = Exchange.NSE,
-    expiry: Optional[date] = None,
-    strikes_each_side: int = Query(default=8, ge=3, le=15),
-    _user: AuthenticatedUser = Depends(get_current_user),
-    market_service: MarketDataService = Depends(get_market_service),
-) -> OptionChainResponse:
-    return market_service.get_option_chain(
-        symbol,
-        exchange=exchange,
-        expiry=expiry,
-        strikes_each_side=strikes_each_side,
-    )
-
-
-@router.post(
-    "/derivatives/payoff",
-    response_model=OptionPayoffResponse,
-    tags=["Derivatives & F&O"],
-)
-def evaluate_option_payoff(
-    req: OptionPayoffRequest,
-    _user: AuthenticatedUser = Depends(get_current_user),
-) -> OptionPayoffResponse:
-    return compute_strategy_payoff(req)
 
 
 @router.get("/market/candles/{symbol}", response_model=CandleSeriesResponse, tags=["Market Data"])

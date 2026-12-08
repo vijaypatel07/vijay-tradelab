@@ -114,9 +114,14 @@ export default function AnalyticsAIPage() {
 
   if (!activePortfolioId) {
     return (
-      <div className="panel p-8 text-center text-xs text-ink-muted">
-        Select or create a virtual portfolio to inspect Quant Analytics and grounded AI
-        research insights.
+      <div className="panel space-y-2 p-8 text-center">
+        <h1 className="text-base font-bold text-ink-primary">
+          Quant Performance Analytics
+        </h1>
+        <p className="text-xs text-ink-muted">
+          Select or create a virtual portfolio to inspect Quant Analytics and grounded
+          AI research insights.
+        </p>
       </div>
     );
   }

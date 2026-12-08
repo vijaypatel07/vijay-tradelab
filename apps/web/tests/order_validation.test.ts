@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  calculateRiskPositionQty,
   calculateRiskReward,
   csvEscape,
   formatCompactINR,
@@ -176,34 +175,7 @@ describe("validateOrderInput", () => {
   });
 });
 
-describe("Risk calculator and R:R helpers", () => {
-  it("computes floored share quantity from equity, risk %, entry, and stop-loss", () => {
-    expect(calculateRiskPositionQty(100000, 1, 2500, 2450)).toEqual({
-      qty: 20,
-      riskBudgetInr: 1000,
-      riskPerShare: 50,
-    });
-
-    // ₹1,000 / ₹60 = 16.666 -> floors to 16 whole shares
-    expect(calculateRiskPositionQty(100000, 1, 2500, 2440)).toEqual({
-      qty: 16,
-      riskBudgetInr: 1000,
-      riskPerShare: 60,
-    });
-
-    // Guards against zero risk-per-share or invalid inputs
-    expect(calculateRiskPositionQty(100000, 1, 2500, 2500)).toEqual({
-      qty: 0,
-      riskBudgetInr: 0,
-      riskPerShare: 0,
-    });
-    expect(calculateRiskPositionQty(-50000, 1, 2500, 2450)).toEqual({
-      qty: 0,
-      riskBudgetInr: 0,
-      riskPerShare: 0,
-    });
-  });
-
+describe("R:R helpers", () => {
   it("computes Risk:Reward ratios for valid and invalid BUY/SELL setups", () => {
     expect(calculateRiskReward("BUY", 1000, 980, 1060)).toEqual({
       riskPerShare: 20,

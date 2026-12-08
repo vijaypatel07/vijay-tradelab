@@ -23,7 +23,6 @@ export type ExplainTopicKey =
   | "rel_volume"
   | "rsi"
   | "ema"
-  | "risk_sizing"
   | "partial_fill"
   | "grounded_ai"
   | "net_equity"
@@ -123,12 +122,6 @@ const EXPLAIN_LIBRARY: Record<
     title: "EMA 20 & EMA 50",
     summary:
       "Exponential Moving Averages reacting faster to recent prices. Price > EMA20 > EMA50 signals a structured uptrend.",
-  },
-  risk_sizing: {
-    title: "Risk-Based Position Sizing",
-    summary:
-      "Calculates exact share count so hitting your Stop Loss loses at most your chosen % of total portfolio equity.",
-    formula: "Shares = floor((Equity × Risk%) / |Entry - Stop Loss|)",
   },
   partial_fill: {
     title: "Partial Fill Simulator",

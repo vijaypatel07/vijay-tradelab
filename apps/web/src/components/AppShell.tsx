@@ -193,7 +193,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Institutional Telemetry Bar */}
       <header className="no-print sticky top-0 z-40 border-b border-subtle bg-surface/95 backdrop-blur">
-        <div className="flex h-12 items-center justify-between gap-2 px-3 lg:px-4">
+        <div className="flex h-auto min-h-12 flex-wrap items-center justify-between gap-2 px-3 py-1 xl:h-12 xl:flex-nowrap xl:py-0 lg:px-4">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -263,7 +263,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Right Telemetry Controls */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex w-full max-w-full flex-wrap items-center justify-between gap-1.5 xl:w-auto xl:shrink-0 xl:flex-nowrap xl:justify-end xl:gap-2">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}

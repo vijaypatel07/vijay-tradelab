@@ -38,6 +38,7 @@ describe("Dynamic draggable tabs and per-user preferences", () => {
     expect(normOrder[1]).toBe("journal");
     expect(normOrder).toHaveLength(DEFAULT_TAB_ORDER.length);
     expect(normOrder).toContain("settings");
+    expect(normOrder).not.toContain("derivatives");
 
     const prefs = normalizeUserPreferences({
       theme: "light",

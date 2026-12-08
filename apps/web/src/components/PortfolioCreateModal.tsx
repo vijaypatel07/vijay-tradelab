@@ -121,6 +121,7 @@ export function PortfolioCreateModal({
             </label>
             <input
               type="text"
+              aria-label="Portfolio name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="input-terminal w-full px-3 py-2"
@@ -136,6 +137,7 @@ export function PortfolioCreateModal({
               </label>
               <input
                 type="number"
+                aria-label="Initial capital in Indian rupees"
                 step="1000"
                 min="1000"
                 value={initialCapital}
@@ -150,6 +152,7 @@ export function PortfolioCreateModal({
                 Exchange
               </label>
               <select
+                aria-label="Preferred exchange"
                 value={market}
                 onChange={(e) => setMarket(e.target.value as Exchange)}
                 className="input-terminal w-full px-3 py-2"
@@ -165,6 +168,7 @@ export function PortfolioCreateModal({
               Default Charge Profile
             </label>
             <select
+              aria-label="Fee profile"
               value={chargeProfile}
               onChange={(e) => setChargeProfile(e.target.value as ChargeProfile)}
               className="input-terminal w-full px-3 py-2"
@@ -182,6 +186,7 @@ export function PortfolioCreateModal({
               </label>
               <input
                 type="number"
+                aria-label="Maximum risk per trade percent"
                 step="0.25"
                 min="0.1"
                 max="25"
@@ -196,6 +201,7 @@ export function PortfolioCreateModal({
               </label>
               <input
                 type="number"
+                aria-label="Daily loss limit percent"
                 step="0.5"
                 min="0.5"
                 max="50"
@@ -210,6 +216,7 @@ export function PortfolioCreateModal({
               </label>
               <input
                 type="number"
+                aria-label="Maximum sector exposure percent"
                 step="5"
                 min="5"
                 max="100"

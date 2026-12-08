@@ -287,6 +287,7 @@ export default function ScannerAlertsPage() {
               </label>
               <input
                 type="text"
+                aria-label="NSE universe symbols"
                 value={symbolsInput}
                 onChange={(e) => setSymbolsInput(e.target.value)}
                 className="input-terminal font-mono w-full px-2.5 py-1.5 uppercase"
@@ -299,6 +300,7 @@ export default function ScannerAlertsPage() {
                   Timeframe
                 </label>
                 <select
+                  aria-label="Scan timeframe"
                   value={timeframe}
                   onChange={(e) => setTimeframe(e.target.value)}
                   className="input-terminal w-full px-2 py-1.5"
@@ -316,6 +318,7 @@ export default function ScannerAlertsPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="RSI below"
                   placeholder="e.g. 35"
                   value={rsiBelow}
                   onChange={(e) => setRsiBelow(e.target.value)}
@@ -328,6 +331,7 @@ export default function ScannerAlertsPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="RSI above"
                   placeholder="e.g. 55"
                   value={rsiAbove}
                   onChange={(e) => setRsiAbove(e.target.value)}
@@ -339,6 +343,7 @@ export default function ScannerAlertsPage() {
                   Trend EMA20 <ExplainBadge topic="ema" />
                 </label>
                 <select
+                  aria-label="Trend relative to EMA20"
                   value={aboveEma20}
                   onChange={(e) =>
                     setAboveEma20(e.target.value as "ANY" | "TRUE" | "FALSE")
@@ -356,6 +361,7 @@ export default function ScannerAlertsPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Minimum relative volume"
                   step="0.1"
                   placeholder="e.g. 1.2"
                   value={minRelVol}
@@ -501,6 +507,7 @@ export default function ScannerAlertsPage() {
               </h2>
               {watchlists.length > 0 && (
                 <select
+                  aria-label="Select watchlist"
                   value={selectedWlId}
                   onChange={(e) => setSelectedWlId(e.target.value)}
                   className="input-terminal px-2 py-1 text-[11px]"
@@ -517,6 +524,7 @@ export default function ScannerAlertsPage() {
             <form onSubmit={handleCreateWatchlist} className="flex gap-1.5">
               <input
                 type="text"
+                aria-label="New watchlist name"
                 value={newWatchlistName}
                 onChange={(e) => setNewWatchlistName(e.target.value)}
                 placeholder="New watchlist name..."
@@ -537,6 +545,7 @@ export default function ScannerAlertsPage() {
                 <form onSubmit={handleAddWatchlistItem} className="flex gap-1.5">
                   <input
                     type="text"
+                    aria-label="Watchlist symbol"
                     value={addWlSymbol}
                     onChange={(e) => setAddWlSymbol(e.target.value)}
                     placeholder="Symbol (e.g. SBIN)"
@@ -545,6 +554,7 @@ export default function ScannerAlertsPage() {
                   />
                   <input
                     type="text"
+                    aria-label="Watchlist note"
                     value={addWlNotes}
                     onChange={(e) => setAddWlNotes(e.target.value)}
                     placeholder="Note..."
@@ -631,6 +641,7 @@ export default function ScannerAlertsPage() {
               <div className="grid grid-cols-3 gap-1.5">
                 <input
                   type="text"
+                  aria-label="Alert symbol"
                   value={alertSymbol}
                   onChange={(e) => setAlertSymbol(e.target.value)}
                   placeholder="SYMBOL"
@@ -638,6 +649,7 @@ export default function ScannerAlertsPage() {
                   required
                 />
                 <select
+                  aria-label="Alert exchange"
                   value={alertExchange}
                   onChange={(e) => setAlertExchange(e.target.value as Exchange)}
                   className="input-terminal px-2 py-1.5"
@@ -646,6 +658,7 @@ export default function ScannerAlertsPage() {
                   <option value="BSE">BSE</option>
                 </select>
                 <select
+                  aria-label="Alert condition"
                   value={alertCondition}
                   onChange={(e) =>
                     setAlertCondition(e.target.value as AlertCondition)
@@ -661,6 +674,7 @@ export default function ScannerAlertsPage() {
               <div className="flex gap-1.5">
                 <input
                   type="number"
+                  aria-label="Alert threshold"
                   step="0.05"
                   value={alertThreshold}
                   onChange={(e) => setAlertThreshold(e.target.value)}

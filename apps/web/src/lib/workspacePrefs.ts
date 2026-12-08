@@ -13,7 +13,6 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
   { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts" },
   { id: "desk", href: "/desk", label: "Trade Terminal", shortLabel: "Trade" },
-  { id: "derivatives", href: "/derivatives", label: "F&O Options", shortLabel: "F&O" },
   { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings" },
   { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },
   { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist" },
@@ -22,7 +21,6 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "scanner", href: "/scanner", label: "Scanner", shortLabel: "Scanner" },
   { id: "analytics", href: "/analytics", label: "Analytics", shortLabel: "Analytics" },
   { id: "backtest", href: "/backtest", label: "Backtesting", shortLabel: "Backtest" },
-  { id: "admin", href: "/admin", label: "System & Admin", shortLabel: "Admin" },
   {
     id: "settings",
     href: "/settings",

@@ -76,12 +76,7 @@ rate_limiter = SlidingWindowRateLimiter()
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP safely honoring forwarded headers when behind proxy."""
-    fwd = request.headers.get("x-forwarded-for", "").strip()
-    if fwd:
-        first = fwd.split(",")[0].strip()
-        if first:
-            return first
+    """Use the ASGI peer address, already rewritten only by trusted proxy middleware."""
     if request.client and request.client.host:
         return str(request.client.host)
     return "unknown"

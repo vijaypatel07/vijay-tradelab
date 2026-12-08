@@ -424,6 +424,7 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
+                  aria-label="Developer sandbox user ID"
                   value={devIdInput}
                   onChange={(e) => setDevIdInput(e.target.value)}
                   className="input-terminal font-mono flex-1 min-w-[180px] px-2.5 py-1.5"
@@ -444,6 +445,7 @@ export default function SettingsPage() {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="email"
+                aria-label="Email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
@@ -451,6 +453,7 @@ export default function SettingsPage() {
               />
               <input
                 type="password"
+                aria-label="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"
@@ -524,6 +527,7 @@ export default function SettingsPage() {
               <label className="mb-1 block text-ink-secondary">Display Name</label>
               <input
                 type="text"
+                aria-label="Display name"
                 value={displayNameDraft}
                 onChange={(e) => setDisplayNameDraft(e.target.value)}
                 className="input-terminal w-full px-2.5 py-1.5"
@@ -536,6 +540,7 @@ export default function SettingsPage() {
                 Tab Dock Placement
               </label>
               <select
+                aria-label="Tab dock placement"
                 value={preferences.nav_layout}
                 onChange={(e) =>
                   void updatePreferences({ nav_layout: e.target.value as NavLayout })
@@ -551,6 +556,7 @@ export default function SettingsPage() {
             <div>
               <label className="mb-1 block text-ink-secondary">UI Density</label>
               <select
+                aria-label="User interface density"
                 value={preferences.compact_density}
                 onChange={(e) =>
                   void updatePreferences({
@@ -600,6 +606,7 @@ export default function SettingsPage() {
                 Preferred Market
               </label>
               <select
+                aria-label="Preferred market"
                 value={preferences.preferred_market}
                 onChange={(e) =>
                   void updatePreferences({
@@ -619,6 +626,7 @@ export default function SettingsPage() {
                 Default Segment
               </label>
               <select
+                aria-label="Default segment"
                 value={preferences.default_charge_profile}
                 onChange={(e) =>
                   void updatePreferences({
@@ -638,6 +646,7 @@ export default function SettingsPage() {
                 Default Chart Timeframe
               </label>
               <select
+                aria-label="Default chart timeframe"
                 value={preferences.default_timeframe}
                 onChange={(e) =>
                   void updatePreferences({
@@ -662,6 +671,7 @@ export default function SettingsPage() {
               <div className="flex gap-1.5">
                 <input
                   type="number"
+                  aria-label="Default slippage basis points"
                   min={0}
                   max={200}
                   step="0.5"
@@ -686,6 +696,7 @@ export default function SettingsPage() {
                 Default Order Type
               </label>
               <select
+                aria-label="Default order type"
                 value={preferences.default_order_type || "MARKET"}
                 onChange={(e) =>
                   void updatePreferences({
@@ -706,6 +717,7 @@ export default function SettingsPage() {
                 Terminal Auto-Refresh
               </label>
               <select
+                aria-label="Terminal auto-refresh interval"
                 value={String(preferences.data_refresh_seconds ?? 30)}
                 onChange={(e) =>
                   void updatePreferences({

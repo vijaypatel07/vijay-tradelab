@@ -496,6 +496,7 @@ export default function JournalPlaybookPage() {
                 className="input-terminal w-36 px-2.5 py-1.5"
               />
               <select
+                aria-label="Filter journal by emotion"
                 value={emotionFilter}
                 onChange={(e) => setEmotionFilter(e.target.value)}
                 className="input-terminal px-2.5 py-1.5"
@@ -508,6 +509,7 @@ export default function JournalPlaybookPage() {
                 ))}
               </select>
               <select
+                aria-label="Filter journal by strategy"
                 value={strategyFilter}
                 onChange={(e) => setStrategyFilter(e.target.value)}
                 className="input-terminal px-2.5 py-1.5"
@@ -520,6 +522,7 @@ export default function JournalPlaybookPage() {
                 ))}
               </select>
               <select
+                aria-label="Filter journal by mistake tag"
                 value={tagFilter}
                 onChange={(e) => setTagFilter(e.target.value)}
                 className="input-terminal px-2.5 py-1.5"

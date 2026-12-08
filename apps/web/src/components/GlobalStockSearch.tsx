@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   CandlestickChart,
   Clock,
-  Layers,
   LineChart,
   Search,
   TrendingUp,
@@ -212,7 +211,7 @@ export function GlobalStockSearch({
 
   function handleSelect(
     item: SymbolSearchItem,
-    destination: "chart" | "desk" | "derivatives" = "chart"
+    destination: "chart" | "desk" = "chart"
   ) {
     const sym = item.symbol.toUpperCase();
     saveRecent(sym);
@@ -222,12 +221,7 @@ export function GlobalStockSearch({
       onSelectSymbol(sym, item.exchange);
       return;
     }
-    const base =
-      destination === "derivatives"
-        ? "/derivatives"
-        : destination === "chart"
-          ? "/chart"
-          : "/desk";
+    const base = destination === "chart" ? "/chart" : "/desk";
     router.push(
       `${base}?symbol=${encodeURIComponent(sym)}&exchange=${encodeURIComponent(item.exchange)}`
     );
@@ -384,14 +378,6 @@ export function GlobalStockSearch({
                       >
                         <LineChart className="h-3 w-3 text-brand" />
                         Chart
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSelect(item, "derivatives")}
-                        className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/20 whitespace-nowrap"
-                      >
-                        <Layers className="h-3 w-3" />
-                        F&amp;O
                       </button>
                       {!item.symbol.startsWith("^") && (
                         <button

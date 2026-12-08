@@ -28,17 +28,23 @@ Because `Failed to fetch` happens when only `apps/web` is deployed without the P
    - Set **Framework Preset** to **Services** (Vercel reads the root [`vercel.json`](../vercel.json), routing `/api/v1/(.*)` to `services/quant` and `/(.*)` to `apps/web`).
    - Leave `NEXT_PUBLIC_QUANT_API_URL` unset so the browser automatically calls `/api/v1/*` on the same Vercel domain.
 
-2. **Attach Cloud PostgreSQL (`DATABASE_URL`) — Easiest at ₹0:**
+2. **Attach Cloud PostgreSQL and configure production auth:**
    - In your Vercel Project → **Storage → Create Database → Neon Postgres** (Free Tier).
-   - Connect it to `vijay-tradelab` (`Production` and `Preview`). Vercel injects `DATABASE_URL` automatically.
-   - *(Optional Production Hardening)* In **Settings → Environment Variables**, also add:
-     - `APP_ENV` = `production`
-     - `APP_AUTH_SECRET` = any 32+ character random string (used to sign built-in TradeLab account JWT sessions)
+   - Connect it to `vijay-tradelab` (`Production` and `Preview`) and confirm `DATABASE_URL` is available in each environment.
+   - In **Settings → Environment Variables**, configure one production auth secret:
+     - `APP_AUTH_SECRET` = a stable, randomly generated secret of at least 32 characters when using built-in TradeLab accounts; or
+     - `SUPABASE_JWT_SECRET` when authenticating with Supabase JWTs.
+   - `APP_ENV=production` is recommended. Vercel also sets `VERCEL_ENV=production`, which activates the same fail-closed startup checks.
+   - Production startup fails if `DATABASE_URL` is missing or if both auth secrets are missing. Do not prefix backend secrets with `NEXT_PUBLIC_`.
    - On first API request, FastAPI automatically creates all required PostgreSQL tables (`local_accounts`, `app_meta`, `profiles`, `portfolios`, `funds_ledger`, `strategies`, `orders`, `executions`, `positions`, `journal_entries`, `backtest_runs`, `backtest_trades`, `market_bars_cache`, `watchlists`, `watchlist_items`, `price_alerts`).
 
 3. **Redeploy:**
    - Trigger a **Redeploy** in Vercel → **Deployments**.
    - Once ready, open your live URL and click **Create Account & Enter Terminal** — your trader profile, starter ₹1,00,000 portfolio, watchlists, and trades persist in PostgreSQL.
+
+### Troubleshooting `ENGINE OFFLINE` / `FUNCTION_INVOCATION_FAILED`
+
+Check the failing deployment's **Functions → Logs** in Vercel. The FastAPI function validates production configuration during startup, so a missing database URL or auth secret can prevent the function from initializing and surface as `FUNCTION_INVOCATION_FAILED`. Confirm the required environment variables are set for the active deployment environment, then redeploy.
 
 ---
 

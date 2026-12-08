@@ -95,6 +95,17 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @fastapi_app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        return response
+
     from decimal import InvalidOperation
 
     @fastapi_app.exception_handler(MarketDataUnavailableError)

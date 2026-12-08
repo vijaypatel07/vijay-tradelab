@@ -161,48 +161,6 @@ export function calculateRiskReward(
   };
 }
 
-export interface RiskPositionSizeResult {
-  qty: number;
-  riskBudgetInr: number;
-  riskPerShare: number;
-}
-
-/**
- * Position sizer: shares = floor((equity * riskPct / 100) / |entry - stopLoss|).
- */
-export function calculateRiskPositionQty(
-  equity: number,
-  riskPct: number,
-  entryPrice: number,
-  stopLoss: number
-): RiskPositionSizeResult {
-  if (
-    !Number.isFinite(equity) ||
-    !Number.isFinite(riskPct) ||
-    !Number.isFinite(entryPrice) ||
-    !Number.isFinite(stopLoss) ||
-    equity <= 0 ||
-    riskPct <= 0 ||
-    entryPrice <= 0 ||
-    stopLoss <= 0
-  ) {
-    return { qty: 0, riskBudgetInr: 0, riskPerShare: 0 };
-  }
-
-  const riskPerShare = Math.abs(entryPrice - stopLoss);
-  if (riskPerShare <= 0.0001) {
-    return { qty: 0, riskBudgetInr: 0, riskPerShare: 0 };
-  }
-
-  const riskBudgetInr = (equity * riskPct) / 100;
-  const qty = Math.floor(riskBudgetInr / riskPerShare);
-  return {
-    qty: Math.max(0, qty),
-    riskBudgetInr: Number(riskBudgetInr.toFixed(2)),
-    riskPerShare: Number(riskPerShare.toFixed(2)),
-  };
-}
-
 export interface OrderValidationInput {
   symbol: string;
   side: OrderSide;

@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import {
   Activity,
   BookmarkPlus,
-  Calculator,
   CandlestickChart,
   CheckCircle2,
   Clock,
@@ -33,7 +32,6 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
-  calculateRiskPositionQty,
   calculateRiskReward,
   formatDateTimeIST,
   formatHoldingDuration,
@@ -199,14 +197,11 @@ function TradeDeskInner() {
   // Positional holding & structured thesis state
   const [intendedMonths, setIntendedMonths] = useState<number | null>(6);
   const [customMonths, setCustomMonths] = useState<string>("");
-  const [riskPct, setRiskPct] = useState<string>("1.0");
-  const [sizerNote, setSizerNote] = useState<string | null>(null);
   const [strategyId, setStrategyId] = useState<string>("");
   const [conviction, setConviction] = useState<number>(4);
   const [emotionalState, setEmotionalState] = useState<EmotionalState>("CALM");
   const [thesis, setThesis] = useState<string>("");
   const [entryReason, setEntryReason] = useState<string>("");
-  const [riskFactors, setRiskFactors] = useState<string>("");
   const [marketConditions, setMarketConditions] = useState<string>("");
   const [mistakeTags, setMistakeTags] = useState<string[]>([]);
 
@@ -303,7 +298,6 @@ function TradeDeskInner() {
 
   useEffect(() => {
     if (activePortfolio) {
-      setRiskPct(String(toNum(activePortfolio.max_trade_risk_pct, 1)));
       if (activePortfolio.charge_profile === "NSE_MIS") setSegment("MIS");
       else if (activePortfolio.charge_profile === "RAW") setSegment("RAW");
       else setSegment("CNC");
@@ -398,7 +392,6 @@ function TradeDeskInner() {
     setStopPrice("");
     setPlannedSl("");
     setPlannedTarget("");
-    setSizerNote(null);
     setPreview(null);
     setPlacedOrder(null);
     setSelectedTradeMarker(null);
@@ -571,27 +564,6 @@ function TradeDeskInner() {
     }
   }
 
-  function handleApplyRiskSizer() {
-    const eq = toNum(activePortfolio?.net_equity, 100000);
-    const rPct = Number(riskPct);
-    const sl = Number(plannedSl);
-    if (!(sl > 0) || !(entryPriceRef > 0)) {
-      setSizerNote("Enter a valid Planned Stop Loss price first.");
-      return;
-    }
-    const res = calculateRiskPositionQty(eq, rPct, entryPriceRef, sl);
-    if (res.qty <= 0) {
-      setSizerNote(
-        `SL distance (₹${res.riskPerShare}) exceeds budget (${formatINR(res.riskBudgetInr)}).`
-      );
-      return;
-    }
-    setQuantity(String(res.qty));
-    setSizerNote(
-      `Sized ${res.qty} shares · Max risk ${formatINR(res.riskBudgetInr)} (₹${res.riskPerShare}/sh)`
-    );
-  }
-
   function toggleMistakeTag(tag: string) {
     setMistakeTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
@@ -663,7 +635,6 @@ function TradeDeskInner() {
         thesis: thesis.trim(),
         entry_reason: side === "BUY" ? entryReason.trim() : "",
         exit_reason: side === "SELL" ? entryReason.trim() : "",
-        risk_factors: riskFactors.trim(),
         market_conditions: marketConditions.trim(),
         conviction,
         emotional_state: emotionalState,
@@ -883,6 +854,7 @@ function TradeDeskInner() {
               Segment <ExplainBadge topic="cnc_mis" />
             </label>
             <select
+              aria-label="Order segment"
               value={segment}
               onChange={(e) => setSegment(e.target.value as Segment)}
               className="input-terminal w-full px-2.5 py-1.5"
@@ -898,6 +870,7 @@ function TradeDeskInner() {
               Order Type
             </label>
             <select
+              aria-label="Order type"
               value={orderType}
               onChange={(e) => setOrderType(e.target.value as OrderType)}
               className="input-terminal w-full px-2.5 py-1.5"
@@ -975,6 +948,7 @@ function TradeDeskInner() {
               ))}
               <input
                 type="number"
+                aria-label="Custom holding duration in months"
                 min="1"
                 max="120"
                 placeholder="Custom mo"
@@ -994,15 +968,16 @@ function TradeDeskInner() {
           </div>
         )}
 
-        {/* Quantity + Risk-Based Position Sizer + SL / Target */}
+        {/* Quantity and optional planned SL / target */}
         <div className="rounded-lg border border-subtle bg-elevated/60 p-2.5 space-y-2">
-          <div className="grid grid-cols-2 gap-2">
+          <div>
             <div>
               <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
                 Quantity (Shares)
               </label>
               <input
                 type="number"
+                aria-label="Quantity in shares"
                 min="1"
                 step="1"
                 value={quantity}
@@ -1011,35 +986,7 @@ function TradeDeskInner() {
                 required
               />
             </div>
-            <div>
-              <label className="mb-1 flex items-center text-[11px] font-medium text-ink-secondary">
-                Risk Budget % <ExplainBadge topic="risk_sizing" />
-              </label>
-              <div className="flex gap-1">
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0.1"
-                  max="25"
-                  value={riskPct}
-                  onChange={(e) => setRiskPct(e.target.value)}
-                  className="input-terminal num-mono w-full px-2 py-1.5"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyRiskSizer}
-                  title="Auto-size shares from Planned Stop Loss"
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-brand/40 bg-brand/15 px-2 py-1 text-[10px] font-semibold text-brand hover:bg-brand/25"
-                >
-                  <Calculator className="h-3 w-3" />
-                  Size
-                </button>
-              </div>
-            </div>
           </div>
-          {sizerNote && (
-            <div className="text-[10px] text-brand num-mono">{sizerNote}</div>
-          )}
 
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1097,6 +1044,7 @@ function TradeDeskInner() {
             </label>
             <input
               type="number"
+              aria-label="Slippage in basis points"
               min="0"
               max="200"
               value={slippageBps}
@@ -1110,6 +1058,7 @@ function TradeDeskInner() {
             </label>
             <input
               type="number"
+              aria-label="Liquidity fill cap percent"
               min="1"
               max="100"
               value={maxFillPct}
@@ -1178,10 +1127,11 @@ function TradeDeskInner() {
         {/* Investment Thesis & Positional Journal Capture */}
         <details className="rounded-lg border border-subtle bg-elevated/40 p-2.5">
           <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-secondary hover:text-ink-primary">
-            Positional Thesis, Risk & Psychology Journal (Optional)
+            Positional Thesis & Psychology Journal (Optional)
           </summary>
           <div className="mt-2.5 space-y-2">
             <select
+              aria-label="Link strategy"
               value={strategyId}
               onChange={(e) => setStrategyId(e.target.value)}
               className="input-terminal w-full px-2 py-1 text-[11px]"
@@ -1249,14 +1199,7 @@ function TradeDeskInner() {
               className="input-terminal w-full px-2.5 py-1 text-[11px]"
             />
 
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={riskFactors}
-                onChange={(e) => setRiskFactors(e.target.value)}
-                placeholder="Key risk factors..."
-                className="input-terminal w-full px-2 py-1 text-[11px]"
-              />
+            <div>
               <input
                 type="text"
                 value={marketConditions}

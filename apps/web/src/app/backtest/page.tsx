@@ -387,6 +387,7 @@ export default function BacktestLabPage() {
               <label className="mb-1 block text-ink-secondary">Run Name</label>
               <input
                 type="text"
+                aria-label="Run Name"
                 value={runName}
                 onChange={(e) => setRunName(e.target.value)}
                 className="input-terminal w-full px-3 py-1.5"
@@ -399,6 +400,7 @@ export default function BacktestLabPage() {
                 Strategy Template
               </label>
               <select
+                aria-label="Strategy Template"
                 value={template}
                 onChange={(e) => setTemplate(e.target.value as StrategyTemplate)}
                 className="input-terminal w-full px-2.5 py-1.5"
@@ -422,6 +424,7 @@ export default function BacktestLabPage() {
                   </label>
                   <input
                     type="number"
+                    aria-label="Fast EMA"
                     min="3"
                     max="100"
                     value={fastEma}
@@ -435,6 +438,7 @@ export default function BacktestLabPage() {
                   </label>
                   <input
                     type="number"
+                    aria-label="Slow EMA"
                     min="10"
                     max="200"
                     value={slowEma}
@@ -453,6 +457,7 @@ export default function BacktestLabPage() {
                   </label>
                   <input
                     type="number"
+                    aria-label="RSI Oversold"
                     min="10"
                     max="50"
                     value={rsiOversold}
@@ -466,6 +471,7 @@ export default function BacktestLabPage() {
                   </label>
                   <input
                     type="number"
+                    aria-label="RSI Exit"
                     min="50"
                     max="90"
                     value={rsiOverbought}
@@ -485,6 +491,7 @@ export default function BacktestLabPage() {
               </div>
               <input
                 type="text"
+                aria-label="NSE Symbols"
                 value={symbolsText}
                 onChange={(e) => setSymbolsText(e.target.value)}
                 className="input-terminal font-mono w-full px-2.5 py-1.5 uppercase"
@@ -510,6 +517,7 @@ export default function BacktestLabPage() {
                   Exchange
                 </label>
                 <select
+                  aria-label="Exchange"
                   value={exchange}
                   onChange={(e) => setExchange(e.target.value as Exchange)}
                   className="input-terminal w-full px-2 py-1.5"
@@ -523,6 +531,7 @@ export default function BacktestLabPage() {
                   Timeframe
                 </label>
                 <select
+                  aria-label="Timeframe"
                   value={timeframe}
                   onChange={(e) => setTimeframe(e.target.value)}
                   className="input-terminal w-full px-2 py-1.5"
@@ -539,6 +548,7 @@ export default function BacktestLabPage() {
                   Fee Profile
                 </label>
                 <select
+                  aria-label="Fee Profile"
                   value={chargeProfile}
                   onChange={(e) =>
                     setChargeProfile(e.target.value as ChargeProfile)
@@ -552,33 +562,6 @@ export default function BacktestLabPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-              <span className="text-ink-muted">Date Window Presets</span>
-              <div className="flex gap-1">
-                {[
-                  { label: "1Y", years: 1 },
-                  { label: "2Y", years: 2 },
-                  { label: "5Y", years: 5 },
-                  { label: "10Y", years: 10 },
-                ].map((rng) => (
-                  <button
-                    key={rng.label}
-                    type="button"
-                    onClick={() => {
-                      const e = new Date();
-                      const s = new Date();
-                      s.setFullYear(e.getFullYear() - rng.years);
-                      setStartDate(s.toISOString().slice(0, 10));
-                      setEndDate(e.toISOString().slice(0, 10));
-                    }}
-                    className="rounded border border-subtle bg-elevated px-1.5 py-0.5 font-mono text-ink-secondary hover:border-brand/50 hover:text-brand"
-                  >
-                    {rng.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block text-[10px] text-ink-muted">
@@ -586,6 +569,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="date"
+                  aria-label="Start Date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   className="input-terminal num-mono w-full px-2 py-1.5"
@@ -598,6 +582,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="date"
+                  aria-label="End Date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                   className="input-terminal num-mono w-full px-2 py-1.5"
@@ -640,6 +625,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Initial Capital"
                   min="1000"
                   step="1000"
                   value={initialCapital}
@@ -653,6 +639,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="In-Sample Split"
                   step="0.05"
                   min="0.4"
                   max="0.95"
@@ -670,6 +657,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Position Size Percent"
                   min="2"
                   max="100"
                   value={positionSizePct}
@@ -683,6 +671,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Stop Loss Percent"
                   step="0.5"
                   min="0.5"
                   max="50"
@@ -697,6 +686,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Target Percent"
                   step="0.5"
                   min="0.5"
                   max="100"
@@ -711,6 +701,7 @@ export default function BacktestLabPage() {
                 </label>
                 <input
                   type="number"
+                  aria-label="Slippage Basis Points"
                   min="0"
                   max="200"
                   value={slippageBps}
@@ -738,6 +729,7 @@ export default function BacktestLabPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-ink-secondary">Run A:</span>
               <select
+                aria-label="Run A"
                 value={runAId}
                 onChange={(e) => void selectRunA(e.target.value)}
                 className="input-terminal max-w-[230px] px-2.5 py-1"
@@ -760,6 +752,7 @@ export default function BacktestLabPage() {
                 <GitCompare className="h-3.5 w-3.5" /> Compare Run B:
               </span>
               <select
+                aria-label="Compare Run B"
                 value={runBId}
                 onChange={(e) => void selectRunB(e.target.value)}
                 className="input-terminal max-w-[230px] px-2.5 py-1"

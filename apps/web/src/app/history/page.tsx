@@ -200,12 +200,14 @@ export default function TradeHistoryPage() {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
           <input
             type="text"
+            aria-label="Filter by stock symbol"
             value={symbolFilter}
             onChange={(e) => setSymbolFilter(e.target.value)}
             placeholder="Stock symbol (e.g. TCS)..."
             className="input-terminal px-2.5 py-1.5 text-xs"
           />
           <select
+            aria-label="Filter by trade side"
             value={sideFilter}
             onChange={(e) => setSideFilter(e.target.value as "" | "BUY" | "SELL")}
             className="input-terminal px-2.5 py-1.5 text-xs"
@@ -216,17 +218,20 @@ export default function TradeHistoryPage() {
           </select>
           <input
             type="date"
+            aria-label="Filter executions from date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
             className="input-terminal px-2.5 py-1.5 text-xs"
           />
           <input
             type="date"
+            aria-label="Filter executions through date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
             className="input-terminal px-2.5 py-1.5 text-xs"
           />
           <select
+            aria-label="Sort trade history by"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="input-terminal px-2.5 py-1.5 text-xs"
@@ -239,6 +244,7 @@ export default function TradeHistoryPage() {
             <option value="quantity">Sort: Quantity</option>
           </select>
           <select
+            aria-label="Sort direction"
             value={sortDir}
             onChange={(e) => setSortDir(e.target.value as "desc" | "asc")}
             className="input-terminal px-2.5 py-1.5 text-xs"
