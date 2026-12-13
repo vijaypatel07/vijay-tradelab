@@ -69,6 +69,15 @@ export function getApiBaseUrl(): string {
     .trim()
     .replace(/\/+$/, "");
   if (configured) {
+    const configuredLocalhost =
+      /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(configured);
+    if (
+      configuredLocalhost &&
+      typeof window !== "undefined" &&
+      !["127.0.0.1", "localhost"].includes(window.location.hostname)
+    ) {
+      return "";
+    }
     return configured;
   }
   if (typeof window !== "undefined") {

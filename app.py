@@ -16,7 +16,6 @@ from core.db import (
     update_user_charge_mode,
 )
 from core.engine import compute_analytics_summary, enrich_open_positions
-from core.market_data import has_nselib
 from core.ui import (
     DB_PATH,
     cached_ohlcv,
@@ -66,7 +65,7 @@ else:
         st.markdown(f"### :material/person: {user['username']}")
         st.caption(
             f"Capital: {format_inr(user['starting_capital'])} · "
-            f"`nselib`: {'Available' if has_nselib() else 'Optional'}"
+            "NSE public daily feed"
         )
 
         new_mode = st.selectbox(

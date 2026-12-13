@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Paper Trade Terminal",
+  title: "Paper Trading",
   description:
-    "Place and manage virtual NSE/BSE equity orders with transparent pricing and statutory charge estimates.",
+    "Buy and sell NSE/BSE stocks with virtual funds using market and limit orders.",
 };
 
 export default function DeskLayout({

@@ -334,8 +334,12 @@ def create_user(
     clean_user = username.strip().lower()
     if len(clean_user) < 3:
         raise ValueError("Username must be at least 3 characters long.")
+    if len(clean_user) > 32:
+        raise ValueError("Username must be 32 characters or fewer.")
     if not clean_user.replace("_", "").replace("-", "").isalnum():
         raise ValueError("Username may only contain letters, numbers, '-' and '_'.")
+    if len(password) < 4:
+        raise ValueError("Password must be at least 4 characters long.")
     if starting_capital <= 0:
         raise ValueError("Starting capital must be greater than zero.")
     if charge_mode not in VALID_CHARGE_MODES:

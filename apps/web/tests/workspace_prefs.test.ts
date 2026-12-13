@@ -20,11 +20,11 @@ describe("Dynamic draggable tabs and per-user preferences", () => {
       DEFAULT_TAB_ORDER
     );
 
-    const movedDown = moveItemByOffset(DEFAULT_DESK_PANEL_ORDER, "watchlist", 1);
-    expect(movedDown).toEqual(["chart", "watchlist", "order_ticket"]);
+    const movedDown = moveItemByOffset(DEFAULT_DESK_PANEL_ORDER, "chart", 1);
+    expect(movedDown).toEqual(["order_ticket", "chart"]);
 
     // Clamps cleanly at edges
-    expect(moveItemByOffset(DEFAULT_DESK_PANEL_ORDER, "watchlist", -1)).toEqual(
+    expect(moveItemByOffset(DEFAULT_DESK_PANEL_ORDER, "chart", -1)).toEqual(
       DEFAULT_DESK_PANEL_ORDER
     );
   });
@@ -52,10 +52,6 @@ describe("Dynamic draggable tabs and per-user preferences", () => {
     expect(prefs.nav_layout).toBe("top_tabs");
     expect(prefs.hidden_tabs).toEqual(["scanner"]);
     expect(prefs.pinned_symbol_tabs).toEqual(["TCS", "INFY", "SBIN"]);
-    expect(prefs.desk_panel_order).toEqual([
-      "order_ticket",
-      "chart",
-      "watchlist",
-    ]);
+    expect(prefs.desk_panel_order).toEqual(["order_ticket", "chart"]);
   });
 });

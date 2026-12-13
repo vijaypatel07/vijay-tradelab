@@ -41,9 +41,9 @@ with st.container(border=True):
     with c2:
         interval = st.selectbox(
             "Timeframe",
-            options=list(INTERVAL_ALLOWED_PERIODS.keys()),
-            index=2,
-            key="chart_page_interval",
+            options=["1d", "1wk"],
+            index=0,
+            key="chart_page_interval_daily",
         )
     with c3:
         allowed_periods = list(INTERVAL_ALLOWED_PERIODS[interval])
@@ -91,7 +91,7 @@ def _render_chart_card() -> None:
                 st.markdown(f"**{active_symbol}** · :gray-badge[Offline]")
             st.space("stretch")
             st.caption(
-                f"Feed: {meta.get('source', 'yfinance')} ({meta.get('latency_ms', 0.0)} ms) · "
+                f"Feed: {meta.get('source', 'NSE_INDIA')} ({meta.get('latency_ms', 0.0)} ms) · "
                 f"High: {format_inr(quote['day_high']) if quote.get('day_high') is not None else '—'} · "
                 f"Low: {format_inr(quote['day_low']) if quote.get('day_low') is not None else '—'}"
             )

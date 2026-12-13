@@ -154,7 +154,7 @@ if (-not (Test-Path $VenvPython)) {
     }
 }
 
-& $VenvPython -c "import fastapi, uvicorn, pydantic_settings, pandas, numpy, yfinance, jwt, httpx" 2>$null
+& $VenvPython -c "import fastapi, uvicorn, pydantic_settings, pandas, numpy, jwt, httpx" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Installing FastAPI + Quant Python dependencies (first run takes 1-3 mins)..." -ForegroundColor Yellow
     & $VenvPython -m pip install --upgrade pip

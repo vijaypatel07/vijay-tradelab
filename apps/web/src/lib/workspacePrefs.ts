@@ -12,7 +12,7 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "overview", href: "/", label: "Overview", shortLabel: "Home" },
   { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
   { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts" },
-  { id: "desk", href: "/desk", label: "Trade Terminal", shortLabel: "Trade" },
+  { id: "desk", href: "/desk", label: "Paper Trading", shortLabel: "Trade" },
   { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings" },
   { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },
   { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist" },
@@ -32,16 +32,13 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
 
 export const DEFAULT_TAB_ORDER: string[] = TAB_DEFINITIONS.map((t) => t.id);
 export const DEFAULT_DESK_PANEL_ORDER: string[] = [
-  "watchlist",
   "chart",
   "order_ticket",
 ];
 export const DEFAULT_OVERVIEW_PANEL_ORDER: string[] = [
   "kpis",
-  "equity_curve",
   "positions",
   "orders",
-  "journal",
 ];
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {

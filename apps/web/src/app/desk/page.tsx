@@ -14,8 +14,6 @@ import {
   Minus,
   Pin,
   RefreshCw,
-  Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -42,6 +40,10 @@ import {
   toNum,
   validateOrderInput,
 } from "@/lib/format";
+import {
+  estimateBuyCashRequired,
+  estimateMaxAffordableShares,
+} from "@/lib/orderAffordability";
 import { reorderItems } from "@/lib/workspacePrefs";
 import type {
   CandleSeriesResponse,
@@ -56,24 +58,9 @@ import type {
   QuoteSnapshot,
   Segment,
   StrategyRecord,
-  SymbolSearchItem,
   TradeHistoryItem,
   WatchlistRecord,
 } from "@/types/api";
-
-const CORE_WATCHLIST: SymbolSearchItem[] = [
-  { symbol: "RELIANCE", exchange: "NSE", company_name: "Reliance Industries Ltd.", sector: "Energy", index_universe: "NIFTY 50" },
-  { symbol: "TCS", exchange: "NSE", company_name: "Tata Consultancy Services Ltd.", sector: "IT", index_universe: "NIFTY 50" },
-  { symbol: "HDFCBANK", exchange: "NSE", company_name: "HDFC Bank Ltd.", sector: "Banking", index_universe: "NIFTY 50" },
-  { symbol: "INFY", exchange: "NSE", company_name: "Infosys Ltd.", sector: "IT", index_universe: "NIFTY 50" },
-  { symbol: "ICICIBANK", exchange: "NSE", company_name: "ICICI Bank Ltd.", sector: "Banking", index_universe: "NIFTY 50" },
-  { symbol: "SBIN", exchange: "NSE", company_name: "State Bank of India", sector: "Banking", index_universe: "NIFTY 50" },
-  { symbol: "TATAMOTORS", exchange: "NSE", company_name: "Tata Motors Ltd.", sector: "Auto", index_universe: "NIFTY 50" },
-  { symbol: "ITC", exchange: "NSE", company_name: "ITC Ltd.", sector: "FMCG", index_universe: "NIFTY 50" },
-  { symbol: "BHARTIARTL", exchange: "NSE", company_name: "Bharti Airtel Ltd.", sector: "Telecom", index_universe: "NIFTY 50" },
-  { symbol: "LT", exchange: "NSE", company_name: "Larsen & Toubro Ltd.", sector: "Infrastructure", index_universe: "NIFTY 50" },
-  { symbol: "^NSEI", exchange: "NSE", company_name: "NIFTY 50 Benchmark Index", sector: "Index", index_universe: "Index" },
-];
 
 type RangePresetId = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "MAX";
 
@@ -158,12 +145,6 @@ function TradeDeskInner() {
   const [dragPanel, setDragPanel] = useState<string | null>(null);
   const [overPanel, setOverPanel] = useState<string | null>(null);
 
-  // Screener / Symbol rail
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] =
-    useState<SymbolSearchItem[]>(CORE_WATCHLIST);
-  const [searching, setSearching] = useState(false);
-
   // Market data & portfolio context for active stock
   const [quote, setQuote] = useState<QuoteSnapshot | null>(null);
   const [candles, setCandles] = useState<CandleSeriesResponse | null>(null);
@@ -182,9 +163,7 @@ function TradeDeskInner() {
   // Order Ticket State
   const [side, setSide] = useState<OrderSide>("BUY");
   const [segment, setSegment] = useState<Segment>("CNC");
-  const [orderType, setOrderType] = useState<OrderType>(
-    preferences.default_order_type || "MARKET"
-  );
+  const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState<string>("10");
   const [limitPrice, setLimitPrice] = useState<string>("");
   const [stopPrice, setStopPrice] = useState<string>("");
@@ -194,7 +173,7 @@ function TradeDeskInner() {
   const [slippageBps, setSlippageBps] = useState<string>("5");
   const [mobileOrderDrawerOpen, setMobileOrderDrawerOpen] = useState(false);
 
-  // Positional holding & structured thesis state
+  // Optional holding period and trade notes
   const [intendedMonths, setIntendedMonths] = useState<number | null>(6);
   const [customMonths, setCustomMonths] = useState<string>("");
   const [strategyId, setStrategyId] = useState<string>("");
@@ -209,6 +188,8 @@ function TradeDeskInner() {
   const [preview, setPreview] = useState<OrderPreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [chargeBreakdownOpen, setChargeBreakdownOpen] = useState(false);
+  const [riskWarningsDismissed, setRiskWarningsDismissed] = useState(false);
 
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState<unknown>(null);
@@ -287,26 +268,10 @@ function TradeDeskInner() {
   useEffect(() => {
     setTimeframe(preferences.default_timeframe || "1d");
     setSlippageBps(String(toNum(preferences.default_slippage_bps, 5)));
-    if (preferences.default_order_type) {
-      setOrderType(preferences.default_order_type);
-    }
   }, [
     preferences.default_timeframe,
     preferences.default_slippage_bps,
-    preferences.default_order_type,
   ]);
-
-  useEffect(() => {
-    if (activePortfolio) {
-      if (activePortfolio.charge_profile === "NSE_MIS") setSegment("MIS");
-      else if (activePortfolio.charge_profile === "RAW") setSegment("RAW");
-      else setSegment("CNC");
-    } else {
-      if (preferences.default_charge_profile === "NSE_MIS") setSegment("MIS");
-      else if (preferences.default_charge_profile === "RAW") setSegment("RAW");
-      else setSegment("CNC");
-    }
-  }, [activePortfolio, preferences.default_charge_profile]);
 
   useEffect(() => {
     quantApi.listStrategies().then(setStrategies).catch(() => setStrategies([]));
@@ -336,33 +301,6 @@ function TradeDeskInner() {
   useEffect(() => {
     void loadPortfolioSymbolContext();
   }, [loadPortfolioSymbolContext]);
-
-  // Debounced NSE/BSE Catalog Search
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchResults(CORE_WATCHLIST);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setSearching(true);
-      quantApi
-        .searchSymbols(q, "NSE", 30, false)
-        .then(setSearchResults)
-        .catch(() => {
-          const upper = q.toUpperCase();
-          setSearchResults(
-            CORE_WATCHLIST.filter(
-              (i) =>
-                i.symbol.includes(upper) ||
-                i.company_name.toUpperCase().includes(upper)
-            )
-          );
-        })
-        .finally(() => setSearching(false));
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
 
   const loadMarketData = useCallback(async () => {
     setMarketLoading(true);
@@ -485,11 +423,77 @@ function TradeDeskInner() {
 
   const ltp = toNum(quote?.last_price);
   const entryPriceRef =
-    (orderType === "LIMIT" || orderType === "STOP_LIMIT") && Number(limitPrice) > 0
+    orderType === "LIMIT" && Number(limitPrice) > 0
       ? Number(limitPrice)
-      : orderType === "STOP" && Number(stopPrice) > 0
-        ? Number(stopPrice)
-        : ltp;
+      : ltp;
+
+  const availableCash = Math.max(
+    0,
+    toNum(
+      activePortfolio?.available_cash,
+      toNum(activePortfolio?.cash_balance) -
+        toNum(activePortfolio?.reserved_cash)
+    )
+  );
+  const reservedCash = Math.max(0, toNum(activePortfolio?.reserved_cash));
+  const previewFillPrice = toNum(preview?.estimated_fill_price);
+  const estimatedFillPrice =
+    previewFillPrice > 0
+      ? previewFillPrice
+      : entryPriceRef * (1 + Math.max(0, toNum(slippageBps)) / 10_000);
+  const maxAffordableShares = useMemo(
+    () =>
+      estimateMaxAffordableShares({
+        availableCash,
+        referencePrice: entryPriceRef,
+        fillPrice: estimatedFillPrice,
+        segment,
+        exchange: selectedExchange,
+      }),
+    [
+      availableCash,
+      entryPriceRef,
+      estimatedFillPrice,
+      segment,
+      selectedExchange,
+    ]
+  );
+  const requestedQuantity = Number(quantity);
+  const insufficientCash =
+    side === "BUY" &&
+    Number.isFinite(requestedQuantity) &&
+    requestedQuantity > 0 &&
+    entryPriceRef > 0 &&
+    requestedQuantity > maxAffordableShares;
+  const estimatedRequiredCash =
+    side === "BUY"
+      ? estimateBuyCashRequired({
+          quantity: requestedQuantity,
+          fillPrice: estimatedFillPrice,
+          segment,
+          exchange: selectedExchange,
+        })
+      : 0;
+  const estimatedFees =
+    side === "BUY"
+      ? Math.max(
+          0,
+          estimatedRequiredCash -
+            Math.round(requestedQuantity * estimatedFillPrice * 100) / 100
+        )
+      : Math.max(
+          0,
+          toNum(preview?.charges.total) -
+            toNum(preview?.charges.slippage_cost)
+        );
+  const softRiskWarnings = (preview?.warnings ?? []).filter(
+    (warning) => !/insufficient cash/i.test(warning)
+  );
+  const softRiskWarningsKey = softRiskWarnings.join("|");
+
+  useEffect(() => {
+    setRiskWarningsDismissed(false);
+  }, [softRiskWarningsKey]);
 
   const rr = useMemo(
     () =>
@@ -549,7 +553,7 @@ function TradeDeskInner() {
     try {
       let targetWlId = watchlists[0]?.id;
       if (!targetWlId) {
-        const created = await quantApi.createWatchlist({ name: "Core Positional" });
+        const created = await quantApi.createWatchlist({ name: "Core Watchlist" });
         targetWlId = created.id;
         setWatchlists([created]);
       }
@@ -579,6 +583,7 @@ function TradeDeskInner() {
       setOrderError("Select or create a virtual portfolio first.");
       return;
     }
+    if (insufficientCash) return;
 
     const limNum =
       orderType === "LIMIT" || orderType === "STOP_LIMIT"
@@ -727,22 +732,14 @@ function TradeDeskInner() {
           <div>
             <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
               <span
-                title="Drag panel to rearrange Trade Terminal"
+                title="Drag panel to rearrange Paper Trading"
                 className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80 active:cursor-grabbing"
               >
                 <GripVertical className="h-3.5 w-3.5" />
               </span>
               Order Ticket · {selectedSymbol}
             </h2>
-            <p className="text-[10px] text-ink-muted">
-              Cash: <span className="num-mono text-ink-primary">{formatINR(activePortfolio?.cash_balance)}</span>
-            </p>
           </div>
-          <span className="inline-flex items-center gap-1 rounded bg-elevated px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-            <ShieldCheck className="h-3 w-3 text-emerald-400" />
-            Idempotent
-            <ExplainBadge topic="idempotency" />
-          </span>
         </div>
 
         {/* BUY / SELL Selector */}
@@ -773,134 +770,57 @@ function TradeDeskInner() {
           </button>
         </div>
 
-        {/* Current Holdings Context & Partial Exit Buttons when SELLing */}
-        {side === "SELL" && (
-          <div className="rounded-lg border border-subtle bg-elevated/80 p-2.5 space-y-2">
-            {activeHolding ? (
-              <>
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-ink-primary">
-                    Held: {toNum(activeHolding.quantity)} shares ({activeHolding.segment})
-                  </span>
-                  <span className="num-mono text-ink-muted">
-                    Avg {formatINR(activeHolding.avg_entry_price)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-ink-muted">
-                  <span>
-                    {
-                      formatHoldingDuration(
-                        activeHolding.days_held,
-                        activeHolding.intended_holding_months
-                      ).heldLabel
-                    }
-                  </span>
-                  <span
-                    className={cn(
-                      "num-mono font-semibold",
-                      toNum(activeHolding.unrealized_pnl) >= 0
-                        ? "text-emerald-400"
-                        : "text-rose-400"
-                    )}
-                  >
-                    Unrealized: {formatSignedINR(activeHolding.unrealized_pnl)}
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[25, 50, 75, 100].map((pct) => {
-                    const held = toNum(activeHolding.quantity);
-                    const calcQty =
-                      pct === 100
-                        ? held
-                        : Math.max(1, Math.floor((held * pct) / 100));
-                    return (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setQuantity(String(calcQty))}
-                        className="rounded border border-subtle bg-canvas py-1 font-mono text-[10px] font-semibold text-ink-secondary hover:border-rose-500/50 hover:text-rose-300"
-                      >
-                        {pct === 100 ? "100%" : `${pct}%`}
-                      </button>
-                    );
-                  })}
-                </div>
-                {estimatedSellPnl !== null && (
-                  <div className="flex items-center justify-between border-t border-subtle/60 pt-1.5 text-[11px] num-mono">
-                    <span className="text-ink-muted">Est. Realized Net P&L</span>
-                    <span
-                      className={cn(
-                        "font-bold",
-                        estimatedSellPnl >= 0 ? "text-emerald-400" : "text-rose-400"
-                      )}
-                    >
-                      {formatSignedINR(estimatedSellPnl)}
-                    </span>
-                  </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
+            Market / Limit
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {(["MARKET", "LIMIT"] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setOrderType(type)}
+                className={cn(
+                  "rounded-md border py-1.5 text-[11px] font-semibold transition",
+                  orderType === type
+                    ? "border-brand bg-brand/15 text-brand"
+                    : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
                 )}
-              </>
-            ) : (
-              <div className="text-[11px] text-amber-300">
-                You currently hold 0 shares of {selectedSymbol} in this portfolio. Switch to BUY to accumulate first.
-              </div>
-            )}
+              >
+                {type}
+              </button>
+            ))}
           </div>
-        )}
+        </div>
 
-        {/* Segment & Order Type */}
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="mb-1 flex items-center text-[11px] font-medium text-ink-secondary">
-              Segment <ExplainBadge topic="cnc_mis" />
-            </label>
-            <select
-              aria-label="Order segment"
-              value={segment}
-              onChange={(e) => setSegment(e.target.value as Segment)}
-              className="input-terminal w-full px-2.5 py-1.5"
-            >
-              <option value="CNC">CNC (Delivery / Positional)</option>
-              <option value="MIS">MIS (Intraday)</option>
-              <option value="RAW">RAW (Zero Fee)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-              Order Type
-            </label>
-            <select
-              aria-label="Order type"
-              value={orderType}
-              onChange={(e) => setOrderType(e.target.value as OrderType)}
-              className="input-terminal w-full px-2.5 py-1.5"
-            >
-              <option value="MARKET">MARKET</option>
-              <option value="LIMIT">LIMIT</option>
-              <option value="STOP">STOP (SL-M)</option>
-              <option value="STOP_LIMIT">STOP LIMIT</option>
-            </select>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
+            Delivery / Intraday
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ["CNC", "Delivery"],
+              ["MIS", "Intraday"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setSegment(value)}
+                className={cn(
+                  "rounded-md border py-1.5 text-[11px] font-semibold transition",
+                  segment === value
+                    ? "border-brand bg-brand/15 text-brand"
+                    : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
+                )}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
         {/* Trigger / Limit Prices */}
-        {(orderType === "STOP" || orderType === "STOP_LIMIT") && (
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-              Stop Trigger Price (₹)
-            </label>
-            <input
-              type="number"
-              step="0.05"
-              min="0.05"
-              value={stopPrice}
-              onChange={(e) => setStopPrice(e.target.value)}
-              className="input-terminal num-mono w-full px-2.5 py-1.5"
-              required
-            />
-          </div>
-        )}
-        {(orderType === "LIMIT" || orderType === "STOP_LIMIT") && (
+        {orderType === "LIMIT" && (
           <div>
             <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
               Limit Price (₹)
@@ -917,15 +837,119 @@ function TradeDeskInner() {
           </div>
         )}
 
-        {/* Positional Holding Duration Tracker (BUY Only, non-forced preference) */}
+        <div>
+          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
+            Quantity (Shares)
+          </label>
+          <input
+            type="number"
+            aria-label="Quantity in shares"
+            min="1"
+            step="1"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            className="input-terminal num-mono w-full px-2.5 py-1.5 font-semibold"
+            required
+          />
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            {[1, 5, 10].map((qty) => (
+              <button
+                key={qty}
+                type="button"
+                onClick={() => setQuantity(String(qty))}
+                className="rounded border border-subtle bg-elevated py-1 font-mono text-[10px] font-semibold text-ink-secondary hover:border-brand/50 hover:text-ink-primary"
+              >
+                {qty}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={
+                side === "BUY"
+                  ? maxAffordableShares < 1
+                  : !activeHolding || toNum(activeHolding.quantity) < 1
+              }
+              onClick={() =>
+                setQuantity(
+                  String(
+                    side === "BUY"
+                      ? maxAffordableShares
+                      : Math.floor(toNum(activeHolding?.quantity))
+                  )
+                )
+              }
+              className="rounded border border-subtle bg-elevated py-1 font-mono text-[10px] font-semibold text-ink-secondary hover:border-brand/50 hover:text-ink-primary disabled:opacity-40"
+            >
+              Max
+            </button>
+          </div>
+        </div>
+
+        <details className="rounded-lg border border-subtle bg-elevated/30 p-2.5">
+          <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-secondary hover:text-ink-primary">
+            Advanced Options
+          </summary>
+          <div className="mt-2.5 space-y-3">
+            {side === "SELL" && (
+              <div className="rounded-lg border border-subtle bg-elevated/80 p-2.5 space-y-2">
+                {activeHolding ? (
+                  <>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-ink-primary">
+                        Held: {toNum(activeHolding.quantity)} shares ({activeHolding.segment})
+                      </span>
+                      <span className="num-mono text-ink-muted">
+                        Avg {formatINR(activeHolding.avg_entry_price)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-ink-muted">
+                      <span>
+                        {formatHoldingDuration(
+                          activeHolding.days_held,
+                          activeHolding.intended_holding_months
+                        ).heldLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          "num-mono font-semibold",
+                          toNum(activeHolding.unrealized_pnl) >= 0
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        )}
+                      >
+                        Unrealized: {formatSignedINR(activeHolding.unrealized_pnl)}
+                      </span>
+                    </div>
+                    {estimatedSellPnl !== null && (
+                      <div className="flex items-center justify-between border-t border-subtle/60 pt-1.5 text-[11px] num-mono">
+                        <span className="text-ink-muted">Est. Realized Net P&L</span>
+                        <span
+                          className={cn(
+                            "font-bold",
+                            estimatedSellPnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                          )}
+                        >
+                          {formatSignedINR(estimatedSellPnl)}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-[11px] text-amber-300">
+                    You currently hold 0 shares of {selectedSymbol} in this portfolio.
+                  </div>
+                )}
+              </div>
+            )}
+        {/* Optional holding period reference */}
         {side === "BUY" && (
           <div className="rounded-lg border border-subtle bg-elevated/50 p-2.5 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1 text-[11px] font-semibold text-ink-secondary">
                 <Clock className="h-3 w-3 text-brand" />
-                Intended Holding Duration
+                Holding Period
               </span>
-              <span className="text-[10px] text-ink-muted">Non-forced tracker</span>
+              <span className="text-[10px] text-ink-muted">Optional</span>
             </div>
             <div className="flex flex-wrap gap-1">
               {HOLDING_HORIZONS.map((m) => (
@@ -963,31 +987,13 @@ function TradeDeskInner() {
               />
             </div>
             <p className="text-[10px] text-ink-muted">
-              Tracks positional horizon progress — never auto-exits your shares.
+              For your own reference only.
             </p>
           </div>
         )}
 
-        {/* Quantity and optional planned SL / target */}
+        {/* Planned risk levels */}
         <div className="rounded-lg border border-subtle bg-elevated/60 p-2.5 space-y-2">
-          <div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                Quantity (Shares)
-              </label>
-              <input
-                type="number"
-                aria-label="Quantity in shares"
-                min="1"
-                step="1"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className="input-terminal num-mono w-full px-2.5 py-1.5 font-semibold"
-                required
-              />
-            </div>
-          </div>
-
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-[10px] text-ink-muted">
@@ -1068,67 +1074,11 @@ function TradeDeskInner() {
           </div>
         </div>
 
-        {/* Live NSE Charge & Tax Breakdown */}
-        <div className="rounded-lg border border-subtle bg-canvas p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-ink-secondary">
-              Simulated Charges Preview
-            </span>
-            {previewLoading ? (
-              <span className="text-[10px] text-ink-muted">Calculating...</span>
-            ) : (
-              preview && (
-                <FreshnessBadge tier={preview.data_freshness} source={preview.data_source} compact />
-              )
-            )}
+        {/* Optional trade notes */}
+        <div className="rounded-lg border border-subtle bg-elevated/40 p-2.5">
+          <div className="text-[11px] font-semibold text-ink-secondary">
+            Trade Notes (Optional)
           </div>
-
-          {previewError && (
-            <div className="text-[11px] text-amber-400">{previewError}</div>
-          )}
-
-          {preview && (
-            <>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] num-mono">
-                <span className="text-ink-muted">Est. Fill Price</span>
-                <span className="text-right text-ink-primary">
-                  {formatINR(preview.estimated_fill_price)}
-                </span>
-                <span className="text-ink-muted">Order Turnover</span>
-                <span className="text-right text-ink-primary">
-                  {formatINR(preview.gross_value)}
-                </span>
-                <span className="text-ink-muted">Brokerage + STT + GST</span>
-                <span className="text-right text-amber-400">
-                  {formatINR(preview.charges.total)}
-                </span>
-                <span className="font-semibold text-ink-primary">Net Cash Impact</span>
-                <span
-                  className={cn(
-                    "text-right font-bold",
-                    toNum(preview.net_cash_impact) < 0 ? "text-rose-400" : "text-emerald-400"
-                  )}
-                >
-                  {formatINR(preview.net_cash_impact)}
-                </span>
-              </div>
-
-              {preview.warnings.length > 0 && (
-                <div className="mt-1 space-y-1 rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[10px] text-amber-300">
-                  {preview.warnings.map((w, idx) => (
-                    <div key={idx}>• {w}</div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Investment Thesis & Positional Journal Capture */}
-        <details className="rounded-lg border border-subtle bg-elevated/40 p-2.5">
-          <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-secondary hover:text-ink-primary">
-            Positional Thesis & Psychology Journal (Optional)
-          </summary>
           <div className="mt-2.5 space-y-2">
             <select
               aria-label="Link strategy"
@@ -1230,7 +1180,78 @@ function TradeDeskInner() {
               })}
             </div>
           </div>
+        </div>
+          </div>
         </details>
+
+        {softRiskWarnings.length > 0 && !riskWarningsDismissed && (
+          <div
+            title={softRiskWarnings.join(" ")}
+            className="flex items-center justify-between gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-300"
+          >
+            <span className="truncate">
+              Risk note: {softRiskWarnings[0]}
+              {softRiskWarnings.length > 1 ? ` (+${softRiskWarnings.length - 1})` : ""}
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss risk warning"
+              onClick={() => setRiskWarningsDismissed(true)}
+              className="shrink-0 rounded-full p-0.5 hover:bg-amber-500/20"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+        <div className="rounded-lg border border-subtle bg-canvas px-2.5 py-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <button
+              type="button"
+              title="Estimated order turnover plus fees, based on the current price and order settings."
+              onClick={() => setChargeBreakdownOpen((open) => !open)}
+              aria-expanded={chargeBreakdownOpen}
+              className="text-left font-semibold text-ink-secondary hover:text-ink-primary"
+            >
+              {side === "BUY"
+                ? `Margin Required: ${formatINR(estimatedRequiredCash)} (incl. ${formatINR(estimatedFees)} fees)`
+                : `Estimated Proceeds: ${formatINR(preview?.net_cash_impact)} (after ${formatINR(estimatedFees)} fees)`}
+            </button>
+            {previewLoading && (
+              <span className="shrink-0 text-[10px] text-ink-muted">Updating</span>
+            )}
+            {preview && (
+              <FreshnessBadge
+                tier={preview.data_freshness}
+                source={preview.data_source}
+                compact
+              />
+            )}
+          </div>
+          {chargeBreakdownOpen && preview && (
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 border-t border-subtle pt-2 text-[10px] num-mono">
+              <span className="text-ink-muted">Estimated Fill</span>
+              <span className="text-right text-ink-primary">
+                {formatINR(preview.estimated_fill_price)}
+              </span>
+              <span className="text-ink-muted">Turnover</span>
+              <span className="text-right text-ink-primary">
+                {formatINR(preview.gross_value)}
+              </span>
+              <span className="text-ink-muted">Fees</span>
+              <span className="text-right text-amber-400">
+                {formatINR(estimatedFees)}
+              </span>
+              <span className="text-ink-muted">Net Cash Impact</span>
+              <span className="text-right font-semibold text-ink-primary">
+                {formatINR(preview.net_cash_impact)}
+              </span>
+            </div>
+          )}
+          {previewError && (
+            <div className="mt-1 text-[10px] text-amber-400">{previewError}</div>
+          )}
+        </div>
 
         <ErrorBanner error={orderError} />
 
@@ -1244,15 +1265,31 @@ function TradeDeskInner() {
               <OrderStatusBadge status={placedOrder.status} />
             </div>
             <div className="mt-1 num-mono text-[11px] text-ink-secondary">
-              Filled {toNum(placedOrder.filled_quantity)} / {toNum(placedOrder.quantity)} · Key #
-              {placedOrder.idempotency_key.slice(0, 8)}
+              Filled {toNum(placedOrder.filled_quantity)} / {toNum(placedOrder.quantity)}
             </div>
           </div>
         )}
 
+        <div className="flex items-center justify-between rounded-md border border-subtle bg-elevated/50 px-2.5 py-1.5 text-[11px]">
+          <span className="text-ink-muted">Available Cash</span>
+          <span className="num-mono font-semibold text-ink-primary">
+            {formatINR(availableCash)}
+          </span>
+        </div>
+        {reservedCash > 0 && (
+          <p className="-mt-2 px-1 text-[10px] text-ink-muted">
+            {formatINR(reservedCash)} is reserved for open buy orders.
+          </p>
+        )}
+
         <button
           type="submit"
-          disabled={placingOrder || !activePortfolioId}
+          disabled={
+            placingOrder ||
+            !activePortfolioId ||
+            insufficientCash ||
+            (side === "BUY" && entryPriceRef <= 0)
+          }
           className={cn(
             "w-full rounded-md py-2.5 text-xs font-bold tracking-wide transition disabled:opacity-50",
             side === "BUY"
@@ -1262,14 +1299,13 @@ function TradeDeskInner() {
         >
           {placingOrder
             ? "Submitting Virtual Order..."
-            : `${side} ${quantity || 0} ${selectedSymbol} (${segment} · ${orderType})`}
+            : insufficientCash
+              ? `Insufficient Cash (Max: ${maxAffordableShares} shares)`
+              : `${side} ${quantity || 0} ${selectedSymbol}`}
         </button>
 
-        <div className="flex items-center justify-between text-[10px] text-ink-muted">
-          <span className="font-mono">
-            Key: {idempotencyKey ? idempotencyKey.slice(0, 12) : "..."}
-          </span>
-          <span>Paper Execution · ₹0 Real Capital</span>
+        <div className="text-center text-[10px] text-ink-muted">
+          Paper Execution · ₹0 Real Capital
         </div>
       </form>
     );
@@ -1277,105 +1313,6 @@ function TradeDeskInner() {
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      {/* Left Symbol Rail (Draggable Pane) */}
-      <section
-        draggable
-        onDragStart={(e) => {
-          setDragPanel("watchlist");
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", "watchlist");
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (dragPanel && dragPanel !== "watchlist") setOverPanel("watchlist");
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          handlePanelDrop("watchlist");
-        }}
-        onDragEnd={() => {
-          setDragPanel(null);
-          setOverPanel(null);
-        }}
-        style={{
-          order: Math.max(1, preferences.desk_panel_order.indexOf("watchlist") + 1),
-        }}
-        className={cn(
-          "group panel flex flex-col p-3 xl:col-span-3 xl:max-h-[calc(100vh-140px)] transition",
-          overPanel === "watchlist" && "ring-2 ring-brand",
-          dragPanel === "watchlist" && "opacity-60"
-        )}
-      >
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-            <span
-              title="Drag panel to rearrange Trade Terminal"
-              className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80 active:cursor-grabbing"
-            >
-              <GripVertical className="h-3.5 w-3.5" />
-            </span>
-            NSE / BSE Universe
-          </h2>
-          <Link href="/watchlist" className="text-[10px] font-medium text-brand hover:underline">
-            My Watchlists →
-          </Link>
-        </div>
-
-        <div className="relative mb-2">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-muted" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search symbol, sector, NIFTY..."
-            className="input-terminal w-full py-1.5 pl-8 pr-2.5 text-xs"
-          />
-        </div>
-
-        {searching && (
-          <div className="mb-1.5 text-[10px] text-ink-muted">Searching catalog...</div>
-        )}
-
-        <div className="flex-1 space-y-1 overflow-y-auto pr-0.5 max-h-[300px] xl:max-h-none">
-          {searchResults.map((item) => {
-            const active = item.symbol === selectedSymbol;
-            return (
-              <button
-                key={`${item.exchange}:${item.symbol}`}
-                type="button"
-                onClick={() => {
-                  setSelectedSymbol(item.symbol);
-                  setSelectedExchange(item.exchange);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left transition",
-                  active
-                    ? "border-brand/50 bg-brand/10"
-                    : "border-transparent bg-elevated/40 hover:border-subtle hover:bg-elevated"
-                )}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs font-semibold text-ink-primary">
-                      {item.symbol}
-                    </span>
-                    <span className="rounded bg-canvas px-1 text-[9px] text-ink-muted">
-                      {item.exchange}
-                    </span>
-                  </div>
-                  <div className="truncate text-[10px] text-ink-muted">
-                    {item.company_name}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[9px] text-ink-secondary">
-                  {item.sector}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {/* Center Stock Telemetry + Interactive TradingView Chart (Draggable Pane) */}
       <section
         draggable
@@ -1400,7 +1337,7 @@ function TradeDeskInner() {
           order: Math.max(1, preferences.desk_panel_order.indexOf("chart") + 1),
         }}
         className={cn(
-          "group space-y-3 xl:col-span-5 rounded-lg transition",
+          "group space-y-3 xl:col-span-8 rounded-lg transition",
           overPanel === "chart" && "ring-2 ring-brand",
           dragPanel === "chart" && "opacity-60"
         )}
@@ -1413,7 +1350,7 @@ function TradeDeskInner() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
-                  title="Drag panel to rearrange Trade Terminal"
+                  title="Drag panel to rearrange Paper Trading"
                   className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:w-3.5 group-hover:opacity-80 active:cursor-grabbing"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
@@ -1933,7 +1870,7 @@ function TradeDeskInner() {
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-ink-primary">
                 <Activity className="h-4 w-4 text-brand" />
-                Quick Trade Sheet · {selectedSymbol}
+                Place Order · {selectedSymbol}
               </div>
               <button
                 type="button"
@@ -1956,7 +1893,7 @@ export default function DeskPage() {
     <Suspense
       fallback={
         <div className="panel p-8 text-center text-xs text-ink-muted">
-          Initializing Positional Trade Terminal...
+          Loading Paper Trading...
         </div>
       }
     >

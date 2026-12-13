@@ -150,7 +150,7 @@ export default function WatchlistPage() {
         <div>
           <h1 className="flex items-center gap-2 text-base font-bold text-ink-primary">
             <Star className="h-4 w-4 text-amber-400" />
-            Positional Watchlists
+            Watchlists
           </h1>
           <p className="text-[11px] text-ink-muted">
             Organize custom lists, reorder priority candidates, track live quotes &amp; jump directly into TradingView charts

@@ -5,11 +5,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Vijay TradeLab — Positional & Swing Paper Trading Terminal",
+    default: "Vijay TradeLab — Paper Trading",
     template: "%s | Vijay TradeLab",
   },
   description:
-    "Institutional-grade NSE/BSE virtual paper trading terminal for positional & swing investors: interactive charts, holding duration tracker, permanent multi-year trade history, backtester, and trading journal.",
+    "Practice buying and selling NSE/BSE stocks with virtual funds, market and limit orders, and a clear portfolio overview.",
   icons: {
     icon: "/icon.svg",
     apple: "/apple-icon.svg",

@@ -1,14 +1,15 @@
-"""Market data fetching (yfinance + optional nselib), stock catalog, and ECharts/Plotly specs."""
+"""Market data fetching from NSE's public feed and ECharts/Plotly chart specs."""
 
 from __future__ import annotations
 
-import importlib.util
+import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 from plotly.subplots import make_subplots
 
 from core.db import IST
@@ -68,31 +69,63 @@ POPULAR_NSE_STOCKS: list[str] = [
 ]
 
 INTERVAL_ALLOWED_PERIODS: dict[str, tuple[str, ...]] = {
-    "1m": ("1d", "5d"),
-    "5m": ("1d", "5d", "1mo"),
-    "15m": ("5d", "1mo"),
-    "1h": ("5d", "1mo", "3mo", "6mo"),
     "1d": ("1mo", "3mo", "6mo", "1y", "2y"),
     "1wk": ("6mo", "1y", "2y", "5y"),
 }
 
 DEFAULT_PERIOD_FOR_INTERVAL: dict[str, str] = {
-    "1m": "5d",
-    "5m": "5d",
-    "15m": "1mo",
-    "1h": "1mo",
     "1d": "6mo",
     "1wk": "1y",
 }
 
+_NSE_BASE_URL = "https://www.nseindia.com"
+_NSE_SESSION = requests.Session()
+_NSE_SESSION.headers.update(
+    {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.nseindia.com/",
+    }
+)
+_NSE_LOCK = threading.RLock()
+_NSE_SESSION_INITIALIZED = False
 
-def has_nselib() -> bool:
-    """Return True if optional nselib package is installed."""
-    return importlib.util.find_spec("nselib") is not None
+
+def _nse_get_json(path: str, params: dict[str, str]) -> dict[str, Any]:
+    """Fetch a public NSE API response with the cookie session its site requires."""
+    global _NSE_SESSION_INITIALIZED
+    with _NSE_LOCK:
+        if not _NSE_SESSION_INITIALIZED:
+            response = _NSE_SESSION.get(f"{_NSE_BASE_URL}/", timeout=12)
+            response.raise_for_status()
+            _NSE_SESSION_INITIALIZED = True
+        response = _NSE_SESSION.get(
+            f"{_NSE_BASE_URL}{path}",
+            params=params,
+            timeout=12,
+        )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("NSE public feed returned an invalid response.")
+    return payload
+
+
+def _as_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
 
 
 def normalize_indian_symbol(raw_symbol: str) -> str:
-    """Normalize an Indian equity or index ticker for Yahoo Finance."""
+    """Normalize an Indian equity or index ticker."""
     cleaned = raw_symbol.strip().upper()
     if not cleaned:
         return ""
@@ -104,7 +137,7 @@ def normalize_indian_symbol(raw_symbol: str) -> str:
 
 
 def coerce_period_for_interval(interval: str, requested_period: str | None) -> str:
-    """Return a yfinance-safe period for the requested interval."""
+    """Return a supported historical period for the requested interval."""
     allowed = INTERVAL_ALLOWED_PERIODS.get(interval, ("6mo", "1y"))
     if requested_period in allowed:
         return requested_period
@@ -141,23 +174,53 @@ def normalize_ohlcv_df(df: pd.DataFrame) -> pd.DataFrame:
     return out.sort_index()
 
 
-def _try_nselib_last_price(symbol: str) -> float | None:
-    """Optional nselib quote fallback when installed and yfinance is unavailable."""
-    if not has_nselib() or not symbol.endswith(".NS"):
-        return None
-    try:
-        from nselib import capital_market  # type: ignore
-
-        bare = symbol[:-3]
-        data = capital_market.price_volume_and_deliverable_position_data(
-            symbol=bare, period="1W"
+def _fetch_nse_history(symbol: str, period: str) -> pd.DataFrame:
+    if not symbol.endswith(".NS"):
+        raise ValueError("NSE public historical data supports NSE-listed equities only.")
+    days_by_period = {
+        "1d": 1,
+        "5d": 7,
+        "1mo": 31,
+        "3mo": 93,
+        "6mo": 186,
+        "1y": 366,
+        "2y": 732,
+        "5y": 1830,
+        "max": 3650,
+    }
+    end_date = datetime.now(IST).date()
+    start_date = end_date - timedelta(days=days_by_period.get(period, 186))
+    payload = _nse_get_json(
+        "/api/historical/cm/equity",
+        {
+            "symbol": symbol[:-3],
+            "series": '["EQ"]',
+            "from": start_date.strftime("%d-%m-%Y"),
+            "to": end_date.strftime("%d-%m-%Y"),
+        },
+    )
+    rows = payload.get("data") or []
+    records: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        records.append(
+            {
+                "Open": row.get("CH_OPENING_PRICE"),
+                "High": row.get("CH_TRADE_HIGH_PRICE"),
+                "Low": row.get("CH_TRADE_LOW_PRICE"),
+                "Close": row.get("CH_CLOSING_PRICE"),
+                "Volume": row.get("CH_TOT_TRADED_QTY", 0),
+                "Timestamp": row.get("CH_TIMESTAMP"),
+            }
         )
-        if data is not None and not data.empty and "ClosePrice" in data.columns:
-            val = str(data["ClosePrice"].iloc[-1]).replace(",", "").strip()
-            return float(val)
-    except Exception:
-        return None
-    return None
+    if not records:
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+    data = pd.DataFrame.from_records(records).set_index("Timestamp")
+    data.index = pd.to_datetime(data.index, format="%d-%b-%Y", errors="coerce")
+    data = data.loc[~data.index.isna()]
+    data.index = pd.DatetimeIndex(data.index).tz_localize(IST)
+    return normalize_ohlcv_df(data)
 
 
 def fetch_ohlcv(
@@ -166,9 +229,7 @@ def fetch_ohlcv(
     interval: str = "15m",
     max_retries: int = 2,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Fetch OHLCV candles from yfinance with exponential backoff retries."""
-    import yfinance as yf
-
+    """Fetch daily OHLCV candles from the free NSE public endpoint."""
     norm_symbol = normalize_indian_symbol(symbol)
     if not norm_symbol:
         return pd.DataFrame(), {
@@ -182,11 +243,32 @@ def fetch_ohlcv(
     last_error = ""
     start = time.perf_counter()
 
+    if interval not in ("1d", "1wk"):
+        return pd.DataFrame(), {
+            "symbol": norm_symbol,
+            "period": safe_period,
+            "interval": interval,
+            "latency_ms": 0.0,
+            "source": "NSE_INDIA",
+            "error": (
+                "NSE public history is daily only; configure a broker or Twelve Data "
+                "for intraday candles."
+            ),
+        }
+
     for attempt in range(max_retries + 1):
         try:
-            ticker = yf.Ticker(norm_symbol)
-            raw = ticker.history(period=safe_period, interval=interval, auto_adjust=False)
-            df = normalize_ohlcv_df(raw)
+            df = _fetch_nse_history(norm_symbol, safe_period)
+            if interval == "1wk" and not df.empty:
+                df = df.resample("W-FRI").agg(
+                    {
+                        "Open": "first",
+                        "High": "max",
+                        "Low": "min",
+                        "Close": "last",
+                        "Volume": "sum",
+                    }
+                ).dropna(subset=["Close"])
             if not df.empty:
                 latency_ms = round((time.perf_counter() - start) * 1000.0, 1)
                 return df, {
@@ -194,7 +276,7 @@ def fetch_ohlcv(
                     "period": safe_period,
                     "interval": interval,
                     "latency_ms": latency_ms,
-                    "source": "yfinance",
+                    "source": "NSE_INDIA",
                     "error": "",
                 }
             last_error = f"No candle data returned for {norm_symbol}."
@@ -210,7 +292,7 @@ def fetch_ohlcv(
         "period": safe_period,
         "interval": interval,
         "latency_ms": latency_ms,
-        "source": "yfinance",
+        "source": "NSE_INDIA",
         "error": last_error or "Data fetch failed.",
     }
 
@@ -219,26 +301,31 @@ def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
     """Fetch latest price, daily change, day high/low, volume, and 20-EMA trend."""
     norm_symbol = normalize_indian_symbol(symbol)
     daily_df, daily_meta = fetch_ohlcv(norm_symbol, period="1mo", interval="1d", max_retries=1)
-    intraday_df, intra_meta = fetch_ohlcv(norm_symbol, period="5d", interval="5m", max_retries=1)
+    nse_quote: dict[str, Any] = {}
+    quote_error = ""
+    try:
+        if not norm_symbol.endswith(".NS"):
+            raise ValueError("NSE public quote endpoint supports NSE-listed equities only.")
+        nse_quote = _nse_get_json(
+            "/api/quote-equity",
+            {"symbol": norm_symbol[:-3]},
+        )
+    except Exception as exc:
+        quote_error = str(exc)
 
-    if daily_df.empty and intraday_df.empty:
-        nselib_ltp = _try_nselib_last_price(norm_symbol)
-        if nselib_ltp is not None:
-            return {
-                "symbol": norm_symbol,
-                "ltp": round(nselib_ltp, 2),
-                "prev_close": round(nselib_ltp, 2),
-                "change": 0.0,
-                "change_pct": 0.0,
-                "day_high": round(nselib_ltp, 2),
-                "day_low": round(nselib_ltp, 2),
-                "volume": 0,
-                "ema20": None,
-                "above_ema20": None,
-                "latency_ms": daily_meta.get("latency_ms", 0.0),
-                "source": "nselib",
-                "error": "",
-            }
+    price_info = nse_quote.get("priceInfo") or {}
+    day_range = price_info.get("intraDayHighLow") or {}
+    market_book = nse_quote.get("marketDeptOrderBook") or {}
+    trade_info = market_book.get("tradeInfo") or {}
+    if not isinstance(day_range, dict):
+        day_range = {}
+    if not isinstance(trade_info, dict):
+        trade_info = {}
+    latest = daily_df.iloc[-1] if not daily_df.empty else None
+    ltp_value = price_info.get("lastPrice")
+    if ltp_value is None and latest is not None:
+        ltp_value = latest["Close"]
+    if ltp_value is None:
         return {
             "symbol": norm_symbol,
             "ltp": None,
@@ -251,35 +338,45 @@ def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
             "ema20": None,
             "above_ema20": None,
             "latency_ms": daily_meta.get("latency_ms", 0.0),
-            "source": "unavailable",
-            "error": intra_meta.get("error") or daily_meta.get("error") or "No quote available.",
+            "source": "NSE_INDIA",
+            "error": quote_error or daily_meta.get("error") or "No quote available.",
         }
 
-    if not intraday_df.empty:
-        ltp = float(intraday_df["Close"].iloc[-1])
-        latest_date = intraday_df.index[-1].date()
-        same_day = intraday_df[intraday_df.index.date == latest_date]
-        day_high = float(same_day["High"].max())
-        day_low = float(same_day["Low"].min())
-        volume = int(same_day["Volume"].sum())
-        latency_ms = intra_meta.get("latency_ms", 0.0)
-    else:
-        ltp = float(daily_df["Close"].iloc[-1])
-        day_high = float(daily_df["High"].iloc[-1])
-        day_low = float(daily_df["Low"].iloc[-1])
-        volume = int(daily_df["Volume"].iloc[-1])
-        latency_ms = daily_meta.get("latency_ms", 0.0)
-
-    if len(daily_df) >= 2:
-        last_daily_date = daily_df.index[-1].date()
-        if not intraday_df.empty and last_daily_date < intraday_df.index[-1].date():
-            prev_close = float(daily_df["Close"].iloc[-1])
-        else:
-            prev_close = float(daily_df["Close"].iloc[-2])
-    elif not daily_df.empty:
-        prev_close = float(daily_df["Open"].iloc[-1])
-    else:
-        prev_close = float(intraday_df["Open"].iloc[0])
+    ltp = _as_float(ltp_value)
+    if ltp is None:
+        return {
+            "symbol": norm_symbol,
+            "ltp": None,
+            "prev_close": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "day_high": None,
+            "day_low": None,
+            "volume": 0,
+            "ema20": None,
+            "above_ema20": None,
+            "latency_ms": daily_meta.get("latency_ms", 0.0),
+            "source": "NSE_INDIA",
+            "error": "NSE public feed returned an invalid price.",
+        }
+    prev_close = _as_float(price_info.get("previousClose"))
+    if prev_close is None:
+        prev_close = (
+            daily_df["Close"].iloc[-2]
+            if len(daily_df) >= 2
+            else latest["Open"] if latest is not None else ltp
+        )
+    day_high = _as_float(day_range.get("max")) or (
+        float(latest["High"]) if latest is not None else ltp
+    )
+    day_low = _as_float(day_range.get("min")) or (
+        float(latest["Low"]) if latest is not None else ltp
+    )
+    try:
+        volume = int(float(trade_info.get("totalTradedVolume") or latest["Volume"]))
+    except (TypeError, ValueError):
+        volume = int(latest["Volume"]) if latest is not None else 0
+    latency_ms = daily_meta.get("latency_ms", 0.0)
 
     change = round(ltp - prev_close, 2)
     change_pct = round((change / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
@@ -315,30 +412,14 @@ def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
         "ema20": ema20,
         "above_ema20": above_ema20,
         "latency_ms": latency_ms,
-        "source": "yfinance",
+        "source": "NSE_INDIA",
         "error": "",
     }
 
 
 def fetch_candles_for_sl_check(symbol: str, opened_at_iso: str) -> pd.DataFrame:
-    """Fetch intraday (or daily fallback) candles covering the time since entry."""
-    try:
-        opened_dt = datetime.fromisoformat(opened_at_iso)
-        if opened_dt.tzinfo is None:
-            opened_dt = opened_dt.replace(tzinfo=IST)
-        age_days = max(0, (datetime.now(IST) - opened_dt.astimezone(IST)).days)
-    except ValueError:
-        age_days = 5
-
-    if age_days <= 4:
-        df, _ = fetch_ohlcv(symbol, period="5d", interval="5m", max_retries=1)
-        if not df.empty:
-            return df
-    if age_days <= 28:
-        df, _ = fetch_ohlcv(symbol, period="1mo", interval="15m", max_retries=1)
-        if not df.empty:
-            return df
-
+    """Fetch verified daily candles for stop checks."""
+    _ = opened_at_iso
     df, _ = fetch_ohlcv(symbol, period="1y", interval="1d", max_retries=1)
     return df
 
@@ -804,39 +885,48 @@ def is_indian_market_open(now_dt: datetime | None = None) -> tuple[bool, str]:
 
 
 def fetch_stock_fundamentals(symbol: str) -> dict[str, Any]:
-    """Fetch company fundamentals and 52-week range safely from yfinance."""
-    import yfinance as yf
-
+    """Fetch available quote metadata from NSE's free public endpoints."""
     norm = normalize_indian_symbol(symbol)
     if not norm:
         return {"symbol": "", "error": "Empty symbol"}
     try:
-        ticker = yf.Ticker(norm)
-        info = ticker.info or {}
-        fast = getattr(ticker, "fast_info", None)
-        ltp = info.get("currentPrice") or info.get("regularMarketPrice")
-        if ltp is None and fast is not None:
-            ltp = getattr(fast, "last_price", None)
-        w52_high = info.get("fiftyTwoWeekHigh") or (getattr(fast, "year_high", None) if fast else None)
-        w52_low = info.get("fiftyTwoWeekLow") or (getattr(fast, "year_low", None) if fast else None)
-        mcap = info.get("marketCap") or (getattr(fast, "market_cap", None) if fast else None)
-
-        div_yield = info.get("dividendYield")
-        roe = info.get("returnOnEquity")
+        if not norm.endswith(".NS"):
+            raise ValueError("NSE public metadata is available for NSE equities only.")
+        payload = _nse_get_json(
+            "/api/quote-equity",
+            {"symbol": norm[:-3], "section": "trade_info"},
+        )
+        price_info = payload.get("priceInfo") or {}
+        info = payload.get("info") or {}
+        industry = payload.get("industryInfo") or {}
+        security = payload.get("securityInfo") or {}
+        market_book = payload.get("marketDeptOrderBook") or {}
+        trade_info = market_book.get("tradeInfo") or {}
+        last_price = _as_float(price_info.get("lastPrice"))
+        week_range = price_info.get("weekHighLow") or {}
         return {
             "symbol": norm,
-            "company_name": info.get("shortName") or info.get("longName") or norm,
-            "sector": info.get("sector") or "Indian Equity",
-            "industry": info.get("industry") or "—",
-            "current_price": round(float(ltp), 2) if ltp is not None else None,
-            "market_cap": float(mcap) if mcap is not None else None,
-            "pe_ratio": round(float(info["trailingPE"]), 2) if info.get("trailingPE") else None,
-            "pb_ratio": round(float(info["priceToBook"]), 2) if info.get("priceToBook") else None,
-            "roe_pct": round(float(roe) * 100.0, 2) if roe is not None else None,
-            "dividend_yield_pct": round(float(div_yield) * 100.0, 2) if div_yield is not None else None,
-            "fifty_two_week_high": round(float(w52_high), 2) if w52_high is not None else None,
-            "fifty_two_week_low": round(float(w52_low), 2) if w52_low is not None else None,
-            "beta": round(float(info["beta"]), 2) if info.get("beta") is not None else None,
+            "company_name": info.get("companyName") or norm,
+            "sector": industry.get("sector") or "Indian Equity",
+            "industry": industry.get("industry") or industry.get("basicIndustry") or "—",
+            "current_price": round(last_price, 2) if last_price is not None else None,
+            "market_cap": _as_float(trade_info.get("marketCap")),
+            "pe_ratio": None,
+            "pb_ratio": None,
+            "roe_pct": None,
+            "dividend_yield_pct": None,
+            "fifty_two_week_high": (
+                round(_as_float(week_range["max"]), 2)
+                if _as_float(week_range.get("max")) is not None
+                else None
+            ),
+            "fifty_two_week_low": (
+                round(_as_float(week_range["min"]), 2)
+                if _as_float(week_range.get("min")) is not None
+                else None
+            ),
+            "beta": None,
+            "face_value": security.get("faceValue"),
             "error": "",
         }
     except Exception as exc:

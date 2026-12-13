@@ -20,12 +20,14 @@ export function AuthModal({
     accountSessionKind,
     profile,
     localAccounts,
+    refreshProfile,
+    refreshPortfolios,
     registerLocalAccount,
     loginLocalAccount,
     signOut,
   } = useWorkspace();
 
-  const [mode, setMode] = useState<"SIGNIN" | "REGISTER">("REGISTER");
+  const [mode, setMode] = useState<"SIGNIN" | "REGISTER">("SIGNIN");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -106,6 +108,11 @@ export function AuthModal({
       if (mode === "SIGNIN") {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        await Promise.all([
+          refreshProfile(),
+          refreshPortfolios(),
+        ]);
+        setPassword("");
         onClose();
       } else {
         const { error } = await sb.auth.signUp({
@@ -116,7 +123,19 @@ export function AuthModal({
           },
         });
         if (error) throw error;
-        setMsg("Account created. Check your inbox to confirm email or sign in.");
+        const { data } = await sb.auth.getSession();
+        if (data.session) {
+          await Promise.all([
+            refreshProfile(),
+            refreshPortfolios(),
+          ]);
+          setPassword("");
+          setMsg("Account created and signed in.");
+          onClose();
+        } else {
+          setPassword("");
+          setMsg("Account created. Check your inbox to confirm email or sign in.");
+        }
       }
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Supabase auth error.");

@@ -19,11 +19,6 @@ import httpx
 import pandas as pd
 
 try:
-    import yfinance as yf
-except ImportError:  # pragma: no cover - optional runtime fallback
-    yf = None  # type: ignore[assignment]
-
-try:
     import pyotp
 except ImportError:  # pragma: no cover - optional runtime fallback
     pyotp = None  # type: ignore[assignment]
@@ -34,6 +29,7 @@ except ImportError:  # pragma: no cover - optional runtime fallback
     SmartConnect = None  # type: ignore[assignment]
 
 from app.market_data.catalog import (
+    INDIAN_INDICES,
     get_catalog_entry,
     get_sector,
     normalize_symbol,
@@ -1462,29 +1458,43 @@ class TwelveDataProvider(BaseMarketDataProvider):
         return bars
 
 
-class YFinanceProvider(BaseMarketDataProvider):
-    """Zero-key primary delayed/historical NSE (.NS) & BSE (.BO) adapter using yfinance."""
+class NSEIndiaProvider(BaseMarketDataProvider):
+    """No-key delayed quote and EOD history adapter using NSE's public endpoints."""
 
-    provider_id = "YFINANCE"
-    label = "Yahoo Finance (yfinance)"
+    provider_id = "NSE_INDIA"
+    label = "NSE India Public Feed"
     freshness_tier = FreshnessTier.DELAYED
-    cost_label = "₹0 (Zero-Key Default)"
+    cost_label = "₹0 (NSE public data)"
 
-    _MAX_LOOKBACK_DAYS: dict[str, int] = {
-        "1m": 6,
-        "5m": 58,
-        "15m": 58,
-        "30m": 58,
-        "1h": 720,
+    _BASE_URL = "https://www.nseindia.com"
+    _HEADERS = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.nseindia.com/",
     }
 
+    def __init__(
+        self,
+        *,
+        client: Optional[httpx.Client] = None,
+        timeout: float = 12.0,
+    ) -> None:
+        self._client = client or httpx.Client(timeout=timeout, headers=self._HEADERS)
+        self._lock = threading.RLock()
+        self._session_initialized = False
+
     def is_configured(self) -> bool:
-        return yf is not None
+        return True
 
     def status_notes(self) -> str:
-        if not self.is_configured():
-            return "yfinance package is unavailable."
-        return "Zero-key NSE (.NS) / BSE (.BO) delayed intraday & EOD historical feed active."
+        return (
+            "No key required. NSE public equity/index quotes and end-of-day candles; "
+            "upstream throttling may apply. Intraday candles require a broker or Twelve Data."
+        )
 
     def resolve_candles_freshness(
         self,
@@ -1492,313 +1502,187 @@ class YFinanceProvider(BaseMarketDataProvider):
         end_date: Optional[date] = None,
     ) -> FreshnessTier:
         tf = validate_timeframe(timeframe)
-        today_ist = datetime.now(IST).date()
-        if tf in HISTORICAL_TIMEFRAMES or (end_date is not None and end_date < today_ist):
+        if tf != "1d":
+            raise MarketDataUnavailableError(
+                "NSE public history provides daily candles only; configure a broker or "
+                "Twelve Data for intraday candles.",
+                provider=self.provider_id,
+            )
+        if end_date is not None and end_date < datetime.now(IST).date():
             return FreshnessTier.EOD_HISTORICAL
         return FreshnessTier.DELAYED
 
-    @staticmethod
-    def _select_period(timeframe: str, limit: Optional[int]) -> str:
-        bars_needed = limit or 120
-        if timeframe == "1m":
-            return "5d"
-        if timeframe == "5m":
-            return "1mo" if bars_needed <= 1200 else "60d"
-        if timeframe in ("15m", "30m"):
-            return "1mo" if bars_needed <= 450 else "60d"
-        if timeframe == "1h":
-            return "6mo" if bars_needed <= 700 else "1y"
-        if timeframe == "1wk":
-            if bars_needed <= 105:
-                return "2y"
-            if bars_needed <= 270:
-                return "5y"
-            return "max"
-        if timeframe == "1mo":
-            return "5y" if bars_needed <= 60 else "max"
-        if bars_needed <= 220:
-            return "1y"
-        if bars_needed <= 520:
-            return "2y"
-        if bars_needed <= 1300:
-            return "5y"
-        return "max"
-
-    def _safe_fast_info(self, ticker: Any) -> dict[str, Any]:
-        info: dict[str, Any] = {}
-        try:
-            fi = getattr(ticker, "fast_info", None)
-            if fi is None:
-                return info
-            for key in (
-                "last_price",
-                "previous_close",
-                "regular_market_previous_close",
-                "open",
-                "day_high",
-                "day_low",
-                "last_volume",
-                "year_high",
-                "year_low",
-            ):
-                try:
-                    val = fi[key] if hasattr(fi, "__getitem__") else getattr(fi, key, None)
-                    if val is not None:
-                        info[key] = val
-                except Exception:
-                    continue
-        except Exception:
-            return {}
-        return info
-
-    def _quote_from_hist_and_fast(
+    def _get_json(
         self,
+        path: str,
         *,
-        clean_symbol: str,
-        effective_exchange: Exchange,
-        company_name: str,
-        hist: pd.DataFrame,
-        fast: Optional[dict[str, Any]] = None,
-    ) -> QuoteSnapshot:
-        fast = fast or {}
-        last_row = hist.iloc[-1] if not hist.empty else None
-        prev_row = hist.iloc[-2] if len(hist) >= 2 else None
-
-        mkt_status = get_indian_market_status()
-        is_market_open = bool(mkt_status["is_open"])
-
-        last_price = to_optional_price_decimal(fast.get("last_price")) if is_market_open else None
-        if last_price is None and last_row is not None:
-            last_price = to_optional_price_decimal(last_row["Close"])
-        if last_price is None:
-            last_price = to_optional_price_decimal(fast.get("last_price"))
-        if last_price is None:
-            raise MarketDataUnavailableError(
-                f"yfinance returned no valid price for {clean_symbol}.",
-                symbol=clean_symbol,
-                provider=self.provider_id,
-            )
-
-        prev_close = (
-            (to_optional_price_decimal(prev_row["Close"]) if prev_row is not None else None)
-            or to_optional_price_decimal(fast.get("previous_close"))
-            or to_optional_price_decimal(fast.get("regular_market_previous_close"))
-            or (to_optional_price_decimal(last_row["Open"]) if last_row is not None else None)
-            or last_price
-        )
-        day_open = (
-            (to_optional_price_decimal(last_row["Open"]) if last_row is not None else None)
-            or to_optional_price_decimal(fast.get("open"))
-            or last_price
-        )
-        day_high = (
-            (to_optional_price_decimal(last_row["High"]) if last_row is not None else None)
-            or to_optional_price_decimal(fast.get("day_high"))
-            or max(last_price, day_open)
-        )
-        day_low = (
-            (to_optional_price_decimal(last_row["Low"]) if last_row is not None else None)
-            or to_optional_price_decimal(fast.get("day_low"))
-            or min(last_price, day_open)
-        )
-
-        raw_vol = (last_row.get("Volume", None) if last_row is not None else None)
-        if raw_vol is None or pd.isna(raw_vol):
-            raw_vol = fast.get("last_volume")
-        volume = 0 if raw_vol is None or pd.isna(raw_vol) else max(0, int(float(raw_vol)))
-
-        week52_high = to_optional_price_decimal(fast.get("year_high"))
-        week52_low = to_optional_price_decimal(fast.get("year_low"))
-
-        if not hist.empty:
-            bar_ts = parse_ist_datetime(hist.index[-1])
-            today_ist = datetime.now(IST).date()
-            if is_market_open and bar_ts.date() == today_ist and fast.get("last_price") is not None:
-                quote_ts = datetime.now(IST)
-                tier = FreshnessTier.DELAYED
-            elif is_market_open and bar_ts.date() == today_ist:
-                quote_ts = datetime.now(IST)
-                tier = FreshnessTier.DELAYED
-            else:
-                quote_ts = bar_ts
-                tier = FreshnessTier.EOD_HISTORICAL
-        else:
-            quote_ts = datetime.now(IST)
-            tier = FreshnessTier.DELAYED if is_market_open else FreshnessTier.EOD_HISTORICAL
-
-        return self._build_quote(
-            clean_symbol=clean_symbol,
-            effective_exchange=effective_exchange,
-            company_name=company_name,
-            last_price=last_price,
-            prev_close=prev_close,
-            day_open=day_open,
-            day_high=day_high,
-            day_low=day_low,
-            volume=volume,
-            quote_ts=quote_ts,
-            week52_high=week52_high,
-            week52_low=week52_low,
-            freshness_tier=tier,
-        )
-
-    def get_quote(self, symbol: str, exchange: Exchange = Exchange.NSE) -> QuoteSnapshot:
-        if yf is None:
-            raise MarketDataUnavailableError(
-                "yfinance package is not installed.",
-                symbol=symbol,
-                provider=self.provider_id,
-            )
-
-        clean_symbol, yahoo_symbol, company_name = normalize_symbol(symbol, exchange)
-        effective_exchange = resolve_exchange(symbol, exchange)
-        is_market_open = bool(get_indian_market_status()["is_open"])
-
+        params: Optional[dict[str, str]] = None,
+        symbol: str,
+    ) -> dict[str, Any]:
         try:
-            ticker = yf.Ticker(yahoo_symbol)
-            raw_hist = ticker.history(period="5d", interval="1d", auto_adjust=False)
-            hist = normalize_ohlcv_dataframe(raw_hist, preferred_symbol=yahoo_symbol)
-            # Only fetch fast_info when market is open or if 1y/52w stats are missing and needed
-            fast = self._safe_fast_info(ticker) if (is_market_open or hist.empty) else {}
-        except Exception as exc:
+            with self._lock:
+                if not self._session_initialized:
+                    self._client.get(f"{self._BASE_URL}/")
+                    self._session_initialized = True
+                response = self._client.get(
+                    f"{self._BASE_URL}{path}",
+                    params=params,
+                    headers=self._HEADERS,
+                )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            from app.core.auth import redact_secrets
+
             raise MarketDataUnavailableError(
-                f"yfinance failed fetching quote for {yahoo_symbol}: {exc}",
-                symbol=clean_symbol,
+                f"NSE public feed request failed: {redact_secrets(str(exc))}",
+                symbol=symbol,
                 provider=self.provider_id,
             ) from exc
 
-        if hist.empty and not fast.get("last_price"):
-            try:
-                dl = yf.download(
-                    yahoo_symbol,
-                    period="5d",
-                    interval="1d",
-                    auto_adjust=False,
-                    progress=False,
-                )
-                hist = normalize_ohlcv_dataframe(dl, preferred_symbol=yahoo_symbol)
-            except Exception:
-                hist = pd.DataFrame()
-
-        return self._quote_from_hist_and_fast(
-            clean_symbol=clean_symbol,
-            effective_exchange=effective_exchange,
-            company_name=company_name,
-            hist=hist,
-            fast=fast,
-        )
-
-    def get_quotes_batch(
-        self, items: Sequence[tuple[str, Exchange]]
-    ) -> dict[tuple[str, str], QuoteSnapshot]:
-        """Fetch quotes for multiple symbols in one threaded yfinance batch call."""
-        if yf is None or not items:
-            return {}
-
-        resolved: list[tuple[str, Exchange, str, str]] = []
-        yahoo_to_keys: dict[str, list[tuple[str, Exchange, str]]] = {}
-        for raw_sym, exch in items:
-            clean_sym, yahoo_sym, company_name = normalize_symbol(raw_sym, exch)
-            eff_exch = resolve_exchange(raw_sym, exch)
-            resolved.append((clean_sym, eff_exch, yahoo_sym, company_name))
-            yahoo_to_keys.setdefault(yahoo_sym, []).append((clean_sym, eff_exch, company_name))
-
-        unique_yahoo = list(yahoo_to_keys.keys())
-        if len(unique_yahoo) == 1:
-            sym, exch, _, _ = resolved[0]
-            try:
-                return {(sym, exch.value): self.get_quote(sym, exch)}
-            except MarketDataUnavailableError:
-                return {}
-
-        try:
-            dl = yf.download(
-                unique_yahoo,
-                period="5d",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=False,
-                progress=False,
-                threads=True,
+        if not isinstance(payload, dict):
+            raise MarketDataUnavailableError(
+                "NSE public feed returned an invalid response.",
+                symbol=symbol,
+                provider=self.provider_id,
             )
-        except Exception:
-            return {}
+        return payload
 
-        out: dict[tuple[str, str], QuoteSnapshot] = {}
-        if dl is None or dl.empty:
-            return out
+    @staticmethod
+    def _require_nse(exchange: Exchange, symbol: str) -> None:
+        if exchange != Exchange.NSE:
+            raise MarketDataUnavailableError(
+                "NSE public feed does not provide BSE quotes; configure another provider.",
+                symbol=symbol,
+                provider="NSE_INDIA",
+            )
 
-        for yahoo_sym, meta_list in yahoo_to_keys.items():
-            try:
-                if isinstance(dl.columns, pd.MultiIndex):
-                    if yahoo_sym in dl.columns.get_level_values(0):
-                        sub_df = dl[yahoo_sym]
-                    elif yahoo_sym in dl.columns.get_level_values(1):
-                        sub_df = dl.xs(yahoo_sym, axis=1, level=1)
-                    else:
-                        continue
-                elif len(unique_yahoo) == 1:
-                    sub_df = dl
-                else:
-                    # Non-MultiIndex on multi-symbol yf.download is ambiguous; fetch individually cleanly
-                    for clean_sym, eff_exch, _ in meta_list:
-                        try:
-                            out[(clean_sym, eff_exch.value)] = self.get_quote(clean_sym, eff_exch)
-                        except MarketDataUnavailableError:
-                            continue
-                    continue
-                hist = normalize_ohlcv_dataframe(sub_df, preferred_symbol=yahoo_sym)
-                if hist.empty:
-                    continue
-                for clean_sym, eff_exch, company_name in meta_list:
-                    try:
-                        out[(clean_sym, eff_exch.value)] = self._quote_from_hist_and_fast(
-                            clean_symbol=clean_sym,
-                            effective_exchange=eff_exch,
-                            company_name=company_name,
-                            hist=hist,
-                            fast=None,
-                        )
-                    except MarketDataUnavailableError:
-                        continue
-            except Exception:
-                continue
-
-        return out
-
-    def _build_fetch_kwargs(
-        self,
-        tf: str,
-        start_date: Optional[date],
-        end_date: Optional[date],
-        limit: Optional[int],
-    ) -> dict[str, Any]:
-        if start_date is None and end_date is None:
-            return {
-                "period": self._select_period(tf, limit),
-                "interval": tf,
-                "auto_adjust": False,
-            }
-
-        today_ist = datetime.now(IST).date()
-        eff_end = end_date or today_ist
-        eff_start = start_date or (eff_end - timedelta(days=365))
-        if tf in self._MAX_LOOKBACK_DAYS:
-            min_allowed = today_ist - timedelta(days=self._MAX_LOOKBACK_DAYS[tf])
-            if eff_end < min_allowed:
+    def get_quote(self, symbol: str, exchange: Exchange = Exchange.NSE) -> QuoteSnapshot:
+        clean_symbol, _, company_name = normalize_symbol(symbol, exchange)
+        effective_exchange = resolve_exchange(symbol, exchange)
+        self._require_nse(effective_exchange, clean_symbol)
+        index = next(
+            (item for item in INDIAN_INDICES if item.symbol == clean_symbol),
+            None,
+        )
+        if index is not None or clean_symbol.startswith("^"):
+            if index is None or index.exchange != Exchange.NSE:
                 raise MarketDataUnavailableError(
-                    f"yfinance {tf} intraday history is only available within the last "
-                    f"{self._MAX_LOOKBACK_DAYS[tf]} days.",
+                    "NSE public index endpoint does not support this index symbol.",
+                    symbol=clean_symbol,
                     provider=self.provider_id,
                 )
-            eff_start = max(eff_start, min_allowed)
+            payload = self._get_json("/api/allIndices", symbol=clean_symbol)
+            rows = payload.get("data") or []
+            index_row = next(
+                (
+                    row
+                    for row in rows
+                    if isinstance(row, dict)
+                    and str(row.get("index") or "").strip().casefold()
+                    == index.name.casefold()
+                ),
+                None,
+            )
+            if index_row is None:
+                raise MarketDataUnavailableError(
+                    f"NSE public feed returned no quote for index {index.name}.",
+                    symbol=clean_symbol,
+                    provider=self.provider_id,
+                )
+            last_price = to_optional_price_decimal(
+                index_row.get("last") or index_row.get("lastPrice")
+            )
+            if last_price is None:
+                raise MarketDataUnavailableError(
+                    f"NSE public feed returned no valid last price for {index.name}.",
+                    symbol=clean_symbol,
+                    provider=self.provider_id,
+                )
+            previous_close = (
+                to_optional_price_decimal(index_row.get("previousClose")) or last_price
+            )
+            day_open = to_optional_price_decimal(index_row.get("open")) or last_price
+            return self._build_quote(
+                clean_symbol=clean_symbol,
+                effective_exchange=effective_exchange,
+                company_name=index.name,
+                last_price=last_price,
+                prev_close=previous_close,
+                day_open=day_open,
+                day_high=to_optional_price_decimal(index_row.get("high")) or last_price,
+                day_low=to_optional_price_decimal(index_row.get("low")) or last_price,
+                volume=0,
+                quote_ts=datetime.now(IST),
+                week52_high=to_optional_price_decimal(index_row.get("yearHigh")),
+                week52_low=to_optional_price_decimal(index_row.get("yearLow")),
+                freshness_tier=FreshnessTier.DELAYED,
+            )
 
-        return {
-            "start": eff_start.isoformat(),
-            "end": (eff_end + timedelta(days=1)).isoformat(),
-            "interval": tf,
-            "auto_adjust": False,
-        }
+        payload = self._get_json(
+            "/api/quote-equity",
+            params={"symbol": clean_symbol},
+            symbol=clean_symbol,
+        )
+        price_info = payload.get("priceInfo") or {}
+        if not isinstance(price_info, dict):
+            price_info = {}
+        last_price = to_optional_price_decimal(price_info.get("lastPrice"))
+        if last_price is None:
+            raise MarketDataUnavailableError(
+                f"NSE public feed returned no valid last price for {clean_symbol}.",
+                symbol=clean_symbol,
+                provider=self.provider_id,
+            )
+
+        previous_close = (
+            to_optional_price_decimal(price_info.get("previousClose")) or last_price
+        )
+        day_open = to_optional_price_decimal(price_info.get("open")) or last_price
+        day_range = price_info.get("intraDayHighLow") or {}
+        week_range = price_info.get("weekHighLow") or {}
+        market_book = payload.get("marketDeptOrderBook") or {}
+        trade_info = market_book.get("tradeInfo") or {}
+        if not isinstance(day_range, dict):
+            day_range = {}
+        if not isinstance(week_range, dict):
+            week_range = {}
+        if not isinstance(trade_info, dict):
+            trade_info = {}
+        try:
+            volume = max(
+                0,
+                int(float(trade_info.get("totalTradedVolume") or 0)),
+            )
+        except (TypeError, ValueError):
+            volume = 0
+
+        raw_ts = (
+            (payload.get("metadata") or {}).get("lastUpdateTime")
+            or payload.get("lastUpdateTime")
+            or datetime.now(IST)
+        )
+        quote_ts = parse_ist_datetime(raw_ts)
+        freshness = (
+            FreshnessTier.DELAYED
+            if quote_ts.date() == datetime.now(IST).date()
+            else FreshnessTier.EOD_HISTORICAL
+        )
+        return self._build_quote(
+            clean_symbol=clean_symbol,
+            effective_exchange=effective_exchange,
+            company_name=str((payload.get("info") or {}).get("companyName") or company_name),
+            last_price=last_price,
+            prev_close=previous_close,
+            day_open=day_open,
+            day_high=to_optional_price_decimal(day_range.get("max")) or last_price,
+            day_low=to_optional_price_decimal(day_range.get("min")) or last_price,
+            volume=volume,
+            quote_ts=quote_ts,
+            week52_high=to_optional_price_decimal(week_range.get("max")),
+            week52_low=to_optional_price_decimal(week_range.get("min")),
+            freshness_tier=freshness,
+        )
 
     def get_candles(
         self,
@@ -1809,44 +1693,65 @@ class YFinanceProvider(BaseMarketDataProvider):
         end_date: Optional[date] = None,
         limit: Optional[int] = None,
     ) -> list[CandleBar]:
-        if yf is None:
+        tf = validate_timeframe(timeframe)
+        self.resolve_candles_freshness(tf, end_date)
+        clean_symbol, _, _ = normalize_symbol(symbol, exchange)
+        effective_exchange = resolve_exchange(symbol, exchange)
+        self._require_nse(effective_exchange, clean_symbol)
+        if clean_symbol.startswith("^"):
             raise MarketDataUnavailableError(
-                "yfinance package is not installed.",
-                symbol=symbol,
+                "NSE public history endpoint does not support index symbols.",
+                symbol=clean_symbol,
                 provider=self.provider_id,
             )
 
-        tf = validate_timeframe(timeframe)
-        clean_symbol, yahoo_symbol, _ = normalize_symbol(symbol, exchange)
-        fetch_kwargs = self._build_fetch_kwargs(tf, start_date, end_date, limit)
-
-        try:
-            ticker = yf.Ticker(yahoo_symbol)
-            raw = ticker.history(**fetch_kwargs)
-        except Exception as exc:
-            raise MarketDataUnavailableError(
-                f"yfinance failed fetching {tf} candles for {yahoo_symbol}: {exc}",
-                symbol=clean_symbol,
-                provider=self.provider_id,
-            ) from exc
-
-        df = normalize_ohlcv_dataframe(raw, preferred_symbol=yahoo_symbol)
-        if df.empty:
-            try:
-                dl = yf.download(yahoo_symbol, progress=False, **fetch_kwargs)
-                df = normalize_ohlcv_dataframe(dl, preferred_symbol=yahoo_symbol)
-            except Exception:
-                df = pd.DataFrame()
-
-        bars = dataframe_to_candle_bars(
-            df,
-            start_date=start_date,
-            end_date=end_date,
-            limit=limit,
+        last_day = end_date or datetime.now(IST).date()
+        first_day = start_date or (
+            last_day - timedelta(days=max(365, (limit or 250) * 2))
         )
+        payload = self._get_json(
+            "/api/historical/cm/equity",
+            params={
+                "symbol": clean_symbol,
+                "series": '["EQ"]',
+                "from": first_day.strftime("%d-%m-%Y"),
+                "to": last_day.strftime("%d-%m-%Y"),
+            },
+            symbol=clean_symbol,
+        )
+        rows = payload.get("data") or []
+        bars: list[CandleBar] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                bar_ts = parse_ist_datetime(row.get("CH_TIMESTAMP"))
+                if start_date is not None and bar_ts.date() < start_date:
+                    continue
+                if end_date is not None and bar_ts.date() > end_date:
+                    continue
+                bars.append(
+                    CandleBar(
+                        ts=bar_ts,
+                        open=to_price_decimal(row.get("CH_OPENING_PRICE")),
+                        high=to_price_decimal(row.get("CH_TRADE_HIGH_PRICE")),
+                        low=to_price_decimal(row.get("CH_TRADE_LOW_PRICE")),
+                        close=to_price_decimal(row.get("CH_CLOSING_PRICE")),
+                        volume=max(
+                            0,
+                            int(float(str(row.get("CH_TOT_TRADED_QTY") or 0).replace(",", ""))),
+                        ),
+                    )
+                )
+            except (MarketDataUnavailableError, TypeError, ValueError):
+                continue
+
+        bars.sort(key=lambda bar: bar.ts)
+        if limit is not None and limit > 0:
+            bars = bars[-limit:]
         if not bars:
             raise MarketDataUnavailableError(
-                f"yfinance returned empty {tf} candles for {yahoo_symbol}.",
+                f"NSE public feed returned no daily candles for {clean_symbol}.",
                 symbol=clean_symbol,
                 provider=self.provider_id,
             )

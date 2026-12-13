@@ -29,9 +29,9 @@ from app.market_data.providers import (
     IST,
     MarketDataProvider,
     MarketDataUnavailableError,
+    NSEIndiaProvider,
     TwelveDataProvider,
     UpstoxProvider,
-    YFinanceProvider,
     get_indian_market_status,
     validate_timeframe,
 )
@@ -136,7 +136,7 @@ class MarketDataService:
                 ),
                 UpstoxProvider(access_token=self._settings.upstox_access_token),
                 TwelveDataProvider(api_key=self._settings.twelvedata_api_key),
-                YFinanceProvider(),
+                NSEIndiaProvider(),
             ]
 
         self._bar_cache_store = bar_cache_store
@@ -634,18 +634,6 @@ class MarketDataService:
 
         if not missing:
             return results
-
-        # Try provider-level batch download when YFinance is the active primary provider
-        configured = self._configured_providers()
-        if configured and isinstance(configured[0], YFinanceProvider) and len(missing) > 1:
-            try:
-                batch_quotes = configured[0].get_quotes_batch(missing)
-                for key, quote in batch_quotes.items():
-                    self._put_cache(self._quote_cache, key, quote, self._quote_ttl_seconds)
-                    results[key] = quote
-                missing = [(sym, exch) for sym, exch in missing if (sym, exch.value) not in results]
-            except Exception:
-                pass
 
         if missing:
             max_workers = min(6, len(missing))

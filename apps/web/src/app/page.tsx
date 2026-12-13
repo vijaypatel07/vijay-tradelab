@@ -4,20 +4,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowDownLeft,
-  ArrowUpRight,
-  BookOpen,
   CandlestickChart,
   CheckCircle2,
-  Clock,
-  Globe2,
   GripVertical,
   History,
   Play,
   Plus,
   RefreshCw,
   ShieldAlert,
-  Star,
   UserPlus,
   Wallet,
   X,
@@ -31,7 +25,6 @@ import {
   SegmentBadge,
   SideBadge,
 } from "@/components/FreshnessBadge";
-import { EquityCurveChart } from "@/components/LightweightChart";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -39,7 +32,6 @@ import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
   formatDateTimeIST,
-  formatHoldingDuration,
   formatINR,
   formatPct,
   formatSignedINR,
@@ -48,13 +40,9 @@ import {
 } from "@/lib/format";
 import { reorderItems } from "@/lib/workspacePrefs";
 import type {
-  JournalEntryRecord,
-  MarketOverviewResponse,
   OrderRecord,
-  PortfolioAnalyticsResponse,
   PortfolioWorkspaceResponse,
   PositionView,
-  WatchlistRecord,
 } from "@/types/api";
 
 export default function HomeDashboardPage() {
@@ -67,29 +55,24 @@ export default function HomeDashboardPage() {
     preferences,
     updatePreferences,
     setAuthModalOpen,
-    marketStatus,
   } = useWorkspace();
 
   const [dragSection, setDragSection] = useState<string | null>(null);
   const [overSection, setOverSection] = useState<string | null>(null);
 
   const [workspace, setWorkspace] = useState<PortfolioWorkspaceResponse | null>(null);
-  const [analytics, setAnalytics] = useState<PortfolioAnalyticsResponse | null>(null);
-  const [journals, setJournals] = useState<JournalEntryRecord[]>([]);
-  const [marketOverview, setMarketOverview] = useState<MarketOverviewResponse | null>(null);
-  const [watchlists, setWatchlists] = useState<WatchlistRecord[]>([]);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<unknown>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [ordersTab, setOrdersTab] = useState<"RESTING" | "ALL">("RESTING");
+  const [ordersTab, setOrdersTab] = useState<"RESTING" | "ALL">("ALL");
   const [createModalOpen, setCreateModalOpen] = useState(false);
 
   // Funds modal
   const [fundsModalOpen, setFundsModalOpen] = useState(false);
   const [fundsType, setFundsType] = useState<"DEPOSIT" | "WITHDRAW">("DEPOSIT");
   const [fundsAmount, setFundsAmount] = useState("25000");
-  const [fundsNote, setFundsNote] = useState("Positional SIP Allocation");
+  const [fundsNote, setFundsNote] = useState("Virtual cash top-up");
   const [fundsBusy, setFundsBusy] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [closingPositionId, setClosingPositionId] = useState<string | null>(null);
@@ -99,33 +82,13 @@ export default function HomeDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const ovPromise = quantApi.getMarketOverview().catch(() => null);
-      const wlPromise = quantApi.listWatchlists(true).catch(() => [] as WatchlistRecord[]);
-
       if (!activePortfolioId) {
-        const [ov, wls] = await Promise.all([ovPromise, wlPromise]);
-        setMarketOverview(ov);
-        setWatchlists(wls);
         setWorkspace(null);
-        setAnalytics(null);
-        setJournals([]);
         return;
       }
 
-      const [ws, an, jn, ov, wls] = await Promise.all([
-        quantApi.getPortfolioSummary(activePortfolioId),
-        quantApi.getAnalytics(activePortfolioId).catch(() => null),
-        quantApi
-          .listJournalEntries({ portfolio_id: activePortfolioId })
-          .catch(() => [] as JournalEntryRecord[]),
-        ovPromise,
-        wlPromise,
-      ]);
+      const ws = await quantApi.getPortfolioSummary(activePortfolioId);
       setWorkspace(ws);
-      setAnalytics(an);
-      setJournals(jn);
-      setMarketOverview(ov);
-      setWatchlists(wls);
     } catch (err) {
       setError(err);
     } finally {
@@ -141,7 +104,7 @@ export default function HomeDashboardPage() {
     setError(null);
     try {
       await createPortfolio({
-        name: "Positional Core Book",
+        name: "Paper Trading Account",
         market: "NSE",
         initial_capital: 100000,
         charge_profile: "NSE_CNC",
@@ -252,9 +215,8 @@ export default function HomeDashboardPage() {
               Welcome to Vijay TradeLab
             </h1>
             <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-ink-secondary">
-              Launch a ₹1,00,000+ virtual NSE/BSE positional portfolio built for chart-based trading,
-              multi-month holding horizon tracking, authentic Indian charge calculations, permanent
-              multi-year trade history, and look-ahead-free strategy backtesting.
+              Start with ₹1,00,000 in virtual funds and practice buying and selling NSE/BSE stocks
+              with live and delayed market prices.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -263,7 +225,7 @@ export default function HomeDashboardPage() {
                 className="inline-flex items-center gap-2 rounded-md bg-brand px-4 py-2 text-xs font-semibold text-slate-950 hover:opacity-90"
               >
                 <Plus className="h-4 w-4" />
-                Create ₹1,00,000 Virtual Portfolio
+                Create Paper Trading Account
               </button>
               <button
                 type="button"
@@ -284,15 +246,15 @@ export default function HomeDashboardPage() {
           </div>
           <div className="grid grid-cols-1 divide-y divide-subtle text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="p-4">
-              <div className="font-semibold text-ink-primary">Chart-Based Execution</div>
+              <div className="font-semibold text-ink-primary">Buy &amp; Sell</div>
               <p className="mt-1 text-ink-muted">
-                Place BUY &amp; SELL orders directly from TradingView charts with 2m–15m holding goal tracking.
+                Practice market and limit orders using virtual cash.
               </p>
             </div>
             <div className="p-4">
-              <div className="font-semibold text-ink-primary">Permanent Multi-Year Ledger</div>
+              <div className="font-semibold text-ink-primary">Track Your Portfolio</div>
               <p className="mt-1 text-ink-muted">
-                Every virtual fill and journal reflection persists permanently across months &amp; years.
+                Follow your available cash, holdings, and profit or loss.
               </p>
             </div>
             <div className="p-4">
@@ -323,8 +285,6 @@ export default function HomeDashboardPage() {
   const totalPnl = summary
     ? toNum(summary.realized_pnl) + toNum(summary.unrealized_pnl)
     : 0;
-  const topWatchlistItems = watchlists.flatMap((w) => w.items).slice(0, 6);
-
   function handleOverviewDrop(targetId: string) {
     if (dragSection && dragSection !== targetId) {
       const next = reorderItems(
@@ -372,10 +332,10 @@ export default function HomeDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-base font-bold tracking-tight text-ink-primary">
-            Home Overview {summary ? `· ${summary.name}` : ""}
+            Overview {summary ? `· ${summary.name}` : ""}
           </h1>
           <p className="text-[11px] text-ink-muted">
-            Positional equity telemetry, Indian market benchmarks, holdings horizon &amp; executions
+            Your virtual funds, holdings, and recent orders
           </p>
         </div>
 
@@ -405,57 +365,8 @@ export default function HomeDashboardPage() {
             className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
           >
             <CandlestickChart className="h-3.5 w-3.5" />
-            Open Trade Terminal
+            Paper Trading
           </Link>
-        </div>
-      </div>
-
-      {/* Live / Delayed Indian Benchmark Strip */}
-      <div className="panel p-2.5">
-        <div className="mb-2 flex items-center justify-between text-[11px]">
-          <span className="flex items-center gap-1.5 font-semibold text-ink-secondary">
-            <Globe2 className="h-3.5 w-3.5 text-brand" />
-            Indian Benchmark Indices
-            {marketStatus && (
-              <span className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-                {marketStatus.status} · {marketStatus.session_window}
-              </span>
-            )}
-          </span>
-          <Link href="/markets" className="font-medium text-brand hover:underline">
-            Full Market Overview →
-          </Link>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {(marketOverview?.indices ?? []).map((idx) => (
-            <Link
-              key={idx.symbol}
-              href={`/desk?symbol=${encodeURIComponent(idx.symbol)}&exchange=${idx.exchange}`}
-              className="rounded-md border border-subtle bg-elevated/60 px-2.5 py-2 transition hover:border-brand/50"
-            >
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="font-bold text-ink-primary">{idx.name}</span>
-                {idx.freshness_tier && <FreshnessBadge tier={idx.freshness_tier} compact />}
-              </div>
-              {idx.available && idx.last_price !== null && idx.last_price !== undefined ? (
-                <div className="mt-1 flex items-baseline justify-between gap-1 num-mono">
-                  <span className="text-xs font-bold text-ink-primary">
-                    {Number(idx.last_price).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[11px] font-semibold",
-                      toNum(idx.change_pct) >= 0 ? "text-emerald-400" : "text-rose-400"
-                    )}
-                  >
-                    {formatPct(idx.change_pct)}
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-1 text-[10px] text-ink-muted">Quote unavailable</div>
-              )}
-            </Link>
-          ))}
         </div>
       </div>
 
@@ -493,7 +404,7 @@ export default function HomeDashboardPage() {
 
       {loading && !workspace ? (
         <div className="space-y-4">
-          <CardGridSkeleton cards={4} />
+          <CardGridSkeleton cards={3} />
           <TableSkeleton rows={4} />
         </div>
       ) : null}
@@ -504,7 +415,7 @@ export default function HomeDashboardPage() {
           {...dragBind("kpis")}
           style={{ order: sectionOrder("kpis") }}
           className={cn(
-            "group grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-lg transition",
+            "group grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 rounded-lg transition",
             overSection === "kpis" && "ring-2 ring-brand p-1",
             dragSection === "kpis" && "opacity-60"
           )}
@@ -539,13 +450,13 @@ export default function HomeDashboardPage() {
 
           <div className="panel p-3.5">
             <div className="text-[11px] font-medium text-ink-muted">
-              Available Cash / Holdings Value
+              Available Cash
             </div>
             <div className="mt-1.5 num-mono text-xl font-bold text-ink-primary">
-              {formatINR(summary?.cash_balance)}
+              {formatINR(summary?.available_cash)}
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px]">
-              <span className="text-ink-muted">Invested Market Value</span>
+              <span className="text-ink-muted">Holdings Value</span>
               <span className="num-mono text-ink-secondary">
                 {formatINR(summary?.market_value)}
               </span>
@@ -574,122 +485,9 @@ export default function HomeDashboardPage() {
             </div>
           </div>
 
-          <div className="panel p-3.5">
-            <div className="text-[11px] font-medium text-ink-muted">
-              Win Rate &amp; Statutory Fees
-            </div>
-            <div className="mt-1.5 num-mono text-xl font-bold text-ink-primary">
-              {analytics ? `${toNum(analytics.metrics.win_rate_pct).toFixed(1)}%` : "0.0%"}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-[11px] num-mono">
-              <span className="text-ink-muted">
-                {analytics?.metrics.total_trades ?? 0} Closed
-              </span>
-              <span className="text-amber-400">
-                Fees {formatINR(summary?.total_fees_paid)}
-              </span>
-            </div>
-          </div>
         </div>
 
-        {/* Equity Curve & Watchlist / Movers Preview */}
-        <div
-          {...dragBind("equity_curve")}
-          style={{ order: sectionOrder("equity_curve") }}
-          className={cn(
-            "group grid grid-cols-1 gap-4 lg:grid-cols-12 rounded-lg transition",
-            overSection === "equity_curve" && "ring-2 ring-brand p-1",
-            dragSection === "equity_curve" && "opacity-60"
-          )}
-        >
-          <div className="panel p-4 lg:col-span-8">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <span
-                    title="Drag section to rearrange"
-                    className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80"
-                  >
-                    <GripVertical className="h-3.5 w-3.5" />
-                  </span>
-                  Virtual Equity Curve (INR)
-                </h2>
-                <p className="text-[11px] text-ink-muted">
-                  Mark-to-market portfolio curve across completed executions &amp; open holdings
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <Link href="/portfolio" className="text-[11px] font-medium text-brand hover:underline">
-                  Portfolio Details →
-                </Link>
-                <Link href="/analytics" className="text-[11px] font-medium text-brand hover:underline">
-                  Full Quant Analytics →
-                </Link>
-              </div>
-            </div>
-            <EquityCurveChart
-              points={analytics?.equity_curve ?? []}
-              primaryLabel="Portfolio Equity"
-              height={240}
-            />
-          </div>
-
-          {/* Watchlist Preview */}
-          <div className="panel p-4 lg:col-span-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                <Star className="h-3.5 w-3.5 text-amber-400" />
-                Watchlist Pulse
-              </h2>
-              <Link href="/watchlist" className="text-[11px] text-brand hover:underline">
-                Manage →
-              </Link>
-            </div>
-            {topWatchlistItems.length === 0 ? (
-              <div className="rounded border border-dashed border-subtle p-4 text-center text-xs text-ink-muted">
-                No stocks in your watchlist yet.{" "}
-                <Link href="/watchlist" className="text-brand underline">
-                  Add symbols
-                </Link>{" "}
-                to track live moves.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {topWatchlistItems.map((it) => (
-                  <Link
-                    key={`${it.symbol}-${it.id}`}
-                    href={`/desk?symbol=${encodeURIComponent(it.symbol)}&exchange=${it.exchange}`}
-                    className="flex items-center justify-between rounded-md border border-subtle bg-elevated/50 px-2.5 py-2 text-xs hover:border-brand/50"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-ink-primary">{it.symbol}</div>
-                      <div className="truncate text-[10px] text-ink-muted">
-                        {it.company_name || it.sector}
-                      </div>
-                    </div>
-                    <div className="text-right num-mono">
-                      <div className="font-semibold text-ink-primary">
-                        {it.last_price ? formatINR(it.last_price) : "—"}
-                      </div>
-                      {it.change_pct !== null && it.change_pct !== undefined && (
-                        <div
-                          className={cn(
-                            "text-[10px] font-semibold",
-                            toNum(it.change_pct) >= 0 ? "text-emerald-400" : "text-rose-400"
-                          )}
-                        >
-                          {formatPct(it.change_pct)}
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Open Positional Holdings Table */}
+        {/* Active Holdings */}
         <div
           {...dragBind("positions")}
           style={{ order: sectionOrder("positions") }}
@@ -708,10 +506,10 @@ export default function HomeDashboardPage() {
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                 </span>
-                Open Positional Holdings ({positions.length})
+                Active Holdings ({positions.length})
               </h2>
               <p className="text-[11px] text-ink-muted">
-                Held duration, intended target horizon, live mark-to-market, and 1-click exit
+                Your current shares, market value, and profit or loss
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -722,21 +520,21 @@ export default function HomeDashboardPage() {
                 Charts →
               </Link>
               <Link href="/portfolio" className="text-[11px] font-medium text-brand hover:underline">
-                Investment Thesis Tracker →
+                Portfolio Details →
               </Link>
               <Link href="/desk" className="text-[11px] font-medium text-brand hover:underline">
-                + New Position
+                + New Trade
               </Link>
             </div>
           </div>
 
           {positions.length === 0 ? (
             <div className="rounded-lg border border-dashed border-subtle p-6 text-center text-xs text-ink-muted">
-              No open holdings. Open the{" "}
+              No holdings yet. Open{" "}
               <Link href="/desk" className="font-semibold text-brand hover:underline">
-                Trade Terminal
+                Paper Trading
               </Link>{" "}
-              to build your first positional equity holding.
+              to place your first virtual trade.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -744,7 +542,7 @@ export default function HomeDashboardPage() {
                 <thead>
                   <tr className="border-b border-subtle text-[10px] uppercase tracking-wider text-ink-muted">
                     <th className="py-2 pr-3">Symbol</th>
-                    <th className="py-2 px-2">Duration &amp; Goal</th>
+                    <th className="py-2 px-2">Product</th>
                     <th className="py-2 px-2 text-right">Qty</th>
                     <th className="py-2 px-2 text-right">Avg Entry</th>
                     <th className="py-2 px-2 text-right">CMP</th>
@@ -756,10 +554,6 @@ export default function HomeDashboardPage() {
                 <tbody className="divide-y divide-subtle/70">
                   {positions.map((pos) => {
                     const unrl = toNum(pos.unrealized_pnl);
-                    const dur = formatHoldingDuration(
-                      pos.days_held,
-                      pos.intended_holding_months
-                    );
                     return (
                       <tr key={pos.id} className="hover:bg-elevated/50">
                         <td className="py-2.5 pr-3">
@@ -773,22 +567,8 @@ export default function HomeDashboardPage() {
                             {pos.sector} · <SegmentBadge segment={pos.segment} />
                           </div>
                         </td>
-                        <td className="py-2.5 px-2">
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-ink-primary">
-                            <Clock className="h-3 w-3 text-brand" />
-                            {dur.heldLabel}
-                          </div>
-                          {dur.targetLabel && (
-                            <div className="mt-1 w-28">
-                              <div className="h-1 w-full rounded-full bg-elevated">
-                                <div
-                                  className="h-1 rounded-full bg-brand"
-                                  style={{ width: `${dur.progressPct}%` }}
-                                />
-                              </div>
-                              <div className="text-[9px] text-ink-muted">{dur.statusText}</div>
-                            </div>
-                          )}
+                        <td className="py-2.5 px-2 text-[11px] text-ink-secondary">
+                          {pos.segment === "MIS" ? "Intraday" : pos.segment === "CNC" ? "Delivery" : "Custom"}
                         </td>
                         <td className="py-2.5 px-2 text-right num-mono">
                           {toNum(pos.quantity)}
@@ -840,12 +620,12 @@ export default function HomeDashboardPage() {
           )}
         </div>
 
-        {/* Orders + Recent Journal & Ledger */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12" style={{ order: sectionOrder("orders") }}>
+        {/* Open and Recent Orders */}
+        <div style={{ order: sectionOrder("orders") }}>
           <div
             {...dragBind("orders")}
             className={cn(
-              "group panel p-4 lg:col-span-7 rounded-lg transition",
+              "group panel p-4 rounded-lg transition",
               overSection === "orders" && "ring-2 ring-brand",
               dragSection === "orders" && "opacity-60"
             )}
@@ -859,7 +639,7 @@ export default function HomeDashboardPage() {
                   >
                     <GripVertical className="h-3.5 w-3.5" />
                   </span>
-                  Order Book &amp; Execution Log
+                  Orders
                 </h2>
                 <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[10px]">
                   <button
@@ -870,7 +650,7 @@ export default function HomeDashboardPage() {
                       ordersTab === "RESTING" ? "bg-brand text-slate-950" : "text-ink-secondary"
                     )}
                   >
-                    Resting ({restingOrders.length})
+                    Open ({restingOrders.length})
                   </button>
                   <button
                     type="button"
@@ -907,7 +687,7 @@ export default function HomeDashboardPage() {
             {shownOrders.length === 0 ? (
               <div className="rounded border border-dashed border-subtle p-5 text-center text-xs text-ink-muted">
                 {ordersTab === "RESTING"
-                  ? "No OPEN resting LIMIT / STOP / STOP_LIMIT orders."
+                  ? "No open orders."
                   : "No paper orders placed in this portfolio yet."}
               </div>
             ) : (
@@ -966,117 +746,6 @@ export default function HomeDashboardPage() {
             )}
           </div>
 
-          <div
-            {...dragBind("journal")}
-            style={{ order: sectionOrder("journal") }}
-            className={cn(
-              "group panel p-4 lg:col-span-5 space-y-4 rounded-lg transition",
-              overSection === "journal" && "ring-2 ring-brand",
-              dragSection === "journal" && "opacity-60"
-            )}
-          >
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <BookOpen className="h-3.5 w-3.5 text-brand" />
-                  Recent Trade Reflections
-                </h2>
-                <Link href="/journal" className="text-[11px] text-brand hover:underline">
-                  Calendar &amp; Journal →
-                </Link>
-              </div>
-              {journals.length === 0 ? (
-                <p className="text-xs text-ink-muted">
-                  Attach a thesis on any BUY or SELL order in Trade Terminal to build your decision archive.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {journals.slice(0, 3).map((je) => (
-                    <div
-                      key={je.id}
-                      className="rounded-md border border-subtle bg-elevated/60 p-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <SideBadge side={je.side} />
-                          <span className="font-mono font-semibold text-ink-primary">
-                            {je.symbol}
-                          </span>
-                          <span className="rounded bg-canvas px-1.5 py-0.5 text-[10px] text-ink-muted">
-                            {je.emotional_state}
-                          </span>
-                        </div>
-                        {je.realized_net_pnl !== null && je.realized_net_pnl !== undefined && (
-                          <span
-                            className={cn(
-                              "num-mono font-semibold",
-                              toNum(je.realized_net_pnl) >= 0 ? "text-emerald-400" : "text-rose-400"
-                            )}
-                          >
-                            {formatSignedINR(je.realized_net_pnl)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] text-ink-secondary">
-                        {je.thesis || je.entry_reason || je.exit_reflection || "No note recorded."}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-subtle pt-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  Virtual Cash Ledger
-                </h3>
-                <span className="text-[10px] text-ink-muted">
-                  Last {Math.min(5, workspace?.ledger.length ?? 0)}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-[11px]">
-                {(workspace?.ledger ?? []).slice(0, 5).map((item) => {
-                  const credit =
-                    item.entry_type === "INITIAL" ||
-                    item.entry_type === "DEPOSIT" ||
-                    item.entry_type === "TRADE_CREDIT" ||
-                    item.entry_type === "RESET";
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between rounded border border-subtle/60 bg-elevated/40 px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {credit ? (
-                          <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        ) : (
-                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-ink-primary">
-                            {item.note || item.entry_type}
-                          </div>
-                          <div className="text-[10px] text-ink-muted">
-                            {formatDateTimeIST(item.created_at)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right num-mono shrink-0">
-                        <div className={credit ? "text-emerald-400" : "text-rose-400"}>
-                          {credit ? "+" : "-"}
-                          {formatINR(item.amount)}
-                        </div>
-                        <div className="text-[10px] text-ink-muted">
-                          Bal: {formatINR(item.balance_after)}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 

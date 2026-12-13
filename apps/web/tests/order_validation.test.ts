@@ -11,6 +11,10 @@ import {
   toNum,
   validateOrderInput,
 } from "@/lib/format";
+import {
+  estimateBuyCashRequired,
+  estimateMaxAffordableShares,
+} from "@/lib/orderAffordability";
 
 describe("toNum", () => {
   it("parses backend Decimal strings and numbers safely with fallback guards", () => {
@@ -175,6 +179,54 @@ describe("validateOrderInput", () => {
   });
 });
 
+describe("order affordability", () => {
+  it("finds the largest affordable quantity including delivery fees", () => {
+    const max = estimateMaxAffordableShares({
+      availableCash: 10_000,
+      referencePrice: 1_000,
+      segment: "CNC",
+      exchange: "NSE",
+    });
+
+    expect(max).toBe(9);
+    expect(
+      estimateBuyCashRequired({
+        quantity: max,
+        fillPrice: 1_000,
+        segment: "CNC",
+        exchange: "NSE",
+      })
+    ).toBeLessThanOrEqual(10_000);
+    expect(
+      estimateBuyCashRequired({
+        quantity: max + 1,
+        fillPrice: 1_000,
+        segment: "CNC",
+        exchange: "NSE",
+      })
+    ).toBeGreaterThan(10_000);
+  });
+
+  it("accounts for MIS brokerage and returns zero when one share is unaffordable", () => {
+    expect(
+      estimateBuyCashRequired({
+        quantity: 100,
+        fillPrice: 1_000,
+        segment: "MIS",
+        exchange: "NSE",
+      })
+    ).toBeGreaterThan(100_000);
+    expect(
+      estimateMaxAffordableShares({
+        availableCash: 500,
+        referencePrice: 1_000,
+        segment: "CNC",
+        exchange: "NSE",
+      })
+    ).toBe(0);
+  });
+});
+
 describe("R:R helpers", () => {
   it("computes Risk:Reward ratios for valid and invalid BUY/SELL setups", () => {
     expect(calculateRiskReward("BUY", 1000, 980, 1060)).toEqual({
@@ -183,7 +235,6 @@ describe("R:R helpers", () => {
       ratio: 3,
       isValid: true,
     });
-
     expect(calculateRiskReward("SELL", 1000, 1020, 950)).toEqual({
       riskPerShare: 20,
       rewardPerShare: 50,

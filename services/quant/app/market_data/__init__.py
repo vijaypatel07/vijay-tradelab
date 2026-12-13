@@ -14,9 +14,9 @@ from app.market_data.providers import (
     BaseMarketDataProvider,
     MarketDataProvider,
     MarketDataUnavailableError,
+    NSEIndiaProvider,
     TwelveDataProvider,
     UpstoxProvider,
-    YFinanceProvider,
 )
 from app.market_data.service import (
     BarCacheStore,
@@ -35,11 +35,11 @@ __all__ = [
     "MarketDataProvider",
     "MarketDataService",
     "MarketDataUnavailableError",
+    "NSEIndiaProvider",
     "NSE_STOCK_CATALOG",
     "SaveBarsCallback",
     "TwelveDataProvider",
     "UpstoxProvider",
-    "YFinanceProvider",
     "compute_indicators",
     "get_catalog_entry",
     "get_sector",

@@ -89,6 +89,8 @@ def test_multi_user_auth_and_portfolio_isolation(db_file: Path) -> None:
 
     with pytest.raises(ValueError):
         create_user(db_file, "alice", "anotherpw")
+    with pytest.raises(ValueError, match="Password must be at least 4 characters"):
+        create_user(db_file, "shortpw", "123")
 
     execute_buy(db_file, alice["id"], "RELIANCE.NS", 10, 2500.0, strategy_tag="Breakout")
     add_to_watchlist(db_file, alice["id"], "TATAMOTORS.NS")
@@ -505,7 +507,7 @@ def test_market_data_helpers_and_chart_specs() -> None:
     assert normalize_indian_symbol("NIFTY 50") == "^NSEI"
     assert normalize_indian_symbol("BANK NIFTY") == "^NSEBANK"
 
-    assert coerce_period_for_interval("5m", "1y") == "5d"
+    assert coerce_period_for_interval("1wk", "5y") == "5y"
     assert coerce_period_for_interval("1d", "6mo") == "6mo"
 
     idx = pd.date_range("2026-12-03 09:15", periods=5, freq="15min")

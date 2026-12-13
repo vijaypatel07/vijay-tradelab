@@ -470,7 +470,7 @@ def _close_position(
 def run_backtest(
     request: BacktestRunRequest,
     bars_by_symbol: dict[str, list[CandleBar]],
-    data_source: str = "YFINANCE",
+    data_source: str = "NSE_INDIA",
 ) -> BacktestRunResult:
     """Execute a strict look-ahead-free sequential backtest across NSE symbols.
 

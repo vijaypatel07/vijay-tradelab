@@ -522,7 +522,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
         const nextUid = session?.user?.id ?? null;
         setUserEmail(session?.user?.email ?? null);
-        if (event === "SIGNED_OUT" || nextUid !== lastSupabaseUserIdRef.current) {
+        if (
+          event === "SIGNED_IN" ||
+          event === "SIGNED_OUT" ||
+          nextUid !== lastSupabaseUserIdRef.current
+        ) {
           lastSupabaseUserIdRef.current = nextUid;
           void hydrateAfterAccountSwitch();
         }

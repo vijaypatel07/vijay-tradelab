@@ -47,17 +47,14 @@ import type {
 } from "@/types/api";
 
 const DESK_PANEL_LABELS: Record<string, string> = {
-  watchlist: "NSE Marketwatch",
   chart: "Stock Telemetry & Chart",
-  order_ticket: "Order Ticket & Thesis",
+  order_ticket: "Order Ticket",
 };
 
 const OVERVIEW_PANEL_LABELS: Record<string, string> = {
-  kpis: "KPI Telemetry Strip",
-  equity_curve: "Portfolio Equity Curve",
+  kpis: "Portfolio Summary",
   positions: "Active Holdings",
-  orders: "Order Book",
-  journal: "Journal Feed & Funds Ledger",
+  orders: "Orders",
 };
 
 export default function SettingsPage() {
@@ -918,7 +915,7 @@ export default function SettingsPage() {
                       type="button"
                       onClick={() =>
                         void updatePreferences({
-                          desk_panel_order: ["order_ticket", "chart", "watchlist"],
+                          desk_panel_order: ["order_ticket", "chart"],
                         })
                       }
                       className="rounded border border-subtle bg-canvas px-1.5 py-0.5 hover:border-brand/50"
@@ -929,7 +926,7 @@ export default function SettingsPage() {
                       type="button"
                       onClick={() =>
                         void updatePreferences({
-                          desk_panel_order: ["watchlist", "chart", "order_ticket"],
+                          desk_panel_order: ["chart", "order_ticket"],
                         })
                       }
                       className="rounded border border-subtle bg-canvas px-1.5 py-0.5 hover:border-brand/50"
@@ -1076,7 +1073,7 @@ export default function SettingsPage() {
             Market Data Feed Hierarchy (Zero Fabricated Prices)
           </h2>
           <span className="text-[10px] text-ink-muted">
-            Priority: Live Broker → Twelve Data → yfinance
+            Priority: Live Broker → Twelve Data → NSE public feed (daily)
           </span>
         </div>
 
@@ -1188,9 +1185,9 @@ export default function SettingsPage() {
                 in your FastAPI environment.
               </li>
               <li>
-                Upstox v2 feeds NSE live LTP/OHLC directly while retaining{" "}
-                <span className="font-mono">yfinance</span> for deep historical
-                candles.
+                Upstox v2 feeds NSE live LTP/OHLC directly. Without a broker or
+                Twelve Data key, the free NSE public feed supplies delayed quotes
+                and daily candles only.
               </li>
             </ol>
           )}
@@ -1289,8 +1286,8 @@ export default function SettingsPage() {
             </div>
             <p className="mt-1">
               Next.js (MIT), React (MIT), Tailwind CSS (MIT), Lucide Icons (ISC),
-              Supabase JS (MIT), FastAPI (MIT), Pydantic (MIT), and yfinance
-              (Apache-2.0).
+              Supabase JS (MIT), FastAPI (MIT), and Pydantic (MIT). Market data
+              comes from configured providers or NSE&apos;s public endpoints.
             </p>
           </div>
         </div>
