@@ -126,3 +126,30 @@ def test_nse_public_feed_supports_nse_index_quotes() -> None:
     assert quote.company_name == "NIFTY 50"
     assert quote.last_price == Decimal("25000.00")
     assert quote.source == "NSE_INDIA"
+
+
+def test_nse_public_feed_refreshes_session_on_403() -> None:
+    calls = {"root": 0, "quote": 0}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/":
+            calls["root"] += 1
+            return httpx.Response(200, json={})
+        calls["quote"] += 1
+        if calls["quote"] == 1:
+            return httpx.Response(403, json={})
+        return httpx.Response(
+            200,
+            json={
+                "info": {"companyName": "BSE Limited"},
+                "metadata": {"lastUpdateTime": "13-Jun-2025 15:30:00"},
+                "priceInfo": {"lastPrice": 2500.0, "previousClose": 2480.0, "open": 2490.0},
+            },
+        )
+
+    provider = NSEIndiaProvider(client=httpx.Client(transport=httpx.MockTransport(handle)))
+    quote = provider.get_quote("BSE")
+
+    assert quote.last_price == Decimal("2500.00")
+    assert calls["root"] == 2
+    assert calls["quote"] == 2

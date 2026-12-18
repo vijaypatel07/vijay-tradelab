@@ -78,7 +78,7 @@ DEFAULT_PERIOD_FOR_INTERVAL: dict[str, str] = {
     "1wk": "1y",
 }
 
-_NSE_BASE_URL = "https://www.nseindia.com"
+_NSE_BASE_URL = "https://www.nseindia.in"
 _NSE_SESSION = requests.Session()
 _NSE_SESSION.headers.update(
     {
@@ -88,7 +88,7 @@ _NSE_SESSION.headers.update(
         ),
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Referer": "https://www.nseindia.com/",
+        "Referer": "https://www.nseindia.in/",
     }
 )
 _NSE_LOCK = threading.RLock()

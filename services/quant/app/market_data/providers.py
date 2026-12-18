@@ -1466,7 +1466,7 @@ class NSEIndiaProvider(BaseMarketDataProvider):
     freshness_tier = FreshnessTier.DELAYED
     cost_label = "₹0 (NSE public data)"
 
-    _BASE_URL = "https://www.nseindia.com"
+    _BASE_URL = "https://www.nseindia.in"
     _HEADERS = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -1474,7 +1474,7 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         ),
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Referer": "https://www.nseindia.com/",
+        "Referer": "https://www.nseindia.in/",
     }
 
     def __init__(
@@ -1483,7 +1483,11 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         client: Optional[httpx.Client] = None,
         timeout: float = 12.0,
     ) -> None:
-        self._client = client or httpx.Client(timeout=timeout, headers=self._HEADERS)
+        self._client = client or httpx.Client(
+            timeout=timeout,
+            headers=self._HEADERS,
+            follow_redirects=True,
+        )
         self._lock = threading.RLock()
         self._session_initialized = False
 
@@ -1529,6 +1533,13 @@ class NSEIndiaProvider(BaseMarketDataProvider):
                     params=params,
                     headers=self._HEADERS,
                 )
+                if response.status_code in (401, 403):
+                    self._client.get(f"{self._BASE_URL}/")
+                    response = self._client.get(
+                        f"{self._BASE_URL}{path}",
+                        params=params,
+                        headers=self._HEADERS,
+                    )
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
