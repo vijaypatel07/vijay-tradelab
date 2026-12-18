@@ -153,3 +153,50 @@ def test_nse_public_feed_refreshes_session_on_403() -> None:
     assert quote.last_price == Decimal("2500.00")
     assert calls["root"] == 2
     assert calls["quote"] == 2
+
+
+def test_nse_weekly_history_resamples_daily_bars() -> None:
+    provider = NSEIndiaProvider(
+        client=_client(
+            {
+                "/api/historical/cm/equity": {
+                    "data": [
+                        {
+                            "CH_TIMESTAMP": "09-Jun-2025",
+                            "CH_OPENING_PRICE": 100,
+                            "CH_TRADE_HIGH_PRICE": 110,
+                            "CH_TRADE_LOW_PRICE": 95,
+                            "CH_CLOSING_PRICE": 105,
+                            "CH_TOT_TRADED_QTY": 100,
+                        },
+                        {
+                            "CH_TIMESTAMP": "13-Jun-2025",
+                            "CH_OPENING_PRICE": 106,
+                            "CH_TRADE_HIGH_PRICE": 120,
+                            "CH_TRADE_LOW_PRICE": 90,
+                            "CH_CLOSING_PRICE": 115,
+                            "CH_TOT_TRADED_QTY": 250,
+                        },
+                        {
+                            "CH_TIMESTAMP": "16-Jun-2025",
+                            "CH_OPENING_PRICE": 116,
+                            "CH_TRADE_HIGH_PRICE": 125,
+                            "CH_TRADE_LOW_PRICE": 112,
+                            "CH_CLOSING_PRICE": 122,
+                            "CH_TOT_TRADED_QTY": 300,
+                        },
+                    ]
+                }
+            }
+        )
+    )
+
+    bars = provider.get_candles("VBL", timeframe="1wk")
+
+    assert len(bars) == 2
+    assert bars[0].open == Decimal("100.00")
+    assert bars[0].high == Decimal("120.00")
+    assert bars[0].low == Decimal("90.00")
+    assert bars[0].close == Decimal("115.00")
+    assert bars[0].volume == 350
+    assert bars[1].close == Decimal("122.00")

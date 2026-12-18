@@ -1506,7 +1506,7 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         end_date: Optional[date] = None,
     ) -> FreshnessTier:
         tf = validate_timeframe(timeframe)
-        if tf != "1d":
+        if tf not in HISTORICAL_TIMEFRAMES:
             raise MarketDataUnavailableError(
                 "NSE public history provides daily candles only; configure a broker or "
                 "Twelve Data for intraday candles.",
@@ -1717,9 +1717,12 @@ class NSEIndiaProvider(BaseMarketDataProvider):
             )
 
         last_day = end_date or datetime.now(IST).date()
-        first_day = start_date or (
-            last_day - timedelta(days=max(365, (limit or 250) * 2))
-        )
+        if start_date is not None:
+            first_day = start_date
+        else:
+            multiplier = 2 if tf == "1d" else (8 if tf == "1wk" else 32)
+            default_bars = 250 if tf == "1d" else (120 if tf == "1wk" else 60)
+            first_day = last_day - timedelta(days=max(365, (limit or default_bars) * multiplier))
         payload = self._get_json(
             "/api/historical/cm/equity",
             params={
@@ -1758,6 +1761,27 @@ class NSEIndiaProvider(BaseMarketDataProvider):
                 continue
 
         bars.sort(key=lambda bar: bar.ts)
+        if tf in {"1wk", "1mo"} and bars:
+            grouped: dict[tuple[int, int], list[CandleBar]] = {}
+            for bar in bars:
+                bar_date = bar.ts.date()
+                key = (
+                    (bar_date.isocalendar().year, bar_date.isocalendar().week)
+                    if tf == "1wk"
+                    else (bar_date.year, bar_date.month)
+                )
+                grouped.setdefault(key, []).append(bar)
+            bars = [
+                CandleBar(
+                    ts=bucket[0].ts,
+                    open=bucket[0].open,
+                    high=max(item.high for item in bucket),
+                    low=min(item.low for item in bucket),
+                    close=bucket[-1].close,
+                    volume=sum(item.volume for item in bucket),
+                )
+                for bucket in grouped.values()
+            ]
         if limit is not None and limit > 0:
             bars = bars[-limit:]
         if not bars:
