@@ -336,7 +336,7 @@ function DedicatedChartInner() {
               )}
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
-              {quote?.company_name || "Loading symbol details..."} · Updated IST {formatDateTimeIST(quote?.quote_ts)}
+              {quote?.company_name || (error ? "Price unavailable — retry below" : "Loading symbol details...")} · Updated IST {formatDateTimeIST(quote?.quote_ts)}
             </p>
           </div>
 

@@ -17,6 +17,7 @@ from app.market_data.providers import (
     NSEIndiaProvider,
     TwelveDataProvider,
     UpstoxProvider,
+    YahooFinanceProvider,
 )
 from app.market_data.service import (
     BarCacheStore,
@@ -40,6 +41,7 @@ __all__ = [
     "SaveBarsCallback",
     "TwelveDataProvider",
     "UpstoxProvider",
+    "YahooFinanceProvider",
     "compute_indicators",
     "get_catalog_entry",
     "get_sector",

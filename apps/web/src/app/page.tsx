@@ -1,1184 +1,713 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowDownLeft,
-  ArrowUpRight,
-  BookOpen,
-  CandlestickChart,
-  CheckCircle2,
-  Clock,
-  Globe2,
-  GripVertical,
-  History,
-  Play,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  Star,
-  UserPlus,
-  Wallet,
-  X,
-} from "lucide-react";
-import { BrandLogo } from "@/components/BrandLogo";
-import { ErrorBanner } from "@/components/ErrorBanner";
-import { ExplainBadge } from "@/components/ExplainBadge";
-import {
-  FreshnessBadge,
-  OrderStatusBadge,
-  SegmentBadge,
-  SideBadge,
-} from "@/components/FreshnessBadge";
-import { EquityCurveChart } from "@/components/LightweightChart";
-import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
-import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
-import { useWorkspace } from "@/context/WorkspaceContext";
+import { RefreshCw, Search, X } from "lucide-react";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import {
-  formatDateTimeIST,
-  formatHoldingDuration,
-  formatINR,
-  formatPct,
-  formatSignedINR,
-  generateIdempotencyKey,
-  toNum,
-} from "@/lib/format";
-import { reorderItems } from "@/lib/workspacePrefs";
 import type {
-  JournalEntryRecord,
-  MarketOverviewResponse,
-  OrderRecord,
-  PortfolioAnalyticsResponse,
-  PortfolioWorkspaceResponse,
+  DecimalValue,
+  Exchange,
   PositionView,
-  WatchlistRecord,
+  QuoteSnapshot,
 } from "@/types/api";
 
-export default function HomeDashboardPage() {
-  const {
-    activePortfolioId,
-    activePortfolio,
-    portfoliosLoading,
-    createPortfolio,
-    refreshPortfolios,
-    preferences,
-    updatePreferences,
-    setAuthModalOpen,
-    marketStatus,
-  } = useWorkspace();
+type Universe = { symbol: string; exchange: Exchange; source: "holding" | "watchlist"; company?: string };
 
-  const [dragSection, setDragSection] = useState<string | null>(null);
-  const [overSection, setOverSection] = useState<string | null>(null);
+type Row = {
+  key: string;
+  symbol: string;
+  exchange: Exchange;
+  name: string;
+  source: "holding" | "watchlist";
+  quote: QuoteSnapshot | null;
+  closes: number[];
+  position: PositionView | null;
+};
 
-  const [workspace, setWorkspace] = useState<PortfolioWorkspaceResponse | null>(null);
-  const [analytics, setAnalytics] = useState<PortfolioAnalyticsResponse | null>(null);
-  const [journals, setJournals] = useState<JournalEntryRecord[]>([]);
-  const [marketOverview, setMarketOverview] = useState<MarketOverviewResponse | null>(null);
-  const [watchlists, setWatchlists] = useState<WatchlistRecord[]>([]);
+type SortKey = "chgDesc" | "chgAsc" | "priceDesc" | "symbolAsc";
+type MoveFilter = "all" | "gainers" | "losers";
+type SourceFilter = "all" | "holding" | "watchlist";
 
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<unknown>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [ordersTab, setOrdersTab] = useState<"RESTING" | "ALL">("RESTING");
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+const MAX_STOCKS = 20;
 
-  // Funds modal
-  const [fundsModalOpen, setFundsModalOpen] = useState(false);
-  const [fundsType, setFundsType] = useState<"DEPOSIT" | "WITHDRAW">("DEPOSIT");
-  const [fundsAmount, setFundsAmount] = useState("25000");
-  const [fundsNote, setFundsNote] = useState("Positional SIP Allocation");
-  const [fundsBusy, setFundsBusy] = useState(false);
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [closingPositionId, setClosingPositionId] = useState<string | null>(null);
-  const [processingResting, setProcessingResting] = useState(false);
+const num = (v: DecimalValue | null | undefined): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const ovPromise = quantApi.getMarketOverview().catch(() => null);
-      const wlPromise = quantApi.listWatchlists(true).catch(() => [] as WatchlistRecord[]);
+const keyOf = (symbol: string, exchange: string) => `${symbol.toUpperCase()}|${exchange}`;
 
-      if (!activePortfolioId) {
-        const [ov, wls] = await Promise.all([ovPromise, wlPromise]);
-        setMarketOverview(ov);
-        setWatchlists(wls);
-        setWorkspace(null);
-        setAnalytics(null);
-        setJournals([]);
-        return;
-      }
+const inr = (n: number, digits = 2) =>
+  "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-      const [ws, an, jn, ov, wls] = await Promise.all([
-        quantApi.getPortfolioSummary(activePortfolioId),
-        quantApi.getAnalytics(activePortfolioId).catch(() => null),
-        quantApi
-          .listJournalEntries({ portfolio_id: activePortfolioId })
-          .catch(() => [] as JournalEntryRecord[]),
-        ovPromise,
-        wlPromise,
-      ]);
-      setWorkspace(ws);
-      setAnalytics(an);
-      setJournals(jn);
-      setMarketOverview(ov);
-      setWatchlists(wls);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [activePortfolioId]);
+const signed = (n: number, digits = 2) => `${n >= 0 ? "+" : ""}${n.toLocaleString("en-IN", {
+  minimumFractionDigits: digits,
+  maximumFractionDigits: digits,
+})}`;
 
-  useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
+const compact = (n: number) => {
+  if (n >= 1e7) return (n / 1e7).toFixed(2) + " Cr";
+  if (n >= 1e5) return (n / 1e5).toFixed(2) + " L";
+  return n.toLocaleString("en-IN");
+};
 
-  async function handleQuickDefaultPortfolio() {
-    setError(null);
-    try {
-      await createPortfolio({
-        name: "Positional Core Book",
-        market: "NSE",
-        initial_capital: 100000,
-        charge_profile: "NSE_CNC",
-        max_trade_risk_pct: 1.5,
-        daily_loss_limit_pct: 3.0,
-        max_sector_exposure_pct: 35.0,
-      });
-    } catch (err) {
-      setError(err);
-    }
-  }
+const freshnessLabel = (tier: QuoteSnapshot["freshness_tier"] | undefined) => {
+  if (tier === "LIVE") return "Live";
+  if (tier === "DELAYED") return "Delayed";
+  if (tier === "EOD_HISTORICAL") return "Last close";
+  return "";
+};
 
-  async function handleFundsSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activePortfolioId) return;
-    const amt = Number(fundsAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setError("Amount must be greater than ₹0.");
-      return;
-    }
-    setFundsBusy(true);
-    setError(null);
-    try {
-      await quantApi.adjustFunds(activePortfolioId, {
-        entry_type: fundsType,
-        amount: amt,
-        note: fundsNote.trim(),
-      });
-      setFundsModalOpen(false);
-      setActionMsg(
-        `Virtual ${fundsType === "DEPOSIT" ? "deposit" : "withdrawal"} of ${formatINR(amt)} recorded.`
-      );
-      await Promise.all([loadDashboard(), refreshPortfolios()]);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setFundsBusy(false);
-    }
-  }
+const timeIst = (iso: string | undefined) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
+};
 
-  async function handleCancelOrder(orderId: string) {
-    setBusyOrderId(orderId);
-    setError(null);
-    try {
-      await quantApi.cancelOrder(orderId);
-      setActionMsg(`Order ${orderId.slice(0, 8)} cancelled.`);
-      await loadDashboard();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusyOrderId(null);
-    }
-  }
+const toneText = (up: boolean) => (up ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400");
 
-  async function handleProcessResting() {
-    if (!activePortfolioId) return;
-    setProcessingResting(true);
-    setError(null);
-    try {
-      await quantApi.processRestingOrders(activePortfolioId);
-      setActionMsg("Evaluated resting LIMIT / STOP orders against latest market quotes.");
-      await Promise.all([loadDashboard(), refreshPortfolios()]);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setProcessingResting(false);
-    }
-  }
-
-  async function handleQuickClosePosition(pos: PositionView) {
-    if (!activePortfolioId) return;
-    setClosingPositionId(pos.id);
-    setError(null);
-    try {
-      await quantApi.placeOrder({
-        portfolio_id: activePortfolioId,
-        symbol: pos.symbol,
-        exchange: pos.exchange,
-        segment: pos.segment,
-        side: "SELL",
-        order_type: "MARKET",
-        quantity: pos.quantity,
-        idempotency_key: generateIdempotencyKey(),
-        thesis: "Quick market exit from Home Dashboard.",
-        exit_reason: "Market exit from Home Dashboard.",
-        conviction: 3,
-        emotional_state: "CALM",
-      });
-      setActionMsg(`Closed ${pos.quantity} shares of ${pos.symbol} at market.`);
-      await Promise.all([loadDashboard(), refreshPortfolios()]);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setClosingPositionId(null);
-    }
-  }
-
-  if (!portfoliosLoading && !activePortfolioId) {
+function Sparkline({ values, up, height = 56 }: { values: number[]; up: boolean; height?: number }) {
+  if (values.length < 2) {
     return (
-      <div className="mx-auto max-w-4xl space-y-5 py-8">
-        <ErrorBanner error={error} onRetry={loadDashboard} />
-        <div className="panel overflow-hidden">
-          <div className="border-b border-subtle bg-gradient-to-r from-brand/10 via-surface to-emerald-500/10 p-7 text-center">
-            <div className="mx-auto mb-3 flex justify-center">
-              <BrandLogo size={48} />
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-ink-primary">
-              Welcome to Vijay TradeLab
-            </h1>
-            <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-ink-secondary">
-              Launch a ₹1,00,000+ virtual NSE/BSE positional portfolio built for chart-based trading,
-              multi-month holding horizon tracking, authentic Indian charge calculations, permanent
-              multi-year trade history, and look-ahead-free strategy backtesting.
-            </p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => void handleQuickDefaultPortfolio()}
-                className="inline-flex items-center gap-2 rounded-md bg-brand px-4 py-2 text-xs font-semibold text-slate-950 hover:opacity-90"
-              >
-                <Plus className="h-4 w-4" />
-                Create ₹1,00,000 Virtual Portfolio
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-md border border-subtle bg-elevated px-4 py-2 text-xs font-medium text-ink-primary hover:border-brand/50"
-              >
-                Custom Risk &amp; Capital Setup
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-md border border-brand/40 bg-brand/10 px-4 py-2 text-xs font-medium text-brand hover:bg-brand/20"
-              >
-                <UserPlus className="h-4 w-4" />
-                Switch / Create Account
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 divide-y divide-subtle text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <div className="p-4">
-              <div className="font-semibold text-ink-primary">Chart-Based Execution</div>
-              <p className="mt-1 text-ink-muted">
-                Place BUY &amp; SELL orders directly from TradingView charts with 2m–15m holding goal tracking.
-              </p>
-            </div>
-            <div className="p-4">
-              <div className="font-semibold text-ink-primary">Permanent Multi-Year Ledger</div>
-              <p className="mt-1 text-ink-muted">
-                Every virtual fill and journal reflection persists permanently across months &amp; years.
-              </p>
-            </div>
-            <div className="p-4">
-              <div className="font-semibold text-ink-primary">100% Free &amp; Honest Data</div>
-              <p className="mt-1 text-ink-muted">
-                Zero fabricated prices. Real NSE/BSE quotes, clearly tagged LIVE, DELAYED, or EOD.
-              </p>
-            </div>
-          </div>
-        </div>
-        <PortfolioCreateModal
-          open={createModalOpen}
-          onClose={() => setCreateModalOpen(false)}
-        />
+      <div style={{ height }} className="flex items-center justify-center text-[11px] text-ink-muted">
+        No chart data
       </div>
     );
   }
-
-  const summary = workspace?.summary ?? activePortfolio;
-  const positions = workspace?.positions ?? [];
-  const orders = workspace?.orders ?? [];
-  const riskWarnings = workspace?.risk_warnings ?? [];
-
-  const restingOrders = orders.filter(
-    (o) => o.status === "OPEN" || o.status === "PARTIAL"
+  const w = 300;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = values
+    .map((v, i) => `${(i / (values.length - 1)) * w},${height - ((v - min) / span) * (height - 6) - 3}`)
+    .join(" ");
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${height}`}
+      preserveAspectRatio="none"
+      style={{ height }}
+      className="w-full"
+      role="img"
+      aria-label="Price trend"
+    >
+      <polyline
+        fill="none"
+        stroke={up ? "var(--accent-bull)" : "var(--accent-bear)"}
+        strokeWidth={2}
+        vectorEffect="non-scaling-stroke"
+        points={points}
+      />
+    </svg>
   );
-  const shownOrders = ordersTab === "RESTING" ? restingOrders : orders.slice(0, 15);
-  const totalPnl = summary
-    ? toNum(summary.realized_pnl) + toNum(summary.unrealized_pnl)
-    : 0;
-  const topWatchlistItems = watchlists.flatMap((w) => w.items).slice(0, 6);
+}
 
-  function handleOverviewDrop(targetId: string) {
-    if (dragSection && dragSection !== targetId) {
-      const next = reorderItems(
-        preferences.overview_panel_order,
-        dragSection,
-        targetId
-      );
-      void updatePreferences({ overview_panel_order: next });
+function Kpi({ label, value, sub, valueClass }: { label: string; value: React.ReactNode; sub?: React.ReactNode; valueClass?: string }) {
+  return (
+    <div className="rounded-2xl border border-subtle bg-surface p-4 shadow-terminal">
+      <p className="text-xs font-medium text-ink-muted">{label}</p>
+      <p className={cn("mt-1 text-2xl font-bold tabular-nums tracking-tight", valueClass)}>{value}</p>
+      {sub && <p className="mt-1 text-xs tabular-nums text-ink-muted">{sub}</p>}
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  const [portfolioName, setPortfolioName] = useState<string>("");
+  const [availableCash, setAvailableCash] = useState<number | null>(null);
+  const [positions, setPositions] = useState<PositionView[]>([]);
+  const [universe, setUniverse] = useState<Universe[]>([]);
+  const [quotes, setQuotes] = useState<Record<string, QuoteSnapshot>>({});
+  const [closes, setCloses] = useState<Record<string, number[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortKey>("chgDesc");
+  const [move, setMove] = useState<MoveFilter>("all");
+  const [source, setSource] = useState<SourceFilter>("all");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+
+    let pos: PositionView[] = [];
+    try {
+      const portfolios = await quantApi.listPortfolios();
+      const first = portfolios[0];
+      if (first) {
+        setPortfolioName(first.name);
+        setAvailableCash(num(first.available_cash ?? first.cash_balance));
+        const summary = await quantApi.getPortfolioSummary(first.id);
+        pos = summary.positions;
+      }
+    } catch {
+      // Portfolio is optional for the dashboard; watchlist and quotes still render.
     }
-    setDragSection(null);
-    setOverSection(null);
-  }
+    setPositions(pos);
 
-  function sectionOrder(id: string): number {
-    const idx = preferences.overview_panel_order.indexOf(id);
-    return idx >= 0 ? idx + 1 : 99;
-  }
+    let watch: Universe[] = [];
+    try {
+      const lists = await quantApi.listWatchlists(false);
+      watch = lists.flatMap((list) =>
+        list.items.map((item) => ({ symbol: item.symbol, exchange: item.exchange, source: "watchlist" as const }))
+      );
+    } catch {
+      // Watchlists are optional too.
+    }
 
-  function dragBind(id: string) {
+    const seen = new Set<string>();
+    const list: Universe[] = [];
+    for (const item of [
+      ...pos.map((p) => ({ symbol: p.symbol, exchange: p.exchange, source: "holding" as const, company: p.company_name })),
+      ...watch,
+    ]) {
+      const k = keyOf(item.symbol, item.exchange);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      list.push(item);
+      if (list.length >= MAX_STOCKS) break;
+    }
+    setUniverse(list);
+
+    const quoteMap: Record<string, QuoteSnapshot> = {};
+    const byExchange = new Map<Exchange, string[]>();
+    for (const item of list) {
+      byExchange.set(item.exchange, [...(byExchange.get(item.exchange) ?? []), item.symbol]);
+    }
+    await Promise.all(
+      Array.from(byExchange.entries()).map(async ([exchange, symbols]) => {
+        try {
+          const rows = await quantApi.getQuotesBatch(symbols, exchange);
+          for (const q of rows) quoteMap[keyOf(q.symbol, q.exchange)] = q;
+        } catch {
+          // Each card shows its own unavailable state; nothing global to report.
+        }
+      })
+    );
+    setQuotes(quoteMap);
+    setUpdatedAt(new Date());
+    setLoading(false);
+
+    const closeMap: Record<string, number[]> = {};
+    await Promise.all(
+      list.map(async (item) => {
+        try {
+          const candles = await quantApi.getCandles(item.symbol, "1d", 30, item.exchange);
+          closeMap[keyOf(item.symbol, item.exchange)] = candles.bars.map((b) => num(b.close));
+        } catch {
+          // Sparkline is optional.
+        }
+      })
+    );
+    setCloses(closeMap);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const rows: Row[] = useMemo(() => {
+    const posMap = new Map(positions.map((p) => [keyOf(p.symbol, p.exchange), p]));
+    return universe.map((u) => {
+      const k = keyOf(u.symbol, u.exchange);
+      return {
+        key: k,
+        symbol: u.symbol,
+        exchange: u.exchange,
+        name: quotes[k]?.company_name || u.company || u.symbol,
+        source: u.source,
+        quote: quotes[k] ?? null,
+        closes: closes[k] ?? [],
+        position: posMap.get(k) ?? null,
+      };
+    });
+  }, [universe, quotes, closes, positions]);
+
+  const kpis = useMemo(() => {
+    let value = 0;
+    let cost = 0;
+    let pnl = 0;
+    for (const p of positions) {
+      const qty = num(p.quantity);
+      value += num(p.market_value);
+      cost += qty * num(p.avg_entry_price);
+      pnl += num(p.unrealized_pnl);
+    }
+    const withQuote = rows.filter((r) => r.quote);
+    const gainers = withQuote.filter((r) => num(r.quote?.change_pct) > 0).length;
+    const losers = withQuote.filter((r) => num(r.quote?.change_pct) < 0).length;
+    const dayPnl = positions.reduce((acc, p) => {
+      const q = rows.find((r) => r.key === keyOf(p.symbol, p.exchange))?.quote;
+      return acc + (q ? num(q.change) * num(p.quantity) : 0);
+    }, 0);
+    return { value, cost, pnl, pnlPct: cost > 0 ? (pnl / cost) * 100 : 0, gainers, losers, dayPnl };
+  }, [positions, rows]);
+
+  const movers = useMemo(() => {
+    const withQuote = rows.filter((r) => r.quote).sort((a, b) => num(b.quote?.change_pct) - num(a.quote?.change_pct));
     return {
-      draggable: true,
-      onDragStart: (e: React.DragEvent) => {
-        setDragSection(id);
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", id);
-      },
-      onDragOver: (e: React.DragEvent) => {
-        e.preventDefault();
-        if (dragSection && dragSection !== id) setOverSection(id);
-      },
-      onDrop: (e: React.DragEvent) => {
-        e.preventDefault();
-        handleOverviewDrop(id);
-      },
-      onDragEnd: () => {
-        setDragSection(null);
-        setOverSection(null);
-      },
+      up: withQuote.filter((r) => num(r.quote?.change_pct) > 0).slice(0, 3),
+      down: withQuote.filter((r) => num(r.quote?.change_pct) < 0).slice(-3).reverse(),
     };
-  }
+  }, [rows]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows
+      .filter((r) => {
+        if (source !== "all" && r.source !== source) return false;
+        const chg = num(r.quote?.change_pct);
+        if (move === "gainers" && chg <= 0) return false;
+        if (move === "losers" && chg >= 0) return false;
+        if (q && !`${r.symbol} ${r.name}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const ca = num(a.quote?.change_pct);
+        const cb = num(b.quote?.change_pct);
+        if (sort === "chgDesc") return cb - ca;
+        if (sort === "chgAsc") return ca - cb;
+        if (sort === "priceDesc") return num(b.quote?.last_price) - num(a.quote?.last_price);
+        return a.symbol.localeCompare(b.symbol);
+      });
+  }, [rows, search, source, move, sort]);
+
+  const retryQuote = async (row: Row) => {
+    setRetrying(row.key);
+    try {
+      const q = await quantApi.getQuote(row.symbol, row.exchange);
+      setQuotes((prev) => ({ ...prev, [row.key]: q }));
+    } catch {
+      // Stays in the unavailable state; the user can retry again.
+    } finally {
+      setRetrying(null);
+    }
+  };
+
+  const selected = selectedKey ? rows.find((r) => r.key === selectedKey) ?? null : null;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedKey(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const chipClass = (active: boolean) =>
+    cn(
+      "rounded-full border px-3 py-1 text-xs font-medium transition",
+      active
+        ? "border-slate-900 bg-slate-900 text-white dark:border-brand dark:bg-brand"
+        : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
+    );
 
   return (
-    <div className="space-y-4">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-base font-bold tracking-tight text-ink-primary">
-            Home Overview {summary ? `· ${summary.name}` : ""}
-          </h1>
-          <p className="text-[11px] text-ink-muted">
-            Positional equity telemetry, Indian market benchmarks, holdings horizon &amp; executions
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold tracking-tight">{portfolioName || "Dashboard"}</h1>
+          <p className="text-xs text-ink-muted">
+            {updatedAt ? `Updated ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Loading prices…"}
+            {" · "}Holdings and watchlist
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setFundsType("DEPOSIT");
-              setFundsModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:border-brand/50"
-          >
-            <Wallet className="h-3.5 w-3.5 text-brand" />
-            Add / Withdraw Cash
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadDashboard()}
-            disabled={loading}
-            className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1.5 text-xs text-ink-secondary hover:text-ink-primary"
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-            Refresh
-          </button>
-          <Link
-            href="/desk"
-            className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
-          >
-            <CandlestickChart className="h-3.5 w-3.5" />
-            Open Trade Terminal
-          </Link>
-        </div>
+        <button
+          type="button"
+          onClick={load}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary hover:text-ink-primary disabled:opacity-60"
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          Refresh
+        </button>
       </div>
 
-      {/* Live / Delayed Indian Benchmark Strip */}
-      <div className="panel p-2.5">
-        <div className="mb-2 flex items-center justify-between text-[11px]">
-          <span className="flex items-center gap-1.5 font-semibold text-ink-secondary">
-            <Globe2 className="h-3.5 w-3.5 text-brand" />
-            Indian Benchmark Indices
-            {marketStatus && (
-              <span className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-                {marketStatus.status} · {marketStatus.session_window}
-              </span>
-            )}
-          </span>
-          <Link href="/markets" className="font-medium text-brand hover:underline">
-            Full Market Overview →
-          </Link>
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi
+          label="Portfolio Value"
+          value={positions.length ? inr(kpis.value, 0) : "—"}
+          sub={positions.length ? `Cost ${inr(kpis.cost, 0)} · ${positions.length} holdings` : "No holdings yet"}
+        />
+        <Kpi
+          label="Unrealized P&L"
+          value={positions.length ? `${signed(kpis.pnl, 0)}` : "—"}
+          valueClass={cn(kpis.pnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}
+          sub={positions.length ? `${signed(kpis.pnlPct, 1)}% vs average buy` : undefined}
+        />
+        <Kpi
+          label="Today's Breadth"
+          value={
+            <span className="inline-flex items-baseline gap-2">
+              <span className="text-emerald-600 dark:text-emerald-400">{kpis.gainers}</span>
+              <span className="text-xs font-normal text-ink-muted">up</span>
+              <span className="text-rose-600 dark:text-rose-400">{kpis.losers}</span>
+              <span className="text-xs font-normal text-ink-muted">down</span>
+            </span>
+          }
+          sub={positions.length ? `Holdings today ${signed(kpis.dayPnl, 0)}` : undefined}
+        />
+        <Kpi
+          label="Available Cash"
+          value={availableCash !== null ? inr(availableCash, 0) : "—"}
+          sub="Virtual funds"
+        />
+      </section>
+
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-2xl border border-subtle bg-surface p-5 shadow-terminal lg:col-span-3">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Biggest Movers Today</h2>
+            <span className="text-xs text-ink-muted">Click any stock for details</span>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <MoverColumn title="Top Gainers" tone="up" items={movers.up} onOpen={setSelectedKey} />
+            <MoverColumn title="Top Decliners" tone="down" items={movers.down} onOpen={setSelectedKey} />
+          </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {(marketOverview?.indices ?? []).map((idx) => (
-            <Link
-              key={idx.symbol}
-              href={`/desk?symbol=${encodeURIComponent(idx.symbol)}&exchange=${idx.exchange}`}
-              className="rounded-md border border-subtle bg-elevated/60 px-2.5 py-2 transition hover:border-brand/50"
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-4 shadow-terminal">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <label className="relative max-w-md flex-1">
+            <span className="sr-only">Search stocks</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search ticker or company"
+              className="w-full rounded-xl border border-subtle bg-elevated py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand/40"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-ink-muted">
+            Sort
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand/40"
             >
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="font-bold text-ink-primary">{idx.name}</span>
-                {idx.freshness_tier && <FreshnessBadge tier={idx.freshness_tier} compact />}
-              </div>
-              {idx.available && idx.last_price !== null && idx.last_price !== undefined ? (
-                <div className="mt-1 flex items-baseline justify-between gap-1 num-mono">
-                  <span className="text-xs font-bold text-ink-primary">
-                    {Number(idx.last_price).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[11px] font-semibold",
-                      toNum(idx.change_pct) >= 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
-                    )}
-                  >
-                    {formatPct(idx.change_pct)}
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-1 text-[10px] text-ink-muted">Quote unavailable</div>
-              )}
-            </Link>
+              <option value="chgDesc">% change (high → low)</option>
+              <option value="chgAsc">% change (low → high)</option>
+              <option value="priceDesc">Price (high → low)</option>
+              <option value="symbolAsc">Ticker (A → Z)</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-subtle pt-3">
+          {(["all", "holding", "watchlist"] as SourceFilter[]).map((s) => (
+            <button key={s} type="button" onClick={() => setSource(s)} className={chipClass(source === s)}>
+              {s === "all" ? "All" : s === "holding" ? "Holdings" : "Watchlist"}
+            </button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-subtle" />
+          {(["all", "gainers", "losers"] as MoveFilter[]).map((m) => (
+            <button key={m} type="button" onClick={() => setMove(m)} className={chipClass(move === m)}>
+              {m === "all" ? "Any move" : m === "gainers" ? "Gainers" : "Losers"}
+            </button>
           ))}
         </div>
+      </section>
+
+      <div className="flex items-center justify-between px-1 text-xs text-ink-muted">
+        <p>Showing {visible.length} of {rows.length} stocks</p>
+        <Link href="/chart" className="hover:text-ink-primary">Open chart →</Link>
       </div>
 
-      <ErrorBanner error={error} onRetry={loadDashboard} />
-
-      {actionMsg && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200/80 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            {actionMsg}
-          </span>
+      {loading && rows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-subtle p-10 text-center text-sm text-ink-muted">
+          Loading your stocks…
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-subtle p-10 text-center">
+          <p className="text-sm font-medium">No stocks yet</p>
+          <p className="mt-1 text-xs text-ink-muted">Add a stock to a watchlist or buy one on the Trade desk.</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <Link href="/watchlist" className="rounded-lg bg-brand px-4 py-1.5 text-xs font-medium text-white">Open watchlist</Link>
+            <Link href="/desk" className="rounded-lg border border-subtle px-4 py-1.5 text-xs font-medium">Trade desk</Link>
+          </div>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-subtle p-10 text-center">
+          <p className="text-sm font-medium">No stocks match your filters.</p>
           <button
             type="button"
-            onClick={() => setActionMsg(null)}
-            className="text-emerald-700 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+            onClick={() => { setSearch(""); setSource("all"); setMove("all"); }}
+            className="mt-3 rounded-lg bg-brand px-4 py-1.5 text-xs font-medium text-white"
           >
-            <X className="h-3.5 w-3.5" />
+            Reset filters
           </button>
         </div>
-      )}
-
-      {(summary?.daily_loss_breached || riskWarnings.length > 0) && (
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50 p-3.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/50">
-          <div className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-300">
-            <ShieldAlert className="h-4 w-4" />
-            Portfolio Risk &amp; Tilt Guard Notifications
-          </div>
-          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-ink-secondary">
-            {riskWarnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {loading && !workspace ? (
-        <div className="space-y-4">
-          <CardGridSkeleton cards={4} />
-          <TableSkeleton rows={4} />
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-4">
-        {/* KPI Strip */}
-        <div
-          {...dragBind("kpis")}
-          style={{ order: sectionOrder("kpis") }}
-          className={cn(
-            "group grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-lg transition",
-            overSection === "kpis" && "ring-2 ring-brand p-1",
-            dragSection === "kpis" && "opacity-60"
-          )}
-        >
-          <div className="panel card-hover p-4">
-            <div className="flex items-center text-xs font-medium text-ink-muted">
-              <span
-                title="Drag section to rearrange"
-                className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1 group-hover:w-3.5 group-hover:opacity-80"
-              >
-                <GripVertical className="h-3.5 w-3.5" />
-              </span>
-              Total Net Equity <ExplainBadge topic="net_equity" />
-            </div>
-            <div className="mt-1.5 num-mono text-2xl font-bold tracking-tight text-ink-primary">
-              {formatINR(summary?.net_equity)}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-ink-muted">Overall Return</span>
-              <span
-                className={cn(
-                  "num-mono font-semibold",
-                  toNum(summary?.net_return_pct) >= 0
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-rose-600 dark:text-rose-400"
-                )}
-              >
-                {formatPct(summary?.net_return_pct)}
-              </span>
-            </div>
-          </div>
-
-          <div className="panel card-hover p-4">
-            <div className="text-xs font-medium text-ink-muted">
-              Available Cash / Holdings Value
-            </div>
-            <div className="mt-1.5 num-mono text-2xl font-bold tracking-tight text-ink-primary">
-              {formatINR(summary?.cash_balance)}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-ink-muted">Invested Market Value</span>
-              <span className="num-mono text-ink-secondary">
-                {formatINR(summary?.market_value)}
-              </span>
-            </div>
-          </div>
-
-          <div className="panel card-hover p-4">
-            <div className="flex items-center text-xs font-medium text-ink-muted">
-              Total P&amp;L (Net of Fees) <ExplainBadge topic="realized_unrealized" />
-            </div>
-            <div
-              className={cn(
-                "mt-1.5 num-mono text-2xl font-bold tracking-tight",
-                totalPnl >= 0
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-rose-600 dark:text-rose-400"
-              )}
-            >
-              {formatSignedINR(totalPnl)}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-xs num-mono">
-              <span className="text-ink-muted">
-                Realized: {formatSignedINR(summary?.realized_pnl)}
-              </span>
-              <span className="text-ink-muted">
-                Today: {formatSignedINR(summary?.today_realized_pnl)}
-              </span>
-            </div>
-          </div>
-
-          <div className="panel card-hover p-4">
-            <div className="text-[11px] font-medium text-ink-muted">
-              Win Rate &amp; Statutory Fees
-            </div>
-            <div className="mt-1.5 num-mono text-xl font-bold text-ink-primary">
-              {analytics ? `${toNum(analytics.metrics.win_rate_pct).toFixed(1)}%` : "0.0%"}
-            </div>
-            <div className="mt-1 flex items-center justify-between text-[11px] num-mono">
-              <span className="text-ink-muted">
-                {analytics?.metrics.total_trades ?? 0} Closed
-              </span>
-              <span className="text-amber-400">
-                Fees {formatINR(summary?.total_fees_paid)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Equity Curve & Watchlist / Movers Preview */}
-        <div
-          {...dragBind("equity_curve")}
-          style={{ order: sectionOrder("equity_curve") }}
-          className={cn(
-            "group grid grid-cols-1 gap-4 lg:grid-cols-12 rounded-lg transition",
-            overSection === "equity_curve" && "ring-2 ring-brand p-1",
-            dragSection === "equity_curve" && "opacity-60"
-          )}
-        >
-          <div className="panel p-4 lg:col-span-8">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <span
-                    title="Drag section to rearrange"
-                    className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80"
-                  >
-                    <GripVertical className="h-3.5 w-3.5" />
-                  </span>
-                  Virtual Equity Curve (INR)
-                </h2>
-                <p className="text-[11px] text-ink-muted">
-                  Mark-to-market portfolio curve across completed executions &amp; open holdings
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <Link href="/portfolio" className="text-[11px] font-medium text-brand hover:underline">
-                  Portfolio Details →
-                </Link>
-                <Link href="/analytics" className="text-[11px] font-medium text-brand hover:underline">
-                  Full Quant Analytics →
-                </Link>
-              </div>
-            </div>
-            <EquityCurveChart
-              points={analytics?.equity_curve ?? []}
-              primaryLabel="Portfolio Equity"
-              height={240}
+      ) : (
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {visible.map((row) => (
+            <StockCard
+              key={row.key}
+              row={row}
+              retrying={retrying === row.key}
+              onOpen={() => setSelectedKey(row.key)}
+              onRetry={() => retryQuote(row)}
             />
-          </div>
+          ))}
+        </section>
+      )}
 
-          {/* Watchlist Preview */}
-          <div className="panel p-4 lg:col-span-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                <Star className="h-3.5 w-3.5 text-amber-400" />
-                Watchlist Pulse
-              </h2>
-              <Link href="/watchlist" className="text-[11px] text-brand hover:underline">
-                Manage →
-              </Link>
-            </div>
-            {topWatchlistItems.length === 0 ? (
-              <div className="rounded border border-dashed border-subtle p-4 text-center text-xs text-ink-muted">
-                No stocks in your watchlist yet.{" "}
-                <Link href="/watchlist" className="text-brand underline">
-                  Add symbols
-                </Link>{" "}
-                to track live moves.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {topWatchlistItems.map((it) => (
-                  <Link
-                    key={`${it.symbol}-${it.id}`}
-                    href={`/desk?symbol=${encodeURIComponent(it.symbol)}&exchange=${it.exchange}`}
-                    className="flex items-center justify-between rounded-md border border-subtle bg-elevated/50 px-2.5 py-2 text-xs hover:border-brand/50"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-ink-primary">{it.symbol}</div>
-                      <div className="truncate text-[10px] text-ink-muted">
-                        {it.company_name || it.sector}
-                      </div>
-                    </div>
-                    <div className="text-right num-mono">
-                      <div className="font-semibold text-ink-primary">
-                        {it.last_price ? formatINR(it.last_price) : "—"}
-                      </div>
-                      {it.change_pct !== null && it.change_pct !== undefined && (
-                        <div
-                          className={cn(
-                            "text-[10px] font-semibold",
-                            toNum(it.change_pct) >= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400"
-                          )}
-                        >
-                          {formatPct(it.change_pct)}
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      {selected && <DetailModal row={selected} onClose={() => setSelectedKey(null)} />}
+    </div>
+  );
+}
 
-        {/* Open Positional Holdings Table */}
-        <div
-          {...dragBind("positions")}
-          style={{ order: sectionOrder("positions") }}
-          className={cn(
-            "group panel p-4 rounded-lg transition",
-            overSection === "positions" && "ring-2 ring-brand",
-            dragSection === "positions" && "opacity-60"
-          )}
-        >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-                <span
-                  title="Drag section to rearrange"
-                  className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80"
-                >
-                  <GripVertical className="h-3.5 w-3.5" />
-                </span>
-                Open Positional Holdings ({positions.length})
-              </h2>
-              <p className="text-[11px] text-ink-muted">
-                Held duration, intended target horizon, live mark-to-market, and 1-click exit
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link href="/holdings" className="text-[11px] font-medium text-brand hover:underline">
-                My Holdings →
-              </Link>
-              <Link href="/chart" className="text-[11px] font-medium text-brand hover:underline">
-                Charts →
-              </Link>
-              <Link href="/portfolio" className="text-[11px] font-medium text-brand hover:underline">
-                Investment Thesis Tracker →
-              </Link>
-              <Link href="/desk" className="text-[11px] font-medium text-brand hover:underline">
-                + New Position
-              </Link>
-            </div>
-          </div>
-
-          {positions.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-subtle p-6 text-center text-xs text-ink-muted">
-              No open holdings. Open the{" "}
-              <Link href="/desk" className="font-semibold text-brand hover:underline">
-                Trade Terminal
-              </Link>{" "}
-              to build your first positional equity holding.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-subtle text-[10px] uppercase tracking-wider text-ink-muted">
-                    <th className="py-2 pr-3">Symbol</th>
-                    <th className="py-2 px-2">Duration &amp; Goal</th>
-                    <th className="py-2 px-2 text-right">Qty</th>
-                    <th className="py-2 px-2 text-right">Avg Entry</th>
-                    <th className="py-2 px-2 text-right">CMP</th>
-                    <th className="py-2 px-2 text-right">Unrealized P&amp;L</th>
-                    <th className="py-2 px-2 text-right">Feed</th>
-                    <th className="py-2 pl-2 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-subtle/70">
-                  {positions.map((pos) => {
-                    const unrl = toNum(pos.unrealized_pnl);
-                    const dur = formatHoldingDuration(
-                      pos.days_held,
-                      pos.intended_holding_months
-                    );
-                    return (
-                      <tr key={pos.id} className="hover:bg-elevated/50">
-                        <td className="py-2.5 pr-3">
-                          <Link
-                            href={`/desk?symbol=${pos.symbol}&exchange=${pos.exchange}`}
-                            className="font-mono font-semibold text-brand hover:underline"
-                          >
-                            {pos.symbol}
-                          </Link>
-                          <div className="text-[10px] text-ink-muted">
-                            {pos.sector} · <SegmentBadge segment={pos.segment} />
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-2">
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-ink-primary">
-                            <Clock className="h-3 w-3 text-brand" />
-                            {dur.heldLabel}
-                          </div>
-                          {dur.targetLabel && (
-                            <div className="mt-1 w-28">
-                              <div className="h-1 w-full rounded-full bg-elevated">
-                                <div
-                                  className="h-1 rounded-full bg-brand"
-                                  style={{ width: `${dur.progressPct}%` }}
-                                />
-                              </div>
-                              <div className="text-[9px] text-ink-muted">{dur.statusText}</div>
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2 text-right num-mono">
-                          {toNum(pos.quantity)}
-                        </td>
-                        <td className="py-2.5 px-2 text-right num-mono text-ink-secondary">
-                          {formatINR(pos.avg_entry_price)}
-                        </td>
-                        <td className="py-2.5 px-2 text-right num-mono font-medium text-ink-primary">
-                          {formatINR(pos.current_price)}
-                        </td>
-                        <td
-                          className={cn(
-                            "py-2.5 px-2 text-right num-mono font-semibold",
-                            unrl >= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400"
-                          )}
-                        >
-                          {formatSignedINR(pos.unrealized_pnl)}
-                          <div className="text-[10px] font-normal">
-                            {formatPct(pos.unrealized_pct)}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-2 text-right">
-                          <FreshnessBadge tier={pos.data_freshness} source={pos.data_source} compact />
-                        </td>
-                        <td className="py-2.5 pl-2 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Link
-                              href={`/desk?symbol=${pos.symbol}&side=SELL`}
-                              className="rounded-lg border border-subtle bg-elevated px-2 py-1 text-[10px] text-ink-primary hover:border-brand/50"
-                            >
-                              Sell Partial
-                            </Link>
-                            <button
-                              type="button"
-                              disabled={closingPositionId === pos.id}
-                              onClick={() => void handleQuickClosePosition(pos)}
-                              className="rounded-lg border border-rose-200/80 bg-rose-50 px-2 py-1 text-[10px] font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60 disabled:opacity-50"
-                            >
-                              {closingPositionId === pos.id ? "..." : "Exit All"}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Orders + Recent Journal & Ledger */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12" style={{ order: sectionOrder("orders") }}>
-          <div
-            {...dragBind("orders")}
-            className={cn(
-              "group panel p-4 lg:col-span-7 rounded-lg transition",
-              overSection === "orders" && "ring-2 ring-brand",
-              dragSection === "orders" && "opacity-60"
-            )}
-          >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <span
-                    title="Drag section to rearrange"
-                    className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80"
-                  >
-                    <GripVertical className="h-3.5 w-3.5" />
-                  </span>
-                  Order Book &amp; Execution Log
-                </h2>
-                <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setOrdersTab("RESTING")}
-                    className={cn(
-                      "rounded px-2 py-0.5 font-medium",
-                      ordersTab === "RESTING" ? "bg-brand text-slate-950" : "text-ink-secondary"
-                    )}
-                  >
-                    Resting ({restingOrders.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrdersTab("ALL")}
-                    className={cn(
-                      "rounded px-2 py-0.5 font-medium",
-                      ordersTab === "ALL" ? "bg-brand text-slate-950" : "text-ink-secondary"
-                    )}
-                  >
-                    Recent ({orders.length})
-                  </button>
-                </div>
+function MoverColumn({
+  title,
+  tone,
+  items,
+  onOpen,
+}: {
+  title: string;
+  tone: "up" | "down";
+  items: Row[];
+  onOpen: (key: string) => void;
+}) {
+  return (
+    <div>
+      <p className={cn("mb-2 text-xs font-semibold uppercase tracking-wide", tone === "up" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+        {title}
+      </p>
+      <div className="space-y-2">
+        {items.length === 0 && <p className="text-xs text-ink-muted">Nothing here today.</p>}
+        {items.map((r) => {
+          const chg = num(r.quote?.change_pct);
+          return (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => onOpen(r.key)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-subtle px-3 py-2 text-left transition hover:bg-elevated"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.symbol}</p>
+                <p className="truncate text-[11px] text-ink-muted">{r.name}</p>
               </div>
-
-              <div className="flex items-center gap-2">
-                {restingOrders.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={processingResting}
-                    onClick={() => void handleProcessResting()}
-                    className="inline-flex items-center gap-1 rounded border border-brand/40 bg-brand/10 px-2.5 py-1 text-[11px] font-medium text-brand hover:bg-brand/20"
-                  >
-                    <Play className="h-3 w-3" />
-                    {processingResting ? "Checking..." : "Trigger Check"}
-                  </button>
-                )}
-                <Link href="/history" className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline">
-                  <History className="h-3 w-3" />
-                  All History →
-                </Link>
-              </div>
-            </div>
-
-            {shownOrders.length === 0 ? (
-              <div className="rounded border border-dashed border-subtle p-5 text-center text-xs text-ink-muted">
-                {ordersTab === "RESTING"
-                  ? "No OPEN resting LIMIT / STOP / STOP_LIMIT orders."
-                  : "No paper orders placed in this portfolio yet."}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-subtle text-[10px] uppercase tracking-wider text-ink-muted">
-                      <th className="py-1.5 pr-2">Time (IST)</th>
-                      <th className="py-1.5 px-2">Symbol</th>
-                      <th className="py-1.5 px-2">Side / Type</th>
-                      <th className="py-1.5 px-2 text-right">Fill Qty</th>
-                      <th className="py-1.5 px-2">Status</th>
-                      <th className="py-1.5 pl-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-subtle/60">
-                    {shownOrders.map((o: OrderRecord) => (
-                      <tr key={o.id} className="hover:bg-elevated/40">
-                        <td className="py-2 pr-2 text-[11px] text-ink-muted">
-                          {formatDateTimeIST(o.created_at)}
-                        </td>
-                        <td className="py-2 px-2 font-mono font-semibold text-ink-primary">
-                          {o.symbol}
-                        </td>
-                        <td className="py-2 px-2">
-                          <div className="flex items-center gap-1.5">
-                            <SideBadge side={o.side} />
-                            <span className="text-[10px] text-ink-muted">
-                              {o.order_type}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-2 px-2 text-right num-mono">
-                          {toNum(o.filled_quantity)} / {toNum(o.quantity)}
-                        </td>
-                        <td className="py-2 px-2">
-                          <OrderStatusBadge status={o.status} />
-                        </td>
-                        <td className="py-2 pl-2 text-right">
-                          {(o.status === "OPEN" || o.status === "PARTIAL") && (
-                            <button
-                              type="button"
-                              disabled={busyOrderId === o.id}
-                              onClick={() => void handleCancelOrder(o.id)}
-                              className="rounded-lg border border-subtle px-2 py-0.5 text-[10px] text-rose-600 hover:border-rose-400 dark:text-rose-400"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div
-            {...dragBind("journal")}
-            style={{ order: sectionOrder("journal") }}
-            className={cn(
-              "group panel p-4 lg:col-span-5 space-y-4 rounded-lg transition",
-              overSection === "journal" && "ring-2 ring-brand",
-              dragSection === "journal" && "opacity-60"
-            )}
-          >
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <BookOpen className="h-3.5 w-3.5 text-brand" />
-                  Recent Trade Reflections
-                </h2>
-                <Link href="/journal" className="text-[11px] text-brand hover:underline">
-                  Calendar &amp; Journal →
-                </Link>
-              </div>
-              {journals.length === 0 ? (
-                <p className="text-xs text-ink-muted">
-                  Attach a thesis on any BUY or SELL order in Trade Terminal to build your decision archive.
+              <div className="shrink-0 text-right">
+                <p className="text-sm font-semibold tabular-nums">{inr(num(r.quote?.last_price))}</p>
+                <p className={cn("text-xs font-semibold tabular-nums", toneText(chg >= 0))}>
+                  {signed(chg)}%
                 </p>
-              ) : (
-                <div className="space-y-2">
-                  {journals.slice(0, 3).map((je) => (
-                    <div
-                      key={je.id}
-                      className="rounded-md border border-subtle bg-elevated/60 p-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <SideBadge side={je.side} />
-                          <span className="font-mono font-semibold text-ink-primary">
-                            {je.symbol}
-                          </span>
-                          <span className="rounded bg-canvas px-1.5 py-0.5 text-[10px] text-ink-muted">
-                            {je.emotional_state}
-                          </span>
-                        </div>
-                        {je.realized_net_pnl !== null && je.realized_net_pnl !== undefined && (
-                          <span
-                            className={cn(
-                              "num-mono font-semibold",
-                              toNum(je.realized_net_pnl) >= 0
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-600 dark:text-rose-400"
-                            )}
-                          >
-                            {formatSignedINR(je.realized_net_pnl)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] text-ink-secondary">
-                        {je.thesis || je.entry_reason || je.exit_reflection || "No note recorded."}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-            <div className="border-t border-subtle pt-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  Virtual Cash Ledger
-                </h3>
-                <span className="text-[10px] text-ink-muted">
-                  Last {Math.min(5, workspace?.ledger.length ?? 0)}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-[11px]">
-                {(workspace?.ledger ?? []).slice(0, 5).map((item) => {
-                  const credit =
-                    item.entry_type === "INITIAL" ||
-                    item.entry_type === "DEPOSIT" ||
-                    item.entry_type === "TRADE_CREDIT" ||
-                    item.entry_type === "RESET";
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between rounded border border-subtle/60 bg-elevated/40 px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {credit ? (
-                          <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-ink-primary">
-                            {item.note || item.entry_type}
-                          </div>
-                          <div className="text-[10px] text-ink-muted">
-                            {formatDateTimeIST(item.created_at)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right num-mono shrink-0">
-                        <div className={credit ? "font-semibold text-emerald-600 dark:text-emerald-400" : "font-semibold text-rose-600 dark:text-rose-400"}>
-                          {credit ? "+" : "-"}
-                          {formatINR(item.amount)}
-                        </div>
-                        <div className="text-[10px] text-ink-muted">
-                          Bal: {formatINR(item.balance_after)}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+function StockCard({
+  row,
+  retrying,
+  onOpen,
+  onRetry,
+}: {
+  row: Row;
+  retrying: boolean;
+  onOpen: () => void;
+  onRetry: () => void;
+}) {
+  const q = row.quote;
+  if (!q) {
+    return (
+      <article className="flex flex-col gap-3 rounded-2xl border border-dashed border-subtle bg-surface p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-base font-bold tracking-tight">{row.symbol}</p>
+            <p className="truncate text-xs text-ink-muted">{row.name}</p>
           </div>
+          <span className="rounded-full border border-subtle px-2 py-0.5 text-[10px] text-ink-muted">
+            {row.exchange}
+          </span>
+        </div>
+        <p className="text-xs text-ink-muted">Price is temporarily unavailable.</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="self-start rounded-lg border border-subtle px-3 py-1 text-xs font-medium text-ink-secondary hover:text-ink-primary disabled:opacity-60"
+        >
+          {retrying ? "Retrying…" : "Retry"}
+        </button>
+      </article>
+    );
+  }
+
+  const up = num(q.change) >= 0;
+  const last = num(q.last_price);
+  const low52 = num(q.week52_low);
+  const high52 = num(q.week52_high);
+  const span = Math.max(high52 - low52, 0.01);
+  const pct52 = high52 > low52 ? Math.min(100, Math.max(0, ((last - low52) / span) * 100)) : 0;
+
+  return (
+    <article className="card-hover flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4 shadow-terminal">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpen}
+              className="text-base font-bold tracking-tight transition hover:text-brand"
+            >
+              {row.symbol}
+            </button>
+            <span className="rounded-full border border-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+              {row.source === "holding" ? "Holding" : "Watchlist"}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-xs text-ink-muted">{row.name}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-base font-bold tabular-nums">{inr(last)}</p>
+          <p className={cn("text-xs font-semibold tabular-nums", toneText(up))}>
+            {signed(num(q.change))} ({signed(num(q.change_pct))}%)
+          </p>
         </div>
       </div>
 
-      {/* Deposit / Withdraw Virtual Funds Modal */}
-      {fundsModalOpen && (
-        <div className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="panel w-full max-w-sm p-5 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between border-b border-subtle pb-2.5">
-              <h3 className="text-sm font-semibold text-ink-primary">
-                Virtual Cash Ledger Adjustment
-              </h3>
-              <button
-                type="button"
-                onClick={() => setFundsModalOpen(false)}
-                className="text-ink-muted hover:text-ink-primary"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <Sparkline values={row.closes} up={up} height={56} />
+
+      <div className="space-y-1">
+        <div className="flex justify-between text-[11px] tabular-nums text-ink-muted">
+          <span>52W L {inr(low52, 0)}</span>
+          <span>52W H {inr(high52, 0)}</span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+          <div className={cn("h-full rounded-full", up ? "bg-emerald-500" : "bg-rose-500")} style={{ width: `${pct52.toFixed(1)}%` }} />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-subtle pt-2 text-[11px] text-ink-muted">
+        <span className="truncate">
+          {freshnessLabel(q.freshness_tier)} · {timeIst(q.quote_ts)}
+        </span>
+        <button type="button" onClick={onOpen} className="shrink-0 font-medium text-brand hover:underline">
+          Details →
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function DetailModal({ row, onClose }: { row: Row; onClose: () => void }) {
+  const q = row.quote;
+  const p = row.position;
+  if (!q) return null;
+  const up = num(q.change) >= 0;
+  const last = num(q.last_price);
+
+  const metrics: [string, string][] = [
+    ["Open", inr(num(q.day_open))],
+    ["Prev close", inr(num(q.prev_close))],
+    ["Day range", `${inr(num(q.day_low))} – ${inr(num(q.day_high))}`],
+    ["52W range", `${inr(num(q.week52_low), 0)} – ${inr(num(q.week52_high), 0)}`],
+    ["Volume", compact(q.volume)],
+    ["Source", `${q.source} · ${freshnessLabel(q.freshness_tier)}`],
+  ];
+
+  const qty = p ? num(p.quantity) : 0;
+  const avg = p ? num(p.avg_entry_price) : 0;
+  const liveValue = last * qty;
+  const costValue = avg * qty;
+  const pnl = liveValue - costValue;
+  const pnlPct = costValue > 0 ? (pnl / costValue) * 100 : 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--modal-backdrop)] p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="detail-title"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-subtle bg-surface shadow-2xl">
+        <div className="sticky top-0 flex items-start justify-between gap-4 border-b border-subtle bg-surface/95 px-5 py-4 backdrop-blur">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="detail-title" className="text-lg font-bold tracking-tight">{row.symbol}</h3>
+              <span className="rounded bg-elevated px-2 py-0.5 text-[11px] font-medium text-ink-secondary">{row.exchange}</span>
+              <span className="rounded-full border border-subtle px-2 py-0.5 text-[11px] text-ink-muted">
+                {row.source === "holding" ? "Holding" : "Watchlist"}
+              </span>
             </div>
-            <form onSubmit={handleFundsSubmit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFundsType("DEPOSIT")}
-                  className={cn(
-                    "rounded-xl border py-1.5 font-semibold transition",
-                    fundsType === "DEPOSIT"
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                      : "border-subtle bg-elevated text-ink-secondary"
-                  )}
-                >
-                  DEPOSIT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFundsType("WITHDRAW")}
-                  className={cn(
-                    "rounded-xl border py-1.5 font-semibold transition",
-                    fundsType === "WITHDRAW"
-                      ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                      : "border-subtle bg-elevated text-ink-secondary"
-                  )}
-                >
-                  WITHDRAW
-                </button>
+            <p className="mt-0.5 truncate text-xs text-ink-muted">{row.name}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-elevated">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-5 p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <span className="text-3xl font-bold tabular-nums tracking-tight">{inr(last)}</span>
+              <span className={cn("ml-2 text-sm font-semibold tabular-nums", toneText(up))}>
+                {signed(num(q.change))} ({signed(num(q.change_pct))}%)
+              </span>
+            </div>
+            <span className="text-xs text-ink-muted">{freshnessLabel(q.freshness_tier)} · {timeIst(q.quote_ts)}</span>
+          </div>
+
+          <div className="rounded-xl border border-subtle bg-elevated/50 p-3">
+            <p className="mb-2 text-[11px] font-medium text-ink-muted">Last 30 sessions</p>
+            <Sparkline values={row.closes} up={up} height={180} />
+          </div>
+
+          {p && (
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Your holding</h4>
+              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div><p className="text-ink-muted">Qty</p><p className="mt-0.5 font-semibold tabular-nums">{qty}</p></div>
+                <div><p className="text-ink-muted">Avg buy</p><p className="mt-0.5 font-semibold tabular-nums">{inr(avg)}</p></div>
+                <div><p className="text-ink-muted">Value</p><p className="mt-0.5 font-semibold tabular-nums">{inr(liveValue, 0)}</p></div>
+                <div>
+                  <p className="text-ink-muted">Unrealized P&amp;L</p>
+                  <p className={cn("mt-0.5 font-semibold tabular-nums", toneText(pnl >= 0))}>
+                    {signed(pnl, 0)} ({signed(pnlPct, 1)}%)
+                  </p>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-ink-secondary">Amount (₹)</label>
-                <input
-                  type="number"
-                  min="1"
-                  step="100"
-                  value={fundsAmount}
-                  onChange={(e) => setFundsAmount(e.target.value)}
-                  className="input-terminal num-mono w-full px-3 py-2"
-                  required
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-ink-secondary">Note</label>
-                <input
-                  type="text"
-                  value={fundsNote}
-                  onChange={(e) => setFundsNote(e.target.value)}
-                  className="input-terminal w-full px-3 py-2"
-                  placeholder="Monthly SIP allocation"
-                />
-              </div>
-              <div className="flex items-center gap-1.5 rounded bg-elevated p-2 text-[10px] text-ink-muted">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>Immutable virtual ledger entry. Zero real money involved.</span>
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setFundsModalOpen(false)}
-                  className="rounded border border-subtle px-3 py-1.5 text-ink-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={fundsBusy}
-                  className="rounded bg-brand px-4 py-1.5 font-semibold text-slate-950 disabled:opacity-50"
-                >
-                  {fundsBusy ? "Saving..." : "Confirm"}
-                </button>
-              </div>
-            </form>
+            </div>
+          )}
+
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Key metrics</h4>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {metrics.map(([k, v]) => (
+                <div key={k} className="rounded-xl border border-subtle bg-elevated/60 p-2.5">
+                  <p className="text-[11px] text-ink-muted">{k}</p>
+                  <p className="mt-0.5 text-xs font-semibold tabular-nums">{v}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Link
+              href={`/chart?symbol=${encodeURIComponent(row.symbol)}&exchange=${row.exchange}`}
+              className="rounded-lg border border-subtle px-4 py-2 text-xs font-medium hover:bg-elevated"
+            >
+              Open chart
+            </Link>
+            <Link
+              href={`/desk?symbol=${encodeURIComponent(row.symbol)}&exchange=${row.exchange}&side=BUY`}
+              className="rounded-lg bg-brand px-4 py-2 text-xs font-medium text-white hover:opacity-90"
+            >
+              Trade
+            </Link>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

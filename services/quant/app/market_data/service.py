@@ -32,6 +32,7 @@ from app.market_data.providers import (
     NSEIndiaProvider,
     TwelveDataProvider,
     UpstoxProvider,
+    YahooFinanceProvider,
     get_indian_market_status,
     validate_timeframe,
 )
@@ -137,6 +138,7 @@ class MarketDataService:
                 UpstoxProvider(access_token=self._settings.upstox_access_token),
                 TwelveDataProvider(api_key=self._settings.twelvedata_api_key),
                 NSEIndiaProvider(),
+                YahooFinanceProvider(),
             ]
 
         self._bar_cache_store = bar_cache_store
@@ -333,8 +335,13 @@ class MarketDataService:
     ) -> QuoteSnapshot:
         """Fetch latest quote in strict provider priority order with 15s TTL + cache fallback."""
         exch_arg = _coerce_exchange(exchange)
-        clean_symbol, _, company_name = normalize_symbol(symbol, exch_arg)
-        effective_exchange = resolve_exchange(symbol, exch_arg)
+        try:
+            clean_symbol, _, company_name = normalize_symbol(symbol, exch_arg)
+            effective_exchange = resolve_exchange(symbol, exch_arg)
+        except ValueError as exc:
+            raise MarketDataUnavailableError(
+                f"Invalid symbol '{symbol}': {exc}", symbol=symbol
+            ) from exc
         cache_key = (clean_symbol, effective_exchange.value)
 
         fresh_cached = self._get_cache(self._quote_cache, cache_key, allow_stale=False)

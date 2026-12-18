@@ -40,7 +40,7 @@ export function ErrorBanner({
   const title = isFunctionInvocationFailure
     ? "Hosted Quant Function Failed"
     : isMarketUnavailable
-    ? "Market Data Unavailable (Zero Fabricated Prices)"
+    ? "Live price unavailable right now"
     : isColdStart
       ? "Quant Engine Waking Up"
       : isNetwork
@@ -83,9 +83,9 @@ export function ErrorBanner({
             )}
             {isMarketUnavailable && (
               <p className="mt-1 text-[11px] text-ink-muted">
-                All configured providers failed or rate-limited and no cached bar exists. Vijay TradeLab strictly refuses to generate fake prices.{" "}
+                The price feeds are busy or blocked on this network. Try again in a minute.{" "}
                 <Link href="/settings" className="text-brand underline">
-                  Inspect Feed Health
+                  Feed status
                 </Link>
               </p>
             )}

@@ -28,6 +28,11 @@ try:
 except ImportError:  # pragma: no cover - optional runtime fallback
     SmartConnect = None  # type: ignore[assignment]
 
+try:
+    import yfinance as yf
+except ImportError:  # pragma: no cover - optional runtime fallback
+    yf = None  # type: ignore[assignment]
+
 from app.market_data.catalog import (
     INDIAN_INDICES,
     get_catalog_entry,
@@ -1490,6 +1495,7 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         )
         self._lock = threading.RLock()
         self._session_initialized = False
+        self._blocked_until = 0.0
 
     def is_configured(self) -> bool:
         return True
@@ -1523,6 +1529,13 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         params: Optional[dict[str, str]] = None,
         symbol: str,
     ) -> dict[str, Any]:
+        if time_mod.monotonic() < self._blocked_until:
+            raise MarketDataUnavailableError(
+                "NSE public feed is blocking requests from this network; "
+                "retrying shortly (using fallback providers meanwhile).",
+                symbol=symbol,
+                provider=self.provider_id,
+            )
         try:
             with self._lock:
                 if not self._session_initialized:
@@ -1545,6 +1558,9 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         except (httpx.HTTPError, ValueError) as exc:
             from app.core.auth import redact_secrets
 
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (401, 403):
+                # NSE bot protection blocks many scripted/cloud clients. Don't hammer it.
+                self._blocked_until = time_mod.monotonic() + 60.0
             raise MarketDataUnavailableError(
                 f"NSE public feed request failed: {redact_secrets(str(exc))}",
                 symbol=symbol,
@@ -1787,6 +1803,176 @@ class NSEIndiaProvider(BaseMarketDataProvider):
         if not bars:
             raise MarketDataUnavailableError(
                 f"NSE public feed returned no daily candles for {clean_symbol}.",
+                symbol=clean_symbol,
+                provider=self.provider_id,
+            )
+        return bars
+
+
+class YahooFinanceProvider(BaseMarketDataProvider):
+    """No-key delayed quote and OHLCV adapter backed by Yahoo Finance via ``yfinance``.
+
+    Yahoo serves NSE/BSE data with roughly a 15 minute delay, so every quote is labelled
+    DELAYED (or EOD_HISTORICAL when the latest bar is not from today). It never invents
+    prices: an empty or failed response raises ``MarketDataUnavailableError``.
+    """
+
+    provider_id = "YAHOO_FINANCE"
+    label = "Yahoo Finance (delayed)"
+    freshness_tier = FreshnessTier.DELAYED
+    cost_label = "₹0 (Yahoo Finance, ~15 min delay)"
+
+    _INTERVAL_MAP = {
+        "1m": "1m",
+        "5m": "5m",
+        "15m": "15m",
+        "30m": "30m",
+        "1h": "60m",
+        "1d": "1d",
+        "1wk": "1wk",
+        "1mo": "1mo",
+    }
+    # Yahoo's own look-back limits for intraday data (days).
+    _INTRADAY_MAX_DAYS = {"1m": 7, "5m": 59, "15m": 59, "30m": 59, "1h": 700}
+    _DEFAULT_PERIOD = {
+        "1m": "5d",
+        "5m": "1mo",
+        "15m": "1mo",
+        "30m": "1mo",
+        "1h": "6mo",
+        "1d": "2y",
+        "1wk": "5y",
+        "1mo": "10y",
+    }
+
+    def __init__(self, *, ticker_factory: Optional[Callable[[str], Any]] = None) -> None:
+        self._ticker_factory = ticker_factory
+
+    def is_configured(self) -> bool:
+        return self._ticker_factory is not None or yf is not None
+
+    def status_notes(self) -> str:
+        if not self.is_configured():
+            return "Install the `yfinance` package (pip install yfinance) to enable this feed."
+        return (
+            "No key required. Delayed (~15 min) NSE/BSE quotes plus intraday and daily candles "
+            "from Yahoo Finance."
+        )
+
+    def _ticker(self, yahoo_symbol: str) -> Any:
+        if self._ticker_factory is not None:
+            return self._ticker_factory(yahoo_symbol)
+        if yf is None:
+            raise MarketDataUnavailableError(
+                "yfinance is not installed.", provider=self.provider_id
+            )
+        return yf.Ticker(yahoo_symbol)
+
+    def _history(
+        self,
+        yahoo_symbol: str,
+        clean_symbol: str,
+        **kwargs: Any,
+    ) -> pd.DataFrame:
+        try:
+            raw = self._ticker(yahoo_symbol).history(auto_adjust=False, actions=False, **kwargs)
+        except MarketDataUnavailableError:
+            raise
+        except Exception as exc:  # yfinance raises many network/parsing error types
+            from app.core.auth import redact_secrets
+
+            raise MarketDataUnavailableError(
+                f"Yahoo Finance request failed: {redact_secrets(str(exc))}",
+                symbol=clean_symbol,
+                provider=self.provider_id,
+            ) from exc
+        frame = normalize_ohlcv_dataframe(raw, preferred_symbol=yahoo_symbol)
+        if frame.empty:
+            raise MarketDataUnavailableError(
+                f"Yahoo Finance returned no data for {yahoo_symbol}.",
+                symbol=clean_symbol,
+                provider=self.provider_id,
+            )
+        return frame
+
+    def get_quote(self, symbol: str, exchange: Exchange = Exchange.NSE) -> QuoteSnapshot:
+        clean_symbol, yahoo_symbol, company_name = normalize_symbol(symbol, exchange)
+        effective_exchange = resolve_exchange(symbol, exchange)
+
+        frame = self._history(yahoo_symbol, clean_symbol, period="1y", interval="1d")
+        last = frame.iloc[-1]
+        last_price = to_price_decimal(last["Close"])
+        if len(frame) >= 2:
+            prev_close = to_price_decimal(frame.iloc[-2]["Close"])
+        else:
+            prev_close = last_price
+
+        bar_ts = parse_ist_datetime(frame.index[-1])
+        now_ist = datetime.now(IST)
+        is_today = bar_ts.date() == now_ist.date()
+        quote_ts = now_ist if is_today else bar_ts
+        tier = FreshnessTier.DELAYED if is_today else FreshnessTier.EOD_HISTORICAL
+
+        raw_vol = last.get("Volume", 0)
+        volume = 0 if pd.isna(raw_vol) else max(0, int(float(raw_vol)))
+        return self._build_quote(
+            clean_symbol=clean_symbol,
+            effective_exchange=effective_exchange,
+            company_name=company_name,
+            last_price=last_price,
+            prev_close=prev_close,
+            day_open=to_price_decimal(last["Open"]),
+            day_high=to_price_decimal(last["High"]),
+            day_low=to_price_decimal(last["Low"]),
+            volume=volume,
+            quote_ts=quote_ts,
+            week52_high=to_price_decimal(frame["High"].max()),
+            week52_low=to_price_decimal(frame["Low"].min()),
+            freshness_tier=tier,
+        )
+
+    def get_candles(
+        self,
+        symbol: str,
+        exchange: Exchange = Exchange.NSE,
+        timeframe: str = "1d",
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        limit: Optional[int] = None,
+    ) -> list[CandleBar]:
+        tf = validate_timeframe(timeframe)
+        interval = self._INTERVAL_MAP[tf]
+        clean_symbol, yahoo_symbol, _ = normalize_symbol(symbol, exchange)
+
+        kwargs: dict[str, Any] = {"interval": interval}
+        if start_date is None and end_date is None:
+            kwargs["period"] = self._DEFAULT_PERIOD[tf]
+        else:
+            today = datetime.now(IST).date()
+            last_day = end_date or today
+            first_day = start_date or (last_day - timedelta(days=365))
+            max_days = self._INTRADAY_MAX_DAYS.get(tf)
+            if max_days is not None:
+                oldest_allowed = today - timedelta(days=max_days)
+                if first_day < oldest_allowed:
+                    first_day = oldest_allowed
+                if last_day < first_day:
+                    raise MarketDataUnavailableError(
+                        f"Yahoo Finance only serves {tf} candles for the last {max_days} days.",
+                        symbol=clean_symbol,
+                        provider=self.provider_id,
+                    )
+            kwargs["start"] = first_day.isoformat()
+            # Yahoo's `end` is exclusive, so add a day to include end_date.
+            kwargs["end"] = (last_day + timedelta(days=1)).isoformat()
+
+        frame = self._history(yahoo_symbol, clean_symbol, **kwargs)
+        bars = dataframe_to_candle_bars(
+            frame, start_date=start_date, end_date=end_date, limit=limit
+        )
+        if not bars:
+            raise MarketDataUnavailableError(
+                f"Yahoo Finance returned no {tf} candles for {clean_symbol}.",
                 symbol=clean_symbol,
                 provider=self.provider_id,
             )

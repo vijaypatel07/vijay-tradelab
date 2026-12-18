@@ -26,7 +26,6 @@ import {
   RotateCcw,
   Search,
   Settings,
-  ShieldAlert,
   SlidersHorizontal,
   Star,
   Sun,
@@ -828,8 +827,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           <aside className="no-print hidden w-52 shrink-0 flex-col justify-between border-r border-subtle bg-surface p-2.5 lg:flex">
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                <span>Workspace</span>
-                <span className="font-normal opacity-75">Drag to sort</span>
+                <span>Menu</span>
               </div>
               <nav className="space-y-1">
                 {visibleTabs.map((item) => {
@@ -894,15 +892,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="space-y-2 border-t border-subtle pt-3 text-[11px] text-ink-muted">
-              <div className="rounded-md border border-subtle bg-elevated/70 p-2">
-                <div className="flex items-center gap-1.5 font-semibold text-ink-secondary">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Zero Fake Prices</span>
-                </div>
-                <p className="mt-1 leading-relaxed text-[10px]">
-                  Every quote & candle carries live/delayed provenance.
-                </p>
-              </div>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}

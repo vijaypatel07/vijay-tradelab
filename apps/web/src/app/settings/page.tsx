@@ -1070,7 +1070,7 @@ export default function SettingsPage() {
       <div className="panel p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
-            Market Data Feed Hierarchy (Zero Fabricated Prices)
+            Market Data Feed Priority
           </h2>
           <span className="text-[10px] text-ink-muted">
             Priority: Live Broker → Twelve Data → NSE public feed (daily)

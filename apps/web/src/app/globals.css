@@ -39,6 +39,14 @@ html.dark {
   --modal-backdrop: rgba(2, 6, 23, 0.7);
 }
 
+.card-hover {
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+}
+
 @layer base {
   html,
   body {
