@@ -451,7 +451,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setUserEmail(null);
       setProfile(null);
       setPreferences(DEFAULT_USER_PREFERENCES);
-      applyThemeClass("dark");
+      applyThemeClass("light");
       setPortfolios([]);
       setActivePortfolioIdState("");
       return;
@@ -498,10 +498,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setPreferences((prev) => ({ ...prev, theme: cachedTheme }));
         applyThemeClass(cachedTheme);
       } else {
-        applyThemeClass("dark");
+        applyThemeClass("light");
       }
     } else {
-      applyThemeClass("dark");
+      applyThemeClass("light");
     }
 
     const unsubscribeColdStart = subscribeColdStart((waking) => {

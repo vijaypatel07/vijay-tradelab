@@ -304,10 +304,10 @@ export function PriceChart({
     if (!container) return;
 
     const isDark = theme === "dark";
-    const bgColor = isDark ? "#0f1520" : "#ffffff";
-    const textColor = isDark ? "#94a3b8" : "#475569";
-    const gridColor = isDark ? "rgba(30, 41, 59, 0.55)" : "rgba(203, 213, 225, 0.65)";
-    const borderColor = isDark ? "#1e293b" : "#dce3ec";
+    const bgColor = isDark ? "#0f172a" : "#ffffff";
+    const textColor = isDark ? "#94a3b8" : "#64748b";
+    const gridColor = isDark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
+    const borderColor = isDark ? "#1e293b" : "#e2e8f0";
 
     const chart = createChart(container, {
       width: container.clientWidth || 640,
@@ -342,30 +342,33 @@ export function PriceChart({
       | ISeriesApi<"Line">
       | ISeriesApi<"Area">;
 
+    const bullColor = isDark ? "#10b981" : "#059669";
+    const bearColor = isDark ? "#f43f5e" : "#e11d48";
+
     if (chartType === "line") {
       const s = chart.addLineSeries({
-        color: "#38bdf8",
+        color: bullColor,
         lineWidth: 2,
       });
       s.setData(normalized.closeLines);
       mainSeries = s;
     } else if (chartType === "area") {
       const s = chart.addAreaSeries({
-        lineColor: "#38bdf8",
-        topColor: "rgba(56, 189, 248, 0.30)",
-        bottomColor: "rgba(56, 189, 248, 0.02)",
+        lineColor: bullColor,
+        topColor: isDark ? "rgba(16, 185, 129, 0.24)" : "rgba(5, 150, 105, 0.16)",
+        bottomColor: isDark ? "rgba(16, 185, 129, 0.02)" : "rgba(5, 150, 105, 0.01)",
         lineWidth: 2,
       });
       s.setData(normalized.closeLines);
       mainSeries = s;
     } else {
       const s = chart.addCandlestickSeries({
-        upColor: "#10b981",
-        downColor: "#ef4444",
-        borderUpColor: "#10b981",
-        borderDownColor: "#ef4444",
-        wickUpColor: "#10b981",
-        wickDownColor: "#ef4444",
+        upColor: bullColor,
+        downColor: bearColor,
+        borderUpColor: bullColor,
+        borderDownColor: bearColor,
+        wickUpColor: bullColor,
+        wickDownColor: bearColor,
       });
       s.setData(normalized.candles);
       mainSeries = s;
@@ -841,34 +844,34 @@ export function EquityCurveChart({
       layout: {
         background: {
           type: ColorType.Solid,
-          color: isDark ? "#0f1520" : "#ffffff",
+          color: isDark ? "#0f172a" : "#ffffff",
         },
-        textColor: isDark ? "#94a3b8" : "#475569",
+        textColor: isDark ? "#94a3b8" : "#64748b",
         fontFamily: "var(--font-jetbrains-mono), ui-monospace, monospace",
         fontSize: 11,
         attributionLogo: true,
       },
       grid: {
         vertLines: {
-          color: isDark ? "rgba(30, 41, 59, 0.55)" : "rgba(203, 213, 225, 0.6)",
+          color: isDark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)",
         },
         horzLines: {
-          color: isDark ? "rgba(30, 41, 59, 0.55)" : "rgba(203, 213, 225, 0.6)",
+          color: isDark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)",
         },
       },
       rightPriceScale: {
-        borderColor: isDark ? "#1e293b" : "#dce3ec",
+        borderColor: isDark ? "#1e293b" : "#e2e8f0",
       },
       timeScale: {
-        borderColor: isDark ? "#1e293b" : "#dce3ec",
+        borderColor: isDark ? "#1e293b" : "#e2e8f0",
         timeVisible: true,
       },
     });
 
     const area = chart.addAreaSeries({
-      lineColor: "#10b981",
-      topColor: "rgba(16, 185, 129, 0.28)",
-      bottomColor: "rgba(16, 185, 129, 0.02)",
+      lineColor: isDark ? "#10b981" : "#059669",
+      topColor: isDark ? "rgba(16, 185, 129, 0.24)" : "rgba(5, 150, 105, 0.14)",
+      bottomColor: isDark ? "rgba(16, 185, 129, 0.02)" : "rgba(5, 150, 105, 0.01)",
       lineWidth: 2,
       title: primaryLabel,
     });

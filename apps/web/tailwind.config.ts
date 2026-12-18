@@ -30,7 +30,7 @@ const config: Config = {
         warn: "var(--accent-warn)",
       },
       boxShadow: {
-        terminal: "0 1px 2px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px var(--border-subtle)",
+        terminal: "var(--panel-shadow)",
       },
     },
   },

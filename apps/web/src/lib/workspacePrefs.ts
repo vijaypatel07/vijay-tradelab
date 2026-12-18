@@ -42,7 +42,7 @@ export const DEFAULT_OVERVIEW_PANEL_ORDER: string[] = [
 ];
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
-  theme: "dark",
+  theme: "light",
   nav_layout: "top_tabs",
   compact_density: "compact",
   beginner_explain_mode: true,
@@ -139,7 +139,7 @@ export function normalizeUserPreferences(
   }
 
   return {
-    theme: raw?.theme === "light" ? "light" : "dark",
+    theme: raw?.theme === "dark" ? "dark" : "light",
     nav_layout:
       raw?.nav_layout === "top_tabs" ||
       raw?.nav_layout === "sidebar" ||

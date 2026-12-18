@@ -195,8 +195,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Institutional Telemetry Bar */}
-      <header className="no-print sticky top-0 z-40 border-b border-subtle bg-surface/95 backdrop-blur">
-        <div className="flex h-auto min-h-12 flex-wrap items-center justify-between gap-2 px-3 py-1 xl:h-12 xl:flex-nowrap xl:py-0 lg:px-4">
+      <header className="no-print sticky top-0 z-40 border-b border-subtle bg-surface/90 backdrop-blur">
+        <div className="flex h-auto min-h-14 flex-wrap items-center justify-between gap-2 px-3 py-1.5 xl:h-14 xl:flex-nowrap xl:py-0 lg:px-5">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -227,11 +227,11 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 href="/markets"
                 title={marketStatus.reason}
                 className={cn(
-                  "hidden items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition 2xl:inline-flex",
+                  "hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition 2xl:inline-flex",
                   marketStatus.status === "OPEN"
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                    ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
                     : marketStatus.status === "PRE_OPEN"
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                      ? "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
                       : "border-subtle bg-elevated/80 text-ink-muted"
                 )}
               >
@@ -289,10 +289,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 </span>
                 <span
                   className={cn(
-                    "num-mono",
+                    "num-mono font-semibold",
                     Number(benchmarkQuote.change_pct) >= 0
-                      ? "text-emerald-400"
-                      : "text-rose-400"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
                   )}
                 >
                   {formatPct(benchmarkQuote.change_pct)}
@@ -305,7 +305,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               <Link
                 href="/holdings"
                 title={`Available Cash: ₹${Number(activePortfolio.cash_balance).toLocaleString("en-IN")}`}
-                className="hidden items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300 transition hover:border-emerald-400 xl:inline-flex"
+                className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700 transition hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 xl:inline-flex"
               >
                 <Briefcase className="h-3 w-3" />
                 <span className="num-mono font-semibold">
@@ -467,10 +467,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               onClick={() => setAuthModalOpen(true)}
               title="Switch trader account or create dedicated account"
               className={cn(
-                "inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition",
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition",
                 accountSessionKind !== "LOCAL_SANDBOX"
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400"
-                  : "border-brand/40 bg-brand/10 text-brand hover:bg-brand/20"
+                  ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
               )}
             >
               {accountSessionKind === "LOCAL_SANDBOX" ? (
@@ -508,12 +508,18 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               onClick={toggleTheme}
               title={`Switch to ${theme === "dark" ? "light" : "dark"} theme (saved to account)`}
               aria-label="Toggle color theme"
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 text-xs font-medium text-ink-secondary transition hover:bg-elevated hover:text-ink-primary"
             >
               {theme === "dark" ? (
-                <Sun className="h-3.5 w-3.5" />
+                <>
+                  <Sun className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
               ) : (
-                <Moon className="h-3.5 w-3.5" />
+                <>
+                  <Moon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
               )}
             </button>
           </div>
@@ -559,10 +565,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                     }}
                     title="Drag tab to reorder (automatically saved to your account)"
                     className={cn(
-                      "group flex shrink-0 cursor-grab items-center rounded-md border px-2.5 py-1 text-[11px] font-medium transition active:cursor-grabbing",
+                      "group flex shrink-0 cursor-grab items-center rounded-full border px-3 py-1 text-xs font-medium transition active:cursor-grabbing",
                       active
-                        ? "border-brand/50 bg-brand/15 text-brand shadow-sm"
-                        : "border-transparent bg-elevated/45 text-ink-secondary hover:border-subtle hover:bg-elevated hover:text-ink-primary",
+                        ? "border-slate-900 bg-slate-900 text-white shadow-sm dark:border-emerald-600 dark:bg-emerald-600 dark:text-white"
+                        : "border-subtle bg-surface text-ink-secondary hover:bg-elevated hover:text-ink-primary",
                       overTabId === item.id && "ring-2 ring-brand ring-offset-1 ring-offset-canvas",
                       dragTabId === item.id && "opacity-45"
                     )}
@@ -613,10 +619,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                       setOverSym(null);
                     }}
                     className={cn(
-                      "group flex shrink-0 cursor-grab items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition active:cursor-grabbing",
+                      "group flex shrink-0 cursor-grab items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition active:cursor-grabbing",
                       isSymActive
-                        ? "border-emerald-500/50 bg-emerald-500/15 font-semibold text-emerald-300"
-                        : "border-subtle/70 bg-surface text-ink-secondary hover:border-brand/40 hover:text-ink-primary",
+                        ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "border-subtle bg-surface text-ink-secondary hover:border-brand/40 hover:text-ink-primary",
                       overSym === sym && "ring-2 ring-emerald-400",
                       dragSym === sym && "opacity-45"
                     )}

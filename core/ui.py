@@ -86,9 +86,9 @@ def load_terminal_styles() -> None:
             --nt-border: #E2E8F0;
             --nt-text: #0F172A;
             --nt-muted: #64748B;
-            --nt-accent: #2962FF;
-            --nt-green: #00A878;
-            --nt-red: #DF514C;
+            --nt-accent: #059669;
+            --nt-green: #059669;
+            --nt-red: #E11D48;
         }
         </style>
         """
@@ -96,14 +96,14 @@ def load_terminal_styles() -> None:
         vars_css = """
         <style>
         :root {
-            --nt-surface: rgba(13, 19, 33, 0.94);
-            --nt-elevated: #141D30;
+            --nt-surface: #0F172A;
+            --nt-elevated: #1E293B;
             --nt-border: #1E293B;
-            --nt-text: #E6EDF7;
-            --nt-muted: #8B9AB5;
-            --nt-accent: #00B4D8;
-            --nt-green: #00E396;
-            --nt-red: #FF4560;
+            --nt-text: #F1F5F9;
+            --nt-muted: #94A3B8;
+            --nt-accent: #10B981;
+            --nt-green: #34D399;
+            --nt-red: #FB7185;
         }
         </style>
         """
@@ -155,7 +155,7 @@ def card_header(title: str, caption: str | None = None):
         )
 
 
-def render_futuristic_topbar(summary: dict[str, Any]) -> None:
+def render_futuristic_topbar(summary: dict[str, Any], user: dict[str, Any] | None = None) -> None:
     """Render a compact 1-line glass market pulse, IST status, and margin strip."""
     is_open, ist_time = is_indian_market_open()
     dot_cls = "nt-dot-live" if is_open else "nt-dot-closed"
