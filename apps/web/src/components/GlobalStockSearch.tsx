@@ -7,6 +7,7 @@ import {
   CandlestickChart,
   Clock,
   LineChart,
+  Loader2,
   Search,
   TrendingUp,
   X,
@@ -17,6 +18,53 @@ import { cn } from "@/lib/cn";
 import type { Exchange, SymbolSearchItem } from "@/types/api";
 
 const RECENT_KEY = "vtl_recent_searched_symbols_v1";
+
+type RecentEntry = {
+  symbol: string;
+  exchange: Exchange;
+  company_name?: string;
+};
+
+function oppositeExchange(value: unknown, symbol: string): Exchange {
+  if (value === "BSE" || value === "NSE") return value;
+  return symbol.toUpperCase().includes("BSESN") ? "BSE" : "NSE";
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const trimmed = query.trim();
+  if (!trimmed) return <>{text}</>;
+  const terms = Array.from(
+    new Set(
+      trimmed
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(escapeRegex)
+    )
+  ).sort((a, b) => b.length - a.length);
+  if (terms.length === 0) return <>{text}</>;
+  const regex = new RegExp(`(${terms.join("|")})`, "ig");
+  const parts = text.split(regex);
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <mark
+            key={index}
+            className="rounded bg-brand/20 px-0.5 font-semibold text-brand"
+          >
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={index}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
 
 const POPULAR_PICKS: SymbolSearchItem[] = [
   { symbol: "^NSEI", exchange: "NSE", company_name: "NIFTY 50 Index", sector: "Index", index_universe: "Index" },
@@ -59,12 +107,13 @@ export function GlobalStockSearch({
   );
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SymbolSearchItem[]>(POPULAR_PICKS);
-  const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
+  const [recentSymbols, setRecentSymbols] = useState<RecentEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [highlightIdx, setHighlightIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const searchCacheRef = useRef<Map<string, SymbolSearchItem[]>>(new Map());
 
   useEffect(() => {
     setExchangeFilter(preferences.preferred_market === "BSE" ? "BSE" : "NSE");
@@ -79,9 +128,31 @@ export function GlobalStockSearch({
     try {
       const saved = window.localStorage.getItem(RECENT_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed: unknown = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          setRecentSymbols(parsed.slice(0, 6).map(String));
+          const entries: RecentEntry[] = [];
+          for (const raw of parsed.slice(0, 8)) {
+            if (typeof raw === "string" && raw.trim()) {
+              entries.push({
+                symbol: raw.trim().toUpperCase(),
+                exchange: oppositeExchange(undefined, raw),
+              });
+            } else if (raw && typeof raw === "object") {
+              const record = raw as Record<string, unknown>;
+              if (typeof record.symbol === "string" && record.symbol.trim()) {
+                const sym = record.symbol.trim().toUpperCase();
+                entries.push({
+                  symbol: sym,
+                  exchange: oppositeExchange(record.exchange, sym),
+                  company_name:
+                    typeof record.company_name === "string"
+                      ? record.company_name
+                      : undefined,
+                });
+              }
+            }
+          }
+          setRecentSymbols(entries.slice(0, 8));
         }
       }
     } catch {
@@ -156,6 +227,15 @@ export function GlobalStockSearch({
       return;
     }
 
+    const cacheKey = `${exchangeFilter}|${trimmed.toLowerCase()}`;
+    const cached = searchCacheRef.current.get(cacheKey);
+    if (cached) {
+      setResults(cached);
+      setHighlightIdx(0);
+      setLoading(false);
+      return;
+    }
+
     const abortController = new AbortController();
     let cancelled = false;
     setLoading(true);
@@ -169,6 +249,9 @@ export function GlobalStockSearch({
           { signal: abortController.signal }
         );
         if (!cancelled) {
+          const cache = searchCacheRef.current;
+          if (cache.size >= 100) cache.clear();
+          cache.set(cacheKey, items);
           setResults(items);
           setHighlightIdx(0);
         }
@@ -187,7 +270,7 @@ export function GlobalStockSearch({
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 150);
+    }, 120);
 
     return () => {
       cancelled = true;
@@ -196,8 +279,17 @@ export function GlobalStockSearch({
     };
   }, [query, open, exchangeFilter]);
 
-  function saveRecent(sym: string) {
-    const nextRecent = [sym, ...recentSymbols.filter((s) => s !== sym)].slice(0, 6);
+  function saveRecent(item: SymbolSearchItem) {
+    const sym = item.symbol.toUpperCase();
+    const entry: RecentEntry = {
+      symbol: sym,
+      exchange: item.exchange,
+      company_name: item.company_name || undefined,
+    };
+    const nextRecent = [
+      entry,
+      ...recentSymbols.filter((s) => s.symbol !== sym),
+    ].slice(0, 8);
     setRecentSymbols(nextRecent);
     if (typeof window !== "undefined") {
       try {
@@ -213,7 +305,7 @@ export function GlobalStockSearch({
     destination: "chart" | "desk" = "chart"
   ) {
     const sym = item.symbol.toUpperCase();
-    saveRecent(sym);
+    saveRecent(item);
     setOpen(false);
     setQuery("");
     if (onSelectSymbol) {
@@ -262,22 +354,23 @@ export function GlobalStockSearch({
               <Clock className="h-3 w-3" /> Recent Symbols
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {recentSymbols.map((sym) => (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() =>
-                      handleSelect({
-                        symbol: sym,
-                        exchange: sym.includes("BSESN") ? "BSE" : exchangeFilter,
-                        company_name: sym,
-                        sector: "",
-                      })
-                    }
-                    className="rounded border border-subtle bg-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand"
-                  >
-                    {sym}
-                  </button>
+              {recentSymbols.map((entry) => (
+                <button
+                  key={`${entry.symbol}-${entry.exchange}`}
+                  type="button"
+                  onClick={() =>
+                    handleSelect({
+                      symbol: entry.symbol,
+                      exchange: entry.exchange,
+                      company_name: entry.company_name ?? entry.symbol,
+                      sector: "",
+                    })
+                  }
+                  title={entry.company_name ?? entry.symbol}
+                  className="rounded border border-subtle bg-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brand/50 hover:text-brand"
+                >
+                  {entry.symbol}
+                </button>
               ))}
             </div>
           </div>
@@ -292,7 +385,9 @@ export function GlobalStockSearch({
                 : `Popular ${exchangeFilter} Stocks & Benchmark Indices`}
             </span>
             <div className="flex items-center gap-1.5">
-              {loading && <span className="text-[10px] text-brand">Searching...</span>}
+              {loading && (
+                <Loader2 className="h-3 w-3 animate-spin text-brand" aria-label="Searching" />
+              )}
               <div className="flex rounded border border-subtle bg-elevated p-0.5 text-[9px]">
                 {(["NSE", "BSE"] as Exchange[]).map((ex) => (
                   <button
@@ -315,11 +410,17 @@ export function GlobalStockSearch({
 
           {results.length === 0 ? (
             <div className="px-3 py-5 text-center text-xs text-ink-muted">
-              No catalog match for &ldquo;{query.trim()}&rdquo;. Press Enter to load{" "}
-              <span className="font-mono font-bold text-ink-primary">
-                {query.trim().toUpperCase()}
-              </span>{" "}
-              on {exchangeFilter} directly via Yahoo Finance.
+              {loading ? (
+                "Searching stocks and indices..."
+              ) : (
+                <>
+                  No match for &ldquo;{query.trim()}&rdquo;. Press Enter to load{" "}
+                  <span className="font-mono font-bold text-ink-primary">
+                    {query.trim().toUpperCase()}
+                  </span>{" "}
+                  on {exchangeFilter} directly.
+                </>
+              )}
             </div>
           ) : (
             <ul id={listboxId} role="listbox" className="space-y-1">
@@ -334,20 +435,20 @@ export function GlobalStockSearch({
                   aria-selected={idx === highlightIdx}
                   onMouseEnter={() => setHighlightIdx(idx)}
                   className={cn(
-                    "flex items-center justify-between gap-3 rounded-md px-2.5 py-2 transition",
+                    "flex items-center justify-between gap-3 rounded-md border-l-2 px-2.5 py-2 transition",
                     idx === highlightIdx
-                      ? "bg-brand/15 text-ink-primary"
-                      : "hover:bg-elevated/80 text-ink-secondary"
+                      ? "border-brand bg-brand/15 text-ink-primary"
+                      : "border-transparent hover:bg-elevated/80 text-ink-secondary"
                   )}
                 >
                   <button
                     type="button"
                     onClick={() => handleSelect(item, "chart")}
-                    className="min-w-0 flex-1 text-left"
+                    className="min-w-0 flex-1 cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-ink-primary whitespace-nowrap">
-                        {item.symbol}
+                        <HighlightMatch text={item.symbol} query={query} />
                       </span>
                       <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[9px] font-medium text-ink-muted">
                         {item.exchange}
@@ -364,7 +465,7 @@ export function GlobalStockSearch({
                       )}
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-ink-muted">
-                      {item.company_name}
+                      <HighlightMatch text={item.company_name} query={query} />
                     </div>
                   </button>
 
@@ -437,7 +538,7 @@ export function GlobalStockSearch({
               if (e.target === e.currentTarget) setOpen(false);
             }}
           >
-            <div className="w-full max-w-xl overflow-hidden rounded-xl border border-subtle bg-surface shadow-2xl">
+            <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-subtle bg-surface shadow-2xl">
               <div className="flex items-center gap-2.5 border-b border-subtle px-3.5 py-2.5">
                 <Search className="h-4 w-4 shrink-0 text-brand" />
                 <input
@@ -452,7 +553,10 @@ export function GlobalStockSearch({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Type ticker, company, sector, or NIFTY / SENSEX..."
+                  placeholder="Search stocks or indices — e.g. RELIANCE, HDFC Bank, NIFTY, typos ok..."
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className="w-full bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
                 />
                 {query ? (
@@ -478,8 +582,27 @@ export function GlobalStockSearch({
                 )}
               </div>
 
-              <div className="max-h-[65vh] overflow-y-auto">
+              <div className="max-h-[62vh] overflow-y-auto">
                 {renderResultsBody(true)}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle bg-elevated/40 px-3.5 py-2 text-[10px] text-ink-muted">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="rounded border border-subtle bg-canvas px-1 py-0.5 font-mono text-[9px]">↑</kbd>
+                    <kbd className="rounded border border-subtle bg-canvas px-1 py-0.5 font-mono text-[9px]">↓</kbd>
+                    Navigate
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="rounded border border-subtle bg-canvas px-1 py-0.5 font-mono text-[9px]">Enter</kbd>
+                    Open chart
+                  </span>
+                  <span className="hidden items-center gap-1 sm:inline-flex">
+                    <kbd className="rounded border border-subtle bg-canvas px-1 py-0.5 font-mono text-[9px]">Esc</kbd>
+                    Close
+                  </span>
+                </div>
+                <span>Chart · Trade from result</span>
               </div>
             </div>
           </div>

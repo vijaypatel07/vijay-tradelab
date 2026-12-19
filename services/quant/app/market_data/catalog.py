@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -362,12 +363,221 @@ def get_sector(symbol: str) -> str:
     return entry.sector if entry is not None else "Other"
 
 
+_SEARCH_STOP_WORDS = frozenset(
+    {"ltd", "limited", "the", "and", "of", "co", "company", "corp", "corporation", "inc"}
+)
+
+_INDEX_ALIASES: dict[str, str] = {
+    "nifty": "^NSEI",
+    "nifty 50": "^NSEI",
+    "nifty50": "^NSEI",
+    "nsei": "^NSEI",
+    "nifty bank": "^NSEBANK",
+    "bank nifty": "^NSEBANK",
+    "banknifty": "^NSEBANK",
+    "nsebank": "^NSEBANK",
+    "sensex": "^BSESN",
+    "bse sensex": "^BSESN",
+    "s and p bse sensex": "^BSESN",
+    "sp bse sensex": "^BSESN",
+    "bsesn": "^BSESN",
+    "nifty it": "^CNXIT",
+    "niftyit": "^CNXIT",
+    "cnxit": "^CNXIT",
+    "fin nifty": "NIFTY_FIN_SERVICE",
+    "finnifty": "NIFTY_FIN_SERVICE",
+    "nifty financial services": "NIFTY_FIN_SERVICE",
+    "nifty fin service": "NIFTY_FIN_SERVICE",
+}
+
+_SYMBOL_ALIASES: dict[str, str] = {
+    "hul": "HINDUNILVR",
+    "l and t": "LT",
+    "l t": "LT",
+    "airtel": "BHARTIARTL",
+    "sbi": "SBIN",
+}
+
+
+def _normalize_search_text(value: str) -> str:
+    text = value.lower().replace("&", " and ")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return " ".join(text.split())
+
+
+def _compact_search_text(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", value.lower())
+
+
+def _edit_distance(a: str, b: str, max_dist: int = 2) -> int:
+    """Bounded Levenshtein distance; returns max_dist + 1 when clearly too far."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > max_dist:
+        return max_dist + 1
+    if len(a) > len(b):
+        a, b = b, a
+    previous = list(range(len(a) + 1))
+    for i, ca in enumerate(b, start=1):
+        current = [i]
+        row_min = i
+        for j, cb in enumerate(a, start=1):
+            cost = 0 if ca == cb else 1
+            value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            current.append(value)
+            row_min = min(row_min, value)
+        if row_min > max_dist:
+            return max_dist + 1
+        previous = current
+    return previous[-1]
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    if not needle:
+        return False
+    it = iter(haystack)
+    return all(ch in it for ch in needle)
+
+
+def _fuzzy_token_match(token: str, word: str) -> bool:
+    if not token or not word:
+        return False
+    if word.startswith(token):
+        return True
+    threshold = 1 if len(token) <= 4 else 2
+    if abs(len(word) - len(token)) <= threshold:
+        if _edit_distance(token, word, threshold) <= threshold:
+            return True
+    if len(token) >= 4 and len(word) > len(token):
+        prefix = word[: len(token) + 1]
+        if _edit_distance(token, prefix, threshold) <= threshold:
+            return True
+    return False
+
+
+def _tokens_match_fields(
+    tokens: list[str],
+    name_words: list[str],
+    symbol_words: list[str],
+    symbol_compact: str,
+    fuzzy: bool = False,
+) -> bool:
+    if not tokens:
+        return False
+    for token in tokens:
+        if fuzzy:
+            matched = (
+                any(_fuzzy_token_match(token, word) for word in name_words)
+                or any(_fuzzy_token_match(token, word) for word in symbol_words)
+                or _fuzzy_token_match(token, symbol_compact)
+            )
+        else:
+            matched = (
+                any(word.startswith(token) for word in name_words)
+                or any(word.startswith(token) for word in symbol_words)
+                or symbol_compact.startswith(token)
+            )
+        if not matched:
+            return False
+    return True
+
+
+def _score_search_match(
+    q_norm: str,
+    q_compact: str,
+    q_tokens: list[str],
+    *,
+    symbol: str,
+    company_name: str,
+    sector: str = "",
+    index_universe: str = "",
+) -> Optional[tuple[int, int]]:
+    """Return (tier, secondary) where lower is better, or None for no match."""
+    symbol_upper = symbol.upper()
+    symbol_norm = _normalize_search_text(symbol)
+    symbol_compact = _compact_search_text(symbol)
+    name_norm = _normalize_search_text(company_name)
+    name_compact = _compact_search_text(company_name)
+    name_words = [w for w in name_norm.split() if w not in _SEARCH_STOP_WORDS]
+    symbol_words = symbol_norm.split() or [symbol_norm]
+
+    if (
+        symbol_upper == q_norm.upper()
+        or symbol_norm == q_norm
+        or symbol_compact == q_compact
+    ):
+        return (0, 0)
+
+    if symbol_norm.startswith(q_norm) or symbol_compact.startswith(q_compact):
+        return (1, 0)
+
+    if name_norm == q_norm or name_compact == q_compact:
+        return (2, 0)
+    if name_norm.startswith(q_norm):
+        return (2, 1)
+
+    if _tokens_match_fields(q_tokens, name_words, symbol_words, symbol_compact):
+        # Prefer when query tokens also cover symbol words (e.g. "tata power").
+        covered = sum(
+            1
+            for token in q_tokens
+            if symbol_compact.startswith(token)
+            or any(word.startswith(token) for word in symbol_words)
+        )
+        return (3, -covered)
+
+    if len(q_compact) >= 3 and (
+        q_norm in name_norm
+        or q_compact in name_compact
+        or q_compact in symbol_compact
+    ):
+        return (4, 0)
+
+    def field_matches(field_norm: str) -> bool:
+        if not field_norm:
+            return False
+        if field_norm == q_norm:
+            return True
+        words = field_norm.split()
+        return bool(q_tokens) and all(
+            any(word.startswith(token) for word in words) for token in q_tokens
+        )
+
+    if field_matches(_normalize_search_text(sector)) or field_matches(
+        _normalize_search_text(index_universe)
+    ):
+        return (5, 0)
+
+    if _tokens_match_fields(
+        q_tokens, name_words, symbol_words, symbol_compact, fuzzy=True
+    ):
+        return (6, 0)
+
+    if len(q_compact) >= 3 and _is_subsequence(q_compact, symbol_compact):
+        return (7, 0)
+
+    return None
+
+
+def _universe_priority(index_universe: str) -> int:
+    value = index_universe.upper()
+    if value == "INDEX":
+        return 0
+    if value == "NIFTY 50":
+        return 1
+    if value == "NIFTY NEXT 50":
+        return 2
+    if value == "NIFTY 500":
+        return 3
+    return 4
+
+
 def search_catalog(
     query: str,
     exchange: Exchange = Exchange.NSE,
     limit: int = 25,
 ) -> list[SymbolSearchItem]:
-    """Search NSE_STOCK_CATALOG by ticker, company name, sector, or index universe."""
+    """Search the NSE/BSE catalog with prefix, token, typo-tolerant and alias matching."""
     raw = query.strip()
     if not raw:
         items = list(NSE_STOCK_CATALOG.values())[:limit]
@@ -383,69 +593,83 @@ def search_catalog(
         ]
 
     try:
-        needle_upper, hinted = _strip_symbol_affixes(raw)
+        cleaned_query, hinted = _strip_symbol_affixes(raw)
     except ValueError:
         return []
     effective_exchange = hinted or exchange
-    needle_lower = needle_upper.lower()
+    q_norm = _normalize_search_text(cleaned_query)
+    q_compact = _compact_search_text(cleaned_query)
+    q_tokens = [token for token in q_norm.split() if token]
+    if not q_compact:
+        return []
 
-    scored: list[tuple[int, SymbolSearchItem]] = []
+    scored: list[tuple[int, int, int, int, str, SymbolSearchItem]] = []
+
     for idx_meta in INDIAN_INDICES:
-        idx_sym = idx_meta.symbol.upper()
-        idx_name_lower = idx_meta.name.lower()
-        if idx_sym == needle_upper:
-            rank = 0
-        elif idx_sym.startswith(needle_upper) or idx_name_lower.startswith(needle_lower):
-            rank = 0
-        elif needle_upper in idx_sym or needle_lower in idx_name_lower or needle_lower in "index benchmark":
-            rank = 1
-        else:
-            continue
-        scored.append(
-            (
-                rank,
-                SymbolSearchItem(
-                    symbol=idx_meta.symbol,
-                    exchange=idx_meta.exchange,
-                    company_name=idx_meta.name,
-                    sector="Index",
-                    index_universe="Index",
-                ),
+        alias_symbol = _INDEX_ALIASES.get(q_norm)
+        alias_tier = 0 if alias_symbol == idx_meta.symbol else None
+        if alias_tier is None:
+            match = _score_search_match(
+                q_norm,
+                q_compact,
+                q_tokens,
+                symbol=idx_meta.symbol,
+                company_name=idx_meta.name,
+                sector="Index",
+                index_universe="Index",
             )
+            if match is None:
+                continue
+            tier, secondary = match
+        else:
+            tier, secondary = alias_tier, 0
+        item = SymbolSearchItem(
+            symbol=idx_meta.symbol,
+            exchange=idx_meta.exchange,
+            company_name=idx_meta.name,
+            sector="Index",
+            index_universe="Index",
+        )
+        scored.append(
+            (tier, secondary, 0, len(item.symbol), item.symbol, item)
         )
 
+    stock_alias = _SYMBOL_ALIASES.get(q_norm)
     for entry in NSE_STOCK_CATALOG.values():
-        sym = entry.symbol.upper()
-        name_lower = entry.company_name.lower()
-        sector_lower = entry.sector.lower()
-        univ_lower = entry.index_universe.lower()
-
-        if sym == needle_upper:
-            rank = 0
-        elif sym.startswith(needle_upper):
-            rank = 1
-        elif sector_lower == needle_lower:
-            rank = 1
-        elif needle_upper in sym:
-            rank = 2
-        elif needle_lower in name_lower:
-            rank = 3
-        elif needle_lower in sector_lower or needle_lower in univ_lower:
-            rank = 4
+        if stock_alias == entry.symbol:
+            tier, secondary = 0, 0
         else:
-            continue
+            match = _score_search_match(
+                q_norm,
+                q_compact,
+                q_tokens,
+                symbol=entry.symbol,
+                company_name=entry.company_name,
+                sector=entry.sector,
+                index_universe=entry.index_universe,
+            )
+            if match is None:
+                continue
+            tier, secondary = match
+        item = SymbolSearchItem(
+            symbol=entry.symbol,
+            exchange=effective_exchange,
+            company_name=entry.company_name,
+            sector=entry.sector,
+            index_universe=entry.index_universe,
+        )
         scored.append(
             (
-                rank,
-                SymbolSearchItem(
-                    symbol=entry.symbol,
-                    exchange=effective_exchange,
-                    company_name=entry.company_name,
-                    sector=entry.sector,
-                    index_universe=entry.index_universe,
-                ),
+                tier,
+                secondary,
+                _universe_priority(entry.index_universe),
+                len(entry.symbol),
+                entry.symbol,
+                item,
             )
         )
 
-    scored.sort(key=lambda pair: (pair[0], pair[1].symbol))
-    return [item for _, item in scored[:limit]]
+    scored.sort(key=lambda row: (row[0], row[1], row[2], row[3], row[4]))
+    if any(row[0] <= 3 for row in scored):
+        scored = [row for row in scored if row[0] < 6]
+    return [row[5] for row in scored[:limit]]
