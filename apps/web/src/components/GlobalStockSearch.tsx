@@ -417,7 +417,7 @@ export function GlobalStockSearch({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Search NSE/BSE stocks or indices"
-          className="hidden md:flex h-8 w-44 lg:w-64 shrink-0 items-center justify-between gap-2 rounded-md border border-subtle bg-elevated px-2.5 text-xs text-ink-muted transition hover:border-brand/50 hover:text-ink-primary"
+          className="flex h-8 w-[min(42vw,16rem)] shrink-0 items-center justify-between gap-2 rounded-md border border-subtle bg-elevated px-2.5 text-xs text-ink-muted transition hover:border-brand/50 hover:text-ink-primary sm:w-56 lg:w-64"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-brand" />

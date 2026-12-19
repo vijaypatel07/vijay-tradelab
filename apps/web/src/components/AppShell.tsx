@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -11,6 +11,7 @@ import {
   Briefcase,
   CandlestickChart,
   Check,
+  ChevronDown,
   FlaskConical,
   Globe2,
   GripVertical,
@@ -24,7 +25,6 @@ import {
   Plus,
   Radar,
   RotateCcw,
-  Search,
   Settings,
   SlidersHorizontal,
   Star,
@@ -99,9 +99,31 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+
+    function closeOnOutsideClick(event: MouseEvent) {
+      if (!profileMenuRef.current?.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setProfileMenuOpen(false);
+    }
+
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [profileMenuOpen]);
 
   // Drag state for primary module tabs
   const [dragTabId, setDragTabId] = useState<string | null>(null);
@@ -195,8 +217,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Institutional Telemetry Bar */}
       <header className="no-print sticky top-0 z-40 border-b border-subtle bg-surface/90 backdrop-blur">
-        <div className="flex h-auto min-h-14 flex-wrap items-center justify-between gap-2 px-3 py-1.5 xl:h-14 xl:flex-nowrap xl:py-0 lg:px-5">
-          <div className="flex items-center gap-2.5">
+        <div className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-1.5 lg:px-5 xl:h-14 xl:py-0">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
@@ -206,12 +228,16 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
 
-            <Link href="/" className="group flex shrink-0 items-center gap-2">
+            <Link
+              href="/"
+              aria-label="Vijay TradeLab home"
+              className="group flex shrink-0 items-center gap-2"
+            >
               <BrandLogo
                 size={30}
                 className="transition-transform duration-150 group-hover:scale-105"
               />
-              <div className="leading-tight">
+              <div className="hidden leading-tight sm:block">
                 <div className="text-sm font-bold tracking-tight text-ink-primary whitespace-nowrap">
                   Vijay TradeLab
                 </div>
@@ -221,42 +247,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               </div>
             </Link>
 
-            {marketStatus && (
-              <Link
-                href="/markets"
-                title={marketStatus.reason}
-                className={cn(
-                  "hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition 2xl:inline-flex",
-                  marketStatus.status === "OPEN"
-                    ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
-                    : marketStatus.status === "PRE_OPEN"
-                      ? "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-warn"
-                      : "border-subtle bg-elevated/80 text-ink-muted"
-                )}
-              >
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    marketStatus.status === "OPEN"
-                      ? "bg-emerald-400 animate-pulse"
-                      : marketStatus.status === "PRE_OPEN"
-                        ? "bg-amber-400"
-                        : "bg-slate-400"
-                  )}
-                />
-                {marketStatus.status === "OPEN"
-                  ? "NSE OPEN"
-                  : marketStatus.status === "PRE_OPEN"
-                    ? "PRE-OPEN"
-                    : marketStatus.status === "POST_CLOSE"
-                      ? "MARKET CLOSED"
-                      : "MARKET CLOSED"}
-              </Link>
-            )}
           </div>
 
           {/* Global Stock & Index Command Search */}
-          <div className="flex shrink-0 items-center">
+          <div className="min-w-0 justify-self-center">
             <GlobalStockSearch
               variant="palette"
               externalOpen={paletteOpen}
@@ -264,125 +258,241 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             />
           </div>
 
-          {/* Right Telemetry Controls */}
-          <div className="flex w-full max-w-full flex-wrap items-center justify-between gap-1.5 xl:w-auto xl:shrink-0 xl:flex-nowrap xl:justify-end xl:gap-2">
+          <div className="relative justify-self-end" ref={profileMenuRef}>
             <button
               type="button"
-              onClick={() => setPaletteOpen(true)}
-              aria-label="Search NSE/BSE stocks"
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:text-brand md:hidden"
+              onClick={() => setProfileMenuOpen((open) => !open)}
+              aria-haspopup="dialog"
+              aria-expanded={profileMenuOpen}
+              aria-controls="profile-workspace-menu"
+              aria-label={`Profile: ${accountLabel}`}
+              className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-subtle bg-elevated px-2.5 text-ink-secondary transition hover:border-brand/50 hover:text-ink-primary"
             >
-              <Search className="h-3.5 w-3.5" />
+              {accountSessionKind === "LOCAL_SANDBOX" ? (
+                <UserPlus className="h-4 w-4 shrink-0 text-brand" />
+              ) : (
+                <User className="h-4 w-4 shrink-0 text-brand" />
+              )}
+              <span className="hidden max-w-32 truncate text-xs font-semibold sm:inline">
+                {accountLabel}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              {alerts.filter((alert) => !alert.is_active && alert.triggered_at).length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
+                  {alerts.filter((alert) => !alert.is_active && alert.triggered_at).length}
+                </span>
+              )}
             </button>
 
-            {benchmarkQuote && (
-              <Link
-                href="/chart?symbol=%5ENSEI"
-                className="hidden items-center gap-1.5 rounded border border-subtle bg-elevated px-2 py-1 text-[11px] transition hover:border-brand/50 2xl:flex"
+            {profileMenuOpen && (
+              <div
+                id="profile-workspace-menu"
+                role="dialog"
+                aria-label="Profile and workspace controls"
+                className="absolute right-0 top-full z-[60] mt-2 max-h-[calc(100vh-4.5rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-subtle bg-surface p-3 shadow-2xl"
               >
-                <span className="font-semibold text-ink-secondary">
-                  {benchmarkQuote.symbol === "^NSEI" ? "NIFTY 50" : benchmarkQuote.symbol}
-                </span>
-                <span className="num-mono font-semibold text-ink-primary">
-                  ₹{Number(benchmarkQuote.last_price).toLocaleString("en-IN")}
-                </span>
-                <span
-                  className={cn(
-                    "num-mono font-semibold",
-                    Number(benchmarkQuote.change_pct) >= 0
-                      ? "text-emerald-600 dark:text-bull"
-                      : "text-rose-600 dark:text-bear"
-                  )}
-                >
-                  {formatPct(benchmarkQuote.change_pct)}
-                </span>
-                <FreshnessBadge tier={benchmarkQuote.freshness_tier} compact />
-              </Link>
-            )}
-
-            {activePortfolio && (
-              <Link
-                href="/holdings"
-                title={`Available Cash: ₹${Number(
-                  activePortfolio.available_cash ?? activePortfolio.cash_balance
-                ).toLocaleString("en-IN")}`}
-                className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700 transition hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull xl:inline-flex"
-              >
-                <Briefcase className="h-3 w-3" />
-                <span className="num-mono font-semibold">
-                  {formatCompactINR(
-                    activePortfolio.available_cash ?? activePortfolio.cash_balance
-                  )}
-                </span>
-              </Link>
-            )}
-
-            {/* Notifications Bell */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Notifications and alerts"
-                className="relative inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:border-brand/50 hover:text-brand"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                {alerts.filter((a) => !a.is_active && a.triggered_at).length > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
-                    {alerts.filter((a) => !a.is_active && a.triggered_at).length}
-                  </span>
-                )}
-              </button>
-              {notifOpen && (
-                <div className="absolute right-0 top-9 z-50 w-72 rounded-lg border border-subtle bg-surface p-3 shadow-2xl">
-                  <div className="mb-2 flex items-center justify-between border-b border-subtle pb-1.5">
-                    <span className="text-xs font-semibold text-ink-primary">
-                      Notifications & Session
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setNotifOpen(false)}
-                      className="text-ink-muted hover:text-ink-primary"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="space-y-2 text-[11px]">
-                    {marketStatus && (
-                      <div className="rounded border border-subtle bg-elevated/70 p-2">
-                        <div className="font-semibold text-ink-primary">
-                          NSE Session: {marketStatus.status}
-                        </div>
-                        <div className="text-ink-muted">{marketStatus.reason}</div>
-                      </div>
+                <div className="flex items-center gap-2.5 border-b border-subtle pb-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand">
+                    {accountSessionKind === "LOCAL_SANDBOX" ? (
+                      <UserPlus className="h-4 w-4" />
+                    ) : (
+                      <User className="h-4 w-4" />
                     )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-semibold text-ink-primary">
+                      {accountLabel}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-ink-muted">
+                      {accountHandle}
+                    </div>
+                  </div>
+                  <span className="rounded-full border border-subtle bg-elevated px-2 py-1 text-[9px] font-semibold text-ink-muted">
+                    {authMode}
+                  </span>
+                </div>
+
+                <div className="space-y-3 py-3">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      <span>Workspace</span>
+                      <Link
+                        href="/settings"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="normal-case tracking-normal text-brand hover:underline"
+                      >
+                        Settings
+                      </Link>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <select
+                        aria-label="Active portfolio"
+                        value={activePortfolioId}
+                        onChange={(event) => setActivePortfolioId(event.target.value)}
+                        className="input-terminal min-w-0 flex-1 py-1.5 pl-2 pr-6 text-xs font-medium"
+                      >
+                        {portfolios.length === 0 ? (
+                          <option value="">No portfolio</option>
+                        ) : (
+                          portfolios.map((portfolio) => (
+                            <option key={portfolio.id} value={portfolio.id}>
+                              {portfolio.name} ({portfolio.charge_profile})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setCreateModalOpen(true);
+                        }}
+                        title="Create new virtual portfolio"
+                        aria-label="Create new virtual portfolio"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:border-brand/50 hover:text-brand"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {activePortfolio && (
+                      <Link
+                        href="/holdings"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="rounded-lg border border-emerald-800/40 bg-emerald-950/30 p-2 transition hover:border-emerald-500/60"
+                      >
+                        <div className="mb-1 flex items-center gap-1 text-[10px] text-ink-muted">
+                          <Briefcase className="h-3 w-3" />
+                          Available cash
+                        </div>
+                        <div className="num-mono text-xs font-semibold text-bull">
+                          {formatCompactINR(
+                            activePortfolio.available_cash ?? activePortfolio.cash_balance
+                          )}
+                        </div>
+                      </Link>
+                    )}
+                    {benchmarkQuote && (
+                      <Link
+                        href="/chart?symbol=%5ENSEI"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="rounded-lg border border-subtle bg-elevated/70 p-2 transition hover:border-brand/50"
+                      >
+                        <div className="mb-1 text-[10px] text-ink-muted">
+                          {benchmarkQuote.symbol === "^NSEI" ? "NIFTY 50" : benchmarkQuote.symbol}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="num-mono text-xs font-semibold text-ink-primary">
+                            ₹{Number(benchmarkQuote.last_price).toLocaleString("en-IN")}
+                          </span>
+                          <span
+                            className={cn(
+                              "num-mono text-[10px] font-semibold",
+                              Number(benchmarkQuote.change_pct) >= 0
+                                ? "text-emerald-600 dark:text-bull"
+                                : "text-rose-600 dark:text-bear"
+                            )}
+                          >
+                            {formatPct(benchmarkQuote.change_pct)}
+                          </span>
+                          <FreshnessBadge tier={benchmarkQuote.freshness_tier} compact />
+                        </div>
+                      </Link>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 rounded-lg border border-subtle bg-elevated/50 p-2">
+                    {marketStatus && (
+                      <Link
+                        href="/markets"
+                        onClick={() => setProfileMenuOpen(false)}
+                        title={marketStatus.reason}
+                        className="flex items-start gap-2 text-[11px] hover:text-brand"
+                      >
+                        <span
+                          className={cn(
+                            "mt-1 h-2 w-2 shrink-0 rounded-full",
+                            marketStatus.status === "OPEN"
+                              ? "bg-emerald-400"
+                              : marketStatus.status === "PRE_OPEN"
+                                ? "bg-amber-400"
+                                : "bg-slate-400"
+                          )}
+                        />
+                        <span>
+                          <span className="font-semibold text-ink-primary">
+                            NSE {marketStatus.status.replace("_", " ")}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-ink-muted">
+                            {marketStatus.reason}
+                          </span>
+                        </span>
+                      </Link>
+                    )}
+                    <div
+                      className={cn(
+                        "flex items-center gap-2 border-t border-subtle pt-2 text-[10px]",
+                        engineOffline ? "text-bear" : "text-ink-secondary"
+                      )}
+                      title={
+                        engineOffline
+                          ? engineError ?? undefined
+                          : `DB: ${health?.db_mode ?? "..."} | Auth: ${health?.auth_mode ?? "..."} | Feed: ${health?.active_quote_provider ?? "..."}`
+                      }
+                    >
+                      <Activity className="h-3 w-3 shrink-0" />
+                      <span className="font-mono">
+                        {engineOffline
+                          ? "ENGINE OFFLINE"
+                          : health
+                            ? `${health.active_quote_provider} · ${health.db_mode === "POSTGRES" ? "PG" : "LOCAL"}`
+                            : engineStarting
+                              ? "ENGINE STARTING"
+                              : "..."}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                        <Bell className="h-3 w-3" />
+                        Alerts
+                      </div>
+                      <span className="text-[10px] text-ink-muted">
+                        {alerts.length} total
+                      </span>
+                    </div>
                     {alerts.length === 0 ? (
-                      <div className="py-2 text-center text-ink-muted">
+                      <div className="rounded-lg border border-subtle bg-elevated/50 px-2 py-2 text-center text-[10px] text-ink-muted">
                         No price or indicator alerts set yet.
                       </div>
                     ) : (
-                      <div className="max-h-44 space-y-1.5 overflow-y-auto">
-                        {alerts.slice(0, 6).map((al) => (
+                      <div className="max-h-32 space-y-1 overflow-y-auto">
+                        {alerts.slice(0, 6).map((alert) => (
                           <div
-                            key={al.id}
-                            className="flex items-center justify-between rounded border border-subtle bg-elevated/60 px-2 py-1.5"
+                            key={alert.id}
+                            className="flex items-center justify-between gap-2 rounded border border-subtle bg-elevated/50 px-2 py-1.5 text-[10px]"
                           >
-                            <div>
+                            <span className="min-w-0 truncate">
                               <span className="font-mono font-semibold text-ink-primary">
-                                {al.symbol}
+                                {alert.symbol}
                               </span>{" "}
                               <span className="text-ink-muted">
-                                {al.condition} {al.threshold}
+                                {alert.condition} {alert.threshold}
                               </span>
-                            </div>
+                            </span>
                             <span
                               className={cn(
-                                "rounded px-1.5 py-0.5 text-[9px] font-semibold",
-                                al.is_active
+                                "shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold",
+                                alert.is_active
                                   ? "bg-sky-500/15 text-sky-700 dark:text-sky-400"
                                   : "bg-emerald-500/15 text-bull"
                               )}
                             >
-                              {al.is_active ? "ACTIVE" : "TRIGGERED"}
+                              {alert.is_active ? "ACTIVE" : "TRIGGERED"}
                             </span>
                           </div>
                         ))}
@@ -390,141 +500,66 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                     )}
                     <Link
                       href="/scanner"
-                      onClick={() => setNotifOpen(false)}
-                      className="block pt-1 text-center font-semibold text-brand hover:underline"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="mt-1.5 block text-center text-[10px] font-semibold text-brand hover:underline"
                     >
                       Manage Alerts & Scanner →
                     </Link>
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Quant Engine Health Pill */}
-            <div
-              className={cn(
-                "hidden items-center gap-1.5 rounded border px-2 py-1 text-[11px] sm:flex",
-                engineOffline
-                  ? "border-rose-500/40 bg-rose-500/10 text-bear"
-                  : "border-subtle bg-elevated text-ink-secondary"
-              )}
-              title={
-                engineOffline
-                  ? engineError ?? undefined
-                  : `DB: ${health?.db_mode ?? "..."} | Auth: ${health?.auth_mode ?? "..."} | Feed: ${health?.active_quote_provider ?? "..."}`
-              }
-            >
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  engineOffline
-                    ? "bg-rose-400"
-                    : health
-                      ? "bg-emerald-400"
-                      : "bg-amber-400 animate-pulse"
-                )}
-              />
-              <Activity className="h-3 w-3 opacity-80" />
-              <span className="font-mono text-[10px]">
-                {engineOffline
-                  ? "ENGINE OFFLINE"
-                  : health
-                  ? `${health.active_quote_provider} · ${health.db_mode === "POSTGRES" ? "PG" : "LOCAL"}`
-                  : engineStarting
-                    ? "ENGINE STARTING"
-                    : "..."}
-              </span>
-            </div>
+                <div className="grid grid-cols-2 gap-2 border-t border-subtle pt-3">
+                  <button
+                    type="button"
+                    onClick={toggleExplainMode}
+                    title="Toggle beginner-friendly metric explanations"
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-lg border px-2 py-2 text-[10px] font-medium transition",
+                      explainMode
+                        ? "border-brand/50 bg-brand/15 text-brand"
+                        : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
+                    )}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      Explain
+                    </span>
+                    <span>{explainMode ? "ON" : "OFF"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                    aria-label="Toggle color theme"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated px-2 py-2 text-[10px] font-medium text-ink-secondary transition hover:text-ink-primary"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {theme === "dark" ? (
+                        <Sun className="h-3.5 w-3.5" />
+                      ) : (
+                        <Moon className="h-3.5 w-3.5" />
+                      )}
+                      Theme
+                    </span>
+                    <span>{theme === "dark" ? "Light" : "Dark"}</span>
+                  </button>
+                </div>
 
-            {/* Portfolio Switcher */}
-            <div className="flex items-center gap-1">
-              <select
-                aria-label="Active portfolio"
-                value={activePortfolioId}
-                onChange={(e) => setActivePortfolioId(e.target.value)}
-                className="input-terminal max-w-[150px] py-1 pl-2 pr-6 text-xs font-medium"
-              >
-                {portfolios.length === 0 ? (
-                  <option value="">No portfolio</option>
-                ) : (
-                  portfolios.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.charge_profile})
-                    </option>
-                  ))
-                )}
-              </select>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(true)}
-                title="Create new virtual portfolio"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:border-brand/50 hover:text-brand"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Account Switcher / Create Dedicated Account */}
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              title="Switch trader account or create dedicated account"
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition",
-                accountSessionKind !== "LOCAL_SANDBOX"
-                  ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
-                  : "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
-              )}
-            >
-              {accountSessionKind === "LOCAL_SANDBOX" ? (
-                <UserPlus className="h-3.5 w-3.5" />
-              ) : (
-                <User className="h-3.5 w-3.5" />
-              )}
-              <span className="max-w-[95px] truncate">{accountLabel}</span>
-              <span className="hidden font-mono text-[10px] opacity-75 md:inline">
-                {accountHandle}
-              </span>
-            </button>
-
-            {/* Beginner Explain Mode Toggle */}
-            <button
-              type="button"
-              onClick={toggleExplainMode}
-              title="Toggle beginner-friendly ? metric explanations (saved to account)"
-              className={cn(
-                "hidden items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition sm:inline-flex",
-                explainMode
-                  ? "border-brand/50 bg-brand/15 text-brand"
-                  : "border-subtle bg-elevated text-ink-muted hover:text-ink-primary"
-              )}
-            >
-              <HelpCircle className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">
-                Explain: {explainMode ? "ON" : "OFF"}
-              </span>
-            </button>
-
-            {/* Theme Toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme (saved to account)`}
-              aria-label="Toggle color theme"
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 text-xs font-medium text-ink-secondary transition hover:bg-elevated hover:text-ink-primary"
-            >
-              {theme === "dark" ? (
-                <>
-                  <Sun className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
-              )}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setAuthModalOpen(true);
+                  }}
+                  className="mt-2 flex w-full items-center justify-between rounded-lg border border-subtle px-2.5 py-2 text-left text-[10px] transition hover:border-brand/50 hover:bg-elevated"
+                >
+                  <span className="font-semibold text-ink-primary">
+                    {authMode === "SUPABASE" ? "Manage cloud account" : "Switch / create account"}
+                  </span>
+                  <span className="text-brand">→</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
