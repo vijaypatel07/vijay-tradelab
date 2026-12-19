@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { SideBadge } from "@/components/FreshnessBadge";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -464,7 +463,6 @@ export default function JournalPlaybookPage() {
             <div className="panel p-3">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 <span>Logged Net P&L</span>
-                <HelpTip topic="journal_net_pnl" />
               </div>
               <div
                 className={cn(
@@ -478,7 +476,6 @@ export default function JournalPlaybookPage() {
             <div className="panel p-3">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 <span>Avg Conviction</span>
-                <HelpTip topic="journal_avg_conviction" />
               </div>
               <div className="num-mono mt-0.5 text-base font-bold text-warn">
                 {journalStats.avgConv.toFixed(1)} / 5
@@ -487,7 +484,6 @@ export default function JournalPlaybookPage() {
             <div className="panel p-3">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 <span>Dominant Emotion</span>
-                <HelpTip topic="journal_dominant_emotion" />
               </div>
               <div className="mt-0.5 text-base font-bold text-ink-primary">
                 {journalStats.topEmotion}
@@ -575,7 +571,6 @@ export default function JournalPlaybookPage() {
                   Calendar
                 </button>
               </div>
-              <HelpTip topic="journal_views" />
               <button
                 type="button"
                 onClick={handleExportCsv}
@@ -584,7 +579,6 @@ export default function JournalPlaybookPage() {
                 <Download className="h-3.5 w-3.5" />
                 Export CSV
               </button>
-              <HelpTip topic="journal_export_csv" />
               <button
                 type="button"
                 onClick={() => setNewEntryOpen(true)}
@@ -921,7 +915,6 @@ export default function JournalPlaybookPage() {
                     <label className="block text-[11px] text-ink-secondary">
                       Target R:R
                     </label>
-                    <HelpTip topic="journal_playbook_rr" />
                   </div>
                   <input
                     type="number"
@@ -954,7 +947,6 @@ export default function JournalPlaybookPage() {
                   <label className="block text-ink-secondary">
                     Entry / Stop / Exit Rules
                   </label>
-                  <HelpTip topic="journal_playbook_rules" />
                 </div>
                 <textarea
                   rows={5}
@@ -1098,7 +1090,6 @@ export default function JournalPlaybookPage() {
                     <label className="flex items-center gap-1 font-medium text-ink-secondary">
                       <Clock className="h-3 w-3 text-brand" /> Horizon (Months)
                     </label>
-                    <HelpTip topic="journal_horizon" />
                   </div>
                   <input
                     type="number"
@@ -1183,7 +1174,6 @@ export default function JournalPlaybookPage() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1">
                   <span className="font-medium text-ink-secondary">Conviction Rating</span>
-                  <HelpTip topic="journal_conviction" />
                 </div>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (
@@ -1211,7 +1201,6 @@ export default function JournalPlaybookPage() {
                   <label className="block font-medium text-ink-secondary">
                     Emotional State
                   </label>
-                  <HelpTip topic="journal_emotion" />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {EMOTIONS.map((emo) => (
@@ -1250,7 +1239,6 @@ export default function JournalPlaybookPage() {
                   <label className="flex items-center gap-1 font-medium text-ink-secondary">
                     <Tag className="h-3.5 w-3.5" /> Mistake / Execution Tags
                   </label>
-                  <HelpTip topic="journal_mistake_tags" />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {COMMON_MISTAKE_TAGS.map((tag) => {
@@ -1313,7 +1301,6 @@ export default function JournalPlaybookPage() {
                       <ImagePlus className="h-3.5 w-3.5 text-brand" />
                       Chart Screenshot Metadata
                     </span>
-                    <HelpTip topic="journal_screenshot_metadata" />
                   </div>
                   {isSupabaseConfigured() && (
                     <label className="cursor-pointer rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand/20">
@@ -1387,7 +1374,6 @@ export default function JournalPlaybookPage() {
                 >
                   {savingDrawer ? "Saving..." : "Save Reflection"}
                 </button>
-                <HelpTip topic="journal_save_reflection" />
               </div>
             </form>
           </div>
@@ -1401,7 +1387,6 @@ export default function JournalPlaybookPage() {
             <div className="mb-3 flex items-center justify-between border-b border-subtle pb-2.5">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-semibold">Log Manual Journal Entry</h3>
-                <HelpTip topic="journal_manual_entry" />
               </div>
               <button type="button" onClick={() => setNewEntryOpen(false)}>
                 <X className="h-4 w-4 text-ink-muted" />

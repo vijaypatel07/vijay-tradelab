@@ -6,7 +6,6 @@ import { Bell, Bookmark, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST, formatINR, formatPct, toNum } from "@/lib/format";
@@ -19,7 +18,7 @@ import type {
 } from "@/types/api";
 
 const DEFAULT_SCAN_SYMBOLS =
-  "RELIANCE, TCS, INFY, HDFCBANK, ICICIBANK, SBIN, TATAMOTORS, ITC, BHARTIARTL, LT, WIPRO, AXISBANK";
+  "RELIANCE, TCS, INFY, HDFCBANK, ICICIBANK, SBIN, ITC, BHARTIARTL, LT, WIPRO, AXISBANK";
 
 export default function ScannerAlertsPage() {
   const [symbolsInput, setSymbolsInput] = useState(DEFAULT_SCAN_SYMBOLS);
@@ -249,7 +248,6 @@ export default function ScannerAlertsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-ink-secondary">
                 Scanner Conditions
-                <HelpTip topic="scanner_presets" />
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -288,7 +286,6 @@ export default function ScannerAlertsPage() {
                 <label className="text-[10px] text-ink-muted">
                   NSE Universe Symbols
                 </label>
-                <HelpTip topic="scanner_universe" />
               </div>
               <input
                 type="text"
@@ -305,7 +302,6 @@ export default function ScannerAlertsPage() {
                   <label className="text-[10px] text-ink-muted">
                     Timeframe
                   </label>
-                  <HelpTip topic="scanner_timeframe" />
                 </div>
                 <select
                   aria-label="Scan timeframe"
@@ -338,7 +334,6 @@ export default function ScannerAlertsPage() {
                   <label className="text-[10px] text-ink-muted">
                     RSI Above
                   </label>
-                  <HelpTip topic="scanner_rsi_above" />
                 </div>
                 <input
                   type="number"
@@ -393,7 +388,6 @@ export default function ScannerAlertsPage() {
                   />
                   MACD Bullish Cross / Positive Histogram Only
                 </label>
-                <HelpTip topic="scanner_macd" />
               </span>
 
               <button
@@ -413,7 +407,6 @@ export default function ScannerAlertsPage() {
             <div className="mb-2 flex items-center justify-between">
               <h2 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                 Scanner Results ({hits.length})
-                <HelpTip topic="scanner_results" />
               </h2>
               <span className="text-[10px] text-ink-muted">
                 Click any ticker to trade in Desk
@@ -519,7 +512,6 @@ export default function ScannerAlertsPage() {
               <h2 className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink-secondary">
                 <Bookmark className="h-3.5 w-3.5 text-brand" />
                 Watchlists
-                <HelpTip topic="scanner_watchlist_add" />
               </h2>
               {watchlists.length > 0 && (
                 <select
@@ -652,7 +644,6 @@ export default function ScannerAlertsPage() {
                 >
                   Check Now
                 </button>
-                <HelpTip topic="scanner_alerts_check" />
               </span>
             </div>
 
@@ -690,7 +681,6 @@ export default function ScannerAlertsPage() {
                     <option value="RSI_BELOW">RSI &lt;=</option>
                     <option value="RSI_ABOVE">RSI &gt;=</option>
                   </select>
-                  <HelpTip topic="scanner_alert_condition" />
                 </div>
               </div>
               <div className="flex gap-1.5">

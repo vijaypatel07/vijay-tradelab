@@ -677,7 +677,6 @@ class MarketDataService:
             "INFY",
             "TCS",
             "SBIN",
-            "TATAMOTORS",
             "ITC",
             "BHARTIARTL",
             "LT",

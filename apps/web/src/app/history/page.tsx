@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge, SideBadge } from "@/components/FreshnessBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -170,7 +169,6 @@ export default function TradeHistoryPage() {
             <Download className="h-3.5 w-3.5 text-brand" />
             Export CSV
           </button>
-          <HelpTip topic="history_export_csv" />
           <button
             type="button"
             onClick={() => window.print()}
@@ -179,7 +177,6 @@ export default function TradeHistoryPage() {
             <Printer className="h-3.5 w-3.5" />
             Print Report
           </button>
-          <HelpTip topic="history_print_report" />
           <button
             type="button"
             onClick={() => void loadHistory()}
@@ -270,7 +267,6 @@ export default function TradeHistoryPage() {
             <div className="panel p-3.5">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 Total Net Gain / Loss
-                <HelpTip topic="history_net_realized" />
               </div>
               <div
                 className={cn(
@@ -293,7 +289,6 @@ export default function TradeHistoryPage() {
             <div className="panel p-3.5">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 Total Gross Profits
-                <HelpTip topic="history_gross_profits" />
               </div>
               <div className="mt-1 num-mono text-xl font-bold text-bull">
                 +{formatINR(data.total_gain_inr)}
@@ -306,7 +301,6 @@ export default function TradeHistoryPage() {
             <div className="panel p-3.5">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 Total Losses
-                <HelpTip topic="history_total_losses" />
               </div>
               <div className="mt-1 num-mono text-xl font-bold text-bear">
                 -{formatINR(data.total_loss_inr)}
@@ -319,7 +313,6 @@ export default function TradeHistoryPage() {
             <div className="panel p-3.5">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 Closed Exits &amp; Win Rate
-                <HelpTip topic="history_win_rate" />
               </div>
               <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                 {toNum(data.win_rate_pct).toFixed(1)}%
@@ -332,7 +325,6 @@ export default function TradeHistoryPage() {
             <div className="panel p-3.5">
               <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                 Avg Holding &amp; Fees
-                <HelpTip topic="history_avg_hold_fees" />
               </div>
               <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                 {toNum(data.avg_holding_days).toFixed(1)} days
@@ -365,7 +357,6 @@ export default function TradeHistoryPage() {
                 {tab.label}
               </button>
             ))}
-            <HelpTip topic="history_views" />
           </div>
 
           {/* Completed Closed Trades P&L Details */}
@@ -387,14 +378,12 @@ export default function TradeHistoryPage() {
                         <th className="py-2 px-2 text-right">
                           <span className="inline-flex items-center gap-1">
                             Entry Price
-                            <HelpTip topic="history_entry_price" />
                           </span>
                         </th>
                         <th className="py-2 px-2 text-right">Exit Price</th>
                         <th className="py-2 px-2 text-right">
                           <span className="inline-flex items-center gap-1">
                             Charges
-                            <HelpTip topic="history_charges" />
                           </span>
                         </th>
                         <th className="py-2 px-2 text-right">% Gain / Loss</th>
@@ -512,7 +501,6 @@ export default function TradeHistoryPage() {
                         <th className="py-2 px-2 text-right">
                           <span className="inline-flex items-center gap-1">
                             Charges
-                            <HelpTip topic="history_charges" />
                           </span>
                         </th>
                         <th className="py-2 px-2 text-right">% P&amp;L</th>
@@ -520,7 +508,6 @@ export default function TradeHistoryPage() {
                         <th className="py-2 pl-2 text-right">
                           <span className="inline-flex items-center gap-1">
                             Provenance
-                            <HelpTip topic="history_provenance" />
                           </span>
                         </th>
                       </tr>
@@ -630,7 +617,6 @@ export default function TradeHistoryPage() {
                       <th className="py-2 px-2 text-right">
                         <span className="inline-flex items-center gap-1">
                           Turnover
-                          <HelpTip topic="history_turnover" />
                         </span>
                       </th>
                       <th className="py-2 px-2 text-right">Total Charges</th>

@@ -48,7 +48,6 @@ POPULAR_NSE_STOCKS: list[str] = [
     "HINDUNILVR.NS",
     "BAJFINANCE.NS",
     "MARUTI.NS",
-    "TATAMOTORS.NS",
     "SUNPHARMA.NS",
     "TITAN.NS",
     "WIPRO.NS",

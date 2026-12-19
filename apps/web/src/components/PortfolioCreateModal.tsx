@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import type { ChargeProfile, Exchange } from "@/types/api";
 
@@ -137,7 +136,6 @@ export function PortfolioCreateModal({
                 <label className="font-medium leading-tight text-ink-secondary">
                   Initial Capital (₹)
                 </label>
-                <HelpTip topic="portfolio_initial_capital" />
               </div>
               <input
                 type="number"
@@ -156,7 +154,6 @@ export function PortfolioCreateModal({
                 <label className="font-medium leading-tight text-ink-secondary">
                   Exchange
                 </label>
-                <HelpTip topic="portfolio_exchange" />
               </div>
               <select
                 aria-label="Preferred exchange"
@@ -175,7 +172,6 @@ export function PortfolioCreateModal({
               <label className="font-medium leading-tight text-ink-secondary">
                 Default Charge Profile
               </label>
-              <HelpTip topic="settings_default_segment" />
             </div>
             <select
               aria-label="Fee profile"
@@ -195,7 +191,6 @@ export function PortfolioCreateModal({
                 <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
                   Max Risk/Trade %
                 </label>
-                <HelpTip topic="portfolio_max_risk_trade" />
               </div>
               <input
                 type="number"
@@ -213,7 +208,6 @@ export function PortfolioCreateModal({
                 <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
                   Daily Loss Cap %
                 </label>
-                <HelpTip topic="portfolio_daily_loss_cap" />
               </div>
               <input
                 type="number"
@@ -231,7 +225,6 @@ export function PortfolioCreateModal({
                 <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
                   Sector Cap %
                 </label>
-                <HelpTip topic="portfolio_sector_cap" />
               </div>
               <input
                 type="number"

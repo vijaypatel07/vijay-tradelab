@@ -17,7 +17,6 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
-import { HelpTip } from "@/components/HelpTip";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -54,7 +53,6 @@ const QUICK_TICKERS: Array<{ symbol: string; exchange: Exchange; label: string }
   { symbol: "INFY", exchange: "NSE", label: "INFY" },
   { symbol: "ICICIBANK", exchange: "NSE", label: "ICICIBANK" },
   { symbol: "SBIN", exchange: "NSE", label: "SBIN" },
-  { symbol: "TATAMOTORS", exchange: "NSE", label: "TATAMOTORS" },
 ];
 
 type RangePresetId = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "MAX";
@@ -369,7 +367,6 @@ function DedicatedChartInner() {
                 <BookmarkPlus className="h-3 w-3" />
                 + Watchlist
               </button>
-              <HelpTip topic="chart_watchlist_add" />
               {wlNotice && (
                 <span className="text-[11px] font-medium text-bull">{wlNotice}</span>
               )}
@@ -410,7 +407,6 @@ function DedicatedChartInner() {
               >
                 SELL
               </Link>
-              <HelpTip topic="chart_trade_shortcut" />
               <button
                 type="button"
                 onClick={() => void loadChartData()}
@@ -430,7 +426,6 @@ function DedicatedChartInner() {
             <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
               <span className="inline-flex items-center gap-1">
                 <span>Day L: {dayLow > 0 ? formatINR(dayLow) : "—"}</span>
-                <HelpTip topic="chart_day_range" />
               </span>
               <span>Day H: {dayHigh > 0 ? formatINR(dayHigh) : "—"}</span>
             </div>
@@ -446,7 +441,6 @@ function DedicatedChartInner() {
             <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
               <span className="inline-flex items-center gap-1">
                 <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
-                <HelpTip topic="chart_52w_range" />
               </span>
               <span>52W H: {w52High > 0 ? formatINR(w52High) : "—"}</span>
             </div>
@@ -476,7 +470,6 @@ function DedicatedChartInner() {
                 </span>
               </>
             )}
-            <HelpTip topic="chart_ma_chips" />
           </div>
         </div>
       </div>
@@ -506,7 +499,6 @@ function DedicatedChartInner() {
                 </button>
               ))}
             </div>
-            <HelpTip topic="chart_range_presets" />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -528,7 +520,6 @@ function DedicatedChartInner() {
               <option value="1wk">1W</option>
               <option value="1mo">1M</option>
             </select>
-            <HelpTip topic="chart_candle_timeframe" />
 
             <div className="inline-flex rounded border border-subtle bg-elevated p-0.5">
               <button
@@ -565,7 +556,6 @@ function DedicatedChartInner() {
                 <TrendingUp className="h-3.5 w-3.5" />
               </button>
             </div>
-            <HelpTip topic="chart_annotations" />
           </div>
         </div>
 
@@ -597,7 +587,6 @@ function DedicatedChartInner() {
                 {ind.label}
               </button>
             ))}
-            <HelpTip topic="chart_indicator_toggles" />
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -614,7 +603,6 @@ function DedicatedChartInner() {
               <Minus className="h-3 w-3" />
               {drawingLineMode ? "Click Price to Draw S/R" : "Draw S/R H-Line"}
             </button>
-            <HelpTip topic="chart_saved_sr_lines" />
             {symbolHLines.length > 0 && (
               <button
                 type="button"
@@ -712,7 +700,6 @@ function DedicatedChartInner() {
                 <span className="font-bold text-ink-primary">
                   Your Active Holding in {symbolHolding.symbol}:
                 </span>
-                <HelpTip topic="chart_active_holding" />
               </span>{" "}
               <span className="num-mono">
                 {toNum(symbolHolding.quantity)} shares @ Avg {formatINR(symbolHolding.avg_entry_price)}

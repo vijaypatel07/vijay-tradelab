@@ -93,7 +93,7 @@ def test_multi_user_auth_and_portfolio_isolation(db_file: Path) -> None:
         create_user(db_file, "shortpw", "123")
 
     execute_buy(db_file, alice["id"], "RELIANCE.NS", 10, 2500.0, strategy_tag="Breakout")
-    add_to_watchlist(db_file, alice["id"], "TATAMOTORS.NS")
+    add_to_watchlist(db_file, alice["id"], "WIPRO.NS")
     remove_from_watchlist(db_file, bob["id"], "RELIANCE.NS")
 
     assert get_wallet_balance(db_file, alice["id"]) == pytest.approx(175_000.0)
@@ -102,8 +102,8 @@ def test_multi_user_auth_and_portfolio_isolation(db_file: Path) -> None:
     assert len(get_positions(db_file, bob["id"])) == 0
     assert len(get_trade_log(db_file, alice["id"])) == 1
     assert len(get_trade_log(db_file, bob["id"])) == 0
-    assert "TATAMOTORS.NS" in get_watchlist(db_file, alice["id"])
-    assert "TATAMOTORS.NS" not in get_watchlist(db_file, bob["id"])
+    assert "WIPRO.NS" in get_watchlist(db_file, alice["id"])
+    assert "WIPRO.NS" not in get_watchlist(db_file, bob["id"])
     assert "RELIANCE.NS" not in get_watchlist(db_file, bob["id"])
 
     with pytest.raises(InsufficientHoldingsError):

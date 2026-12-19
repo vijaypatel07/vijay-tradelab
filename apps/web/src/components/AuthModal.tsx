@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { LogIn, LogOut, ShieldCheck, UserPlus, Users, X } from "lucide-react";
-import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST } from "@/lib/format";
@@ -153,7 +152,6 @@ export function AuthModal({
             <h2 className="flex items-center gap-2 text-sm font-bold text-ink-primary">
               <Users className="h-4 w-4 text-brand" />
               Trader Accounts & Dedicated Workspaces
-              <HelpTip topic="auth_account_modes" />
             </h2>
             <p className="text-[11px] text-ink-muted">
               Each account isolates its own virtual funds, orders, journals & saved tab
@@ -357,7 +355,6 @@ export function AuthModal({
                   <label className="min-w-0 leading-tight text-ink-secondary">
                     Starter Capital (₹)
                   </label>
-                  <HelpTip topic="auth_starter_capital" />
                 </div>
                 <input
                   type="number"
@@ -389,7 +386,6 @@ export function AuthModal({
                   <label className="min-w-0 leading-tight text-ink-secondary">
                     Default Segment
                   </label>
-                  <HelpTip topic="settings_default_segment" />
                 </div>
                 <select
                   value={chargeProfile}
@@ -413,7 +409,6 @@ export function AuthModal({
                   password lock, and personal saved tab layout.
                 </span>
               </div>
-              <HelpTip topic="auth_local_security" />
             </div>
 
             {err && (

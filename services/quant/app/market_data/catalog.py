@@ -97,7 +97,6 @@ _CATALOG_ITEMS: tuple[CatalogEntry, ...] = (
     CatalogEntry("KOTAKBANK", "Kotak Mahindra Bank Ltd.", "Banking", "NIFTY 50"),
     CatalogEntry("BAJFINANCE", "Bajaj Finance Ltd.", "Financial Services", "NIFTY 50"),
     CatalogEntry("MARUTI", "Maruti Suzuki India Ltd.", "Automobile", "NIFTY 50"),
-    CatalogEntry("TATAMOTORS", "Tata Motors Ltd.", "Automobile", "NIFTY 50"),
     CatalogEntry("TMPV", "Tata Motors Passenger Vehicles Ltd.", "Automobile", "NIFTY 50"),
     CatalogEntry("SUNPHARMA", "Sun Pharmaceutical Industries Ltd.", "Pharma", "NIFTY 50"),
     CatalogEntry("WIPRO", "Wipro Ltd.", "IT", "NIFTY 50"),

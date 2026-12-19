@@ -13,7 +13,6 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
-import { HelpTip } from "@/components/HelpTip";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -121,7 +120,6 @@ export default function MarketsPage() {
           <h1 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink-primary">
             <Globe2 className="h-4 w-4 text-brand" />
             <span>Indian Market Overview (NSE / BSE)</span>
-            <HelpTip topic="markets_indices" />
           </h1>
           <p className="text-[11px] text-ink-muted">
             Live &amp; delayed benchmark indices, NSE trading session status, liquid movers, and sector screener
@@ -153,7 +151,6 @@ export default function MarketsPage() {
                 NSE Session: {overview?.market_status.status ?? "CHECKING"} (
                 {overview?.market_status.session_window ?? "09:15–15:30 IST"})
               </span>
-              <HelpTip topic="markets_session_status" />
             </div>
             <div className="text-[11px] text-ink-muted">
               {overview?.market_status.reason ?? "Checking exchange market hours (Asia/Kolkata)..."}
@@ -232,7 +229,6 @@ export default function MarketsPage() {
             <h2 className="mb-3 flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-bull">
               <TrendingUp className="h-4 w-4" />
               Liquid NIFTY Movers · Gainers
-              <HelpTip topic="markets_movers" />
             </h2>
             {gainers.length === 0 ? (
               <p className="text-xs text-ink-muted">
@@ -306,7 +302,6 @@ export default function MarketsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex flex-wrap items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-primary">
             NSE Sector Explorer (150+ Stocks)
-            <HelpTip topic="markets_sector_explorer" />
           </h2>
           {sectorLoading && (
             <span className="text-[11px] text-brand">Fetching sector quotes...</span>

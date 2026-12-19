@@ -37,7 +37,6 @@ import { AuthModal } from "@/components/AuthModal";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
-import { HelpTip } from "@/components/HelpTip";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
@@ -724,7 +723,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   Pin Stock
                 </button>
               )}
-              <HelpTip topic="settings_pinned_tabs" />
             </div>
 
             {/* Right Tab Customize Trigger + Sync Indicator */}
@@ -754,7 +752,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <SlidersHorizontal className="h-3 w-3" />
                 <span className="hidden sm:inline">Tabs</span>
               </button>
-              <HelpTip topic="shell_customize_tabs" />
             </div>
 
             {/* Customize Popover */}
@@ -763,7 +760,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <div className="mb-2 flex items-center justify-between border-b border-subtle pb-2">
                   <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-ink-secondary text-[10px]">
                     Per-User Workspace Layout
-                    <HelpTip topic="shell_workspace_layout" />
                   </span>
                   <button
                     type="button"

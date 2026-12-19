@@ -15,7 +15,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { HelpTip } from "@/components/HelpTip";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -399,7 +398,6 @@ export function StockAIReport({
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-ink-primary">
               AI Stock Analyst — Swing &amp; Positional
-              <HelpTip topic="ai_analyst_panel" />
             </h2>
             <p className="text-[11px] text-ink-muted">
               Daily chart technicals, Yahoo fundamentals, news &amp; mood → two
@@ -437,7 +435,6 @@ export function StockAIReport({
                 ? "Re-run analysis"
                 : "Run AI Analysis"}
           </button>
-          <HelpTip topic="ai_analyst_run" />
         </div>
       </div>
 
@@ -520,7 +517,6 @@ export function StockAIReport({
               </span>
               <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
                 Generated {formatDateTimeIST(report.generated_at)}
-                <HelpTip topic="ai_analysis_mode" />
               </span>
             </div>
           </div>
@@ -543,8 +539,6 @@ export function StockAIReport({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
               Factor Scores (0–100)
-              <HelpTip topic="ai_mood_proxies" />
-              <HelpTip topic="ai_verdict_scale" />
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
               {report.factors.map((factor) => (
@@ -558,7 +552,6 @@ export function StockAIReport({
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                 News &amp; Headline Sentiment
-                <HelpTip topic="ai_news_sentiment" />
               </div>
               <span className="text-[10px] text-ink-muted">{report.news_summary}</span>
             </div>
@@ -618,7 +611,6 @@ export function StockAIReport({
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
               Fundamentals Snapshot (Yahoo Finance)
-              <HelpTip topic="ai_fundamentals" />
             </div>
             <FundamentalsGrid fundamentals={report.fundamentals} />
           </div>

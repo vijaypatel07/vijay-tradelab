@@ -22,7 +22,6 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge, OrderStatusBadge } from "@/components/FreshnessBadge";
-import { HelpTip } from "@/components/HelpTip";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -824,7 +823,6 @@ function TradeDeskInner() {
             <label className="text-[11px] font-medium text-ink-secondary">
               Market / Limit
             </label>
-            <HelpTip topic="desk_order_type" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             {(["MARKET", "LIMIT"] as const).map((type) => (
@@ -850,7 +848,6 @@ function TradeDeskInner() {
             <label className="text-[11px] font-medium text-ink-secondary">
               Delivery / Intraday
             </label>
-            <HelpTip topic="desk_segment" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             {([
@@ -900,7 +897,6 @@ function TradeDeskInner() {
             <label className="text-[11px] font-medium text-ink-secondary">
               Quantity (Shares)
             </label>
-            <HelpTip topic="desk_max_qty" />
           </div>
           <input
             type="number"
@@ -1057,7 +1053,6 @@ function TradeDeskInner() {
         <div className="rounded-lg border border-subtle bg-elevated/60 p-2.5 space-y-2">
           <div className="flex items-center gap-1 text-[10px] font-medium text-ink-muted">
             <span>Planned Risk Levels</span>
-            <HelpTip topic="desk_risk_levels" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1092,7 +1087,6 @@ function TradeDeskInner() {
             <div className="flex items-center justify-between rounded bg-canvas px-2 py-1 text-[11px] num-mono">
               <span className="inline-flex items-center gap-1 text-ink-muted">
                 Planned Risk : Reward
-                <HelpTip topic="desk_rr_ratio" />
               </span>
               <span
                 className={cn(
@@ -1131,7 +1125,6 @@ function TradeDeskInner() {
               <label className="text-[10px] text-ink-muted">
                 Liquidity Fill Cap %
               </label>
-              <HelpTip topic="desk_fill_cap" />
             </div>
             <input
               type="number"
@@ -1440,7 +1433,6 @@ function TradeDeskInner() {
                 {quote && (
                   <>
                     <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />
-                    <HelpTip topic="desk_freshness" />
                   </>
                 )}
                 <button
@@ -1456,7 +1448,6 @@ function TradeDeskInner() {
                   <Pin className="h-2.5 w-2.5" />
                   {isSymbolPinned ? "Pinned" : "Pin"}
                 </button>
-                <HelpTip topic="desk_pin_stock" />
                 <button
                   type="button"
                   onClick={() => void handleQuickAddToWatchlist()}
@@ -1465,7 +1456,6 @@ function TradeDeskInner() {
                   <BookmarkPlus className="h-2.5 w-2.5" />
                   Watchlist
                 </button>
-                <HelpTip topic="desk_watchlist_add" />
               </div>
               <p className="mt-0.5 truncate text-xs text-ink-secondary">
                 {quote?.company_name ?? "Loading company metadata..."}
@@ -1603,7 +1593,6 @@ function TradeDeskInner() {
                   </button>
                 ))}
               </div>
-              <HelpTip topic="desk_range_presets" />
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -1711,7 +1700,6 @@ function TradeDeskInner() {
                 <Minus className="h-3 w-3" />
                 {drawingLineMode ? "Click Chart..." : "H-Line S/R"}
               </button>
-              <HelpTip topic="desk_sr_lines" />
               {symbolHLines.length > 0 && (
                 <button
                   type="button"
@@ -1819,7 +1807,6 @@ function TradeDeskInner() {
                   >
                     Trigger Limit/Stop Check
                   </button>
-                  <HelpTip topic="desk_trigger_orders" />
                 </>
               )}
               <Link href="/history" className="text-[11px] font-medium text-brand hover:underline">

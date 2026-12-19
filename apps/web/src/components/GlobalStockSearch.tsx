@@ -27,7 +27,6 @@ const POPULAR_PICKS: SymbolSearchItem[] = [
   { symbol: "INFY", exchange: "NSE", company_name: "Infosys Ltd.", sector: "IT", index_universe: "NIFTY 50" },
   { symbol: "ICICIBANK", exchange: "NSE", company_name: "ICICI Bank Ltd.", sector: "Banking", index_universe: "NIFTY 50" },
   { symbol: "SBIN", exchange: "NSE", company_name: "State Bank of India", sector: "Banking", index_universe: "NIFTY 50" },
-  { symbol: "TATAMOTORS", exchange: "NSE", company_name: "Tata Motors Ltd.", sector: "Auto", index_universe: "NIFTY 50" },
 ];
 
 export function GlobalStockSearch({

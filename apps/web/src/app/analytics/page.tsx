@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { EquityCurveChart } from "@/components/LightweightChart";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -157,7 +156,6 @@ export default function AnalyticsAIPage() {
             <Download className="h-3.5 w-3.5" />
             Export CSV
           </button>
-          <HelpTip topic="analytics_export_csv" />
           <button
             type="button"
             onClick={() => window.print()}
@@ -166,7 +164,6 @@ export default function AnalyticsAIPage() {
             <Printer className="h-3.5 w-3.5" />
             Print Tear Sheet
           </button>
-          <HelpTip topic="analytics_print_tear_sheet" />
         </div>
       </div>
 
@@ -248,7 +245,7 @@ export default function AnalyticsAIPage() {
 
               <div className="panel p-3">
                 <div className="flex items-center text-[10px] text-ink-muted">
-                  Loss Streak / Fees <HelpTip topic="analytics_loss_streak_fees" />
+                  Loss Streak / Fees
                 </div>
                 <div className="num-mono mt-1 text-base font-bold text-warn">
                   {analytics.consecutive_losses} / {analytics.max_consecutive_losses}
@@ -264,7 +261,6 @@ export default function AnalyticsAIPage() {
               <div className="panel p-3.5 lg:col-span-7">
                 <h2 className="mb-2 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Portfolio Equity Progression
-                  <HelpTip topic="analytics_equity_curve" />
                 </h2>
                 <EquityCurveChart
                   points={analytics.equity_curve}
@@ -277,7 +273,6 @@ export default function AnalyticsAIPage() {
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                     Sector Concentration Guard
-                    <HelpTip topic="analytics_sector_guard" />
                   </h2>
                   <span className="font-mono text-[10px] text-ink-muted">
                     Cap: {sectorCapPct.toFixed(0)}%
@@ -330,7 +325,6 @@ export default function AnalyticsAIPage() {
               <div className="panel p-3.5">
                 <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Strategy Attribution
-                  <HelpTip topic="analytics_strategy_attribution" />
                 </h2>
                 {analytics.strategy_attribution.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -388,7 +382,6 @@ export default function AnalyticsAIPage() {
               <div className="panel p-3.5">
                 <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Behavioral Mistake Cost Breakdown
-                  <HelpTip topic="analytics_mistake_cost" />
                 </h2>
                 {analytics.mistake_cost_breakdown.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -440,7 +433,6 @@ export default function AnalyticsAIPage() {
               <div className="panel p-3.5">
                 <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Stock-Wise Attribution
-                  <HelpTip topic="analytics_stock_attribution" />
                 </h2>
                 {!analytics.stock_attribution || analytics.stock_attribution.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -487,7 +479,6 @@ export default function AnalyticsAIPage() {
               <div className="panel p-3.5">
                 <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Day-of-Week Exit Performance (IST)
-                  <HelpTip topic="analytics_weekday_attribution" />
                 </h2>
                 {!analytics.day_of_week_attribution ||
                 analytics.day_of_week_attribution.length === 0 ? (
@@ -542,7 +533,6 @@ export default function AnalyticsAIPage() {
                   <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-brand">
                     <Sparkles className="h-3.5 w-3.5" />
                     Automated Portfolio Diagnostics
-                    <HelpTip topic="analytics_diagnostics" />
                   </div>
                   <ul className="list-disc space-y-1 pl-5 text-ink-secondary">
                     {analytics.ai_insights.map((line, i) => (
@@ -555,7 +545,6 @@ export default function AnalyticsAIPage() {
               <div className="no-print flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
                   Suggested
-                  <HelpTip topic="analytics_ai_prompts" />
                 </span>
                 {SUGGESTED_QUESTIONS.map((q) => (
                   <button
@@ -594,7 +583,6 @@ export default function AnalyticsAIPage() {
                   <Send className="h-3.5 w-3.5" />
                   {asking ? "Analyzing..." : "Ask"}
                 </button>
-                <HelpTip topic="analytics_ai_ask" />
               </form>
 
               <ErrorBanner error={aiError} />
@@ -614,7 +602,6 @@ export default function AnalyticsAIPage() {
                           <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-brand">
                             {item.res.grounded_mode}
                           </span>
-                          <HelpTip topic="analytics_grounded_mode" />
                         </span>
                       </div>
                       <pre className="whitespace-pre-wrap font-sans leading-relaxed text-ink-secondary">

@@ -16,7 +16,6 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
-import { HelpTip } from "@/components/HelpTip";
 import { TableSkeleton } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -225,7 +224,6 @@ export default function WatchlistPage() {
               <Plus className="h-3.5 w-3.5" />
               Create List
             </button>
-            <HelpTip topic="watchlist_create" />
           </span>
         </form>
       </div>
@@ -282,7 +280,6 @@ export default function WatchlistPage() {
                 <option value="price_desc">Sort: Price (high → low)</option>
                 <option value="symbol_asc">Sort: Ticker (A → Z)</option>
               </select>
-              <HelpTip topic="watchlist_sort" />
             </div>
             <div className="flex w-full items-center gap-1 sm:w-72">
               <div className="min-w-0 flex-1">
@@ -291,7 +288,6 @@ export default function WatchlistPage() {
                   onSelectSymbol={(sym, exch) => void handleAddSymbol(sym, exch)}
                 />
               </div>
-              <HelpTip topic="watchlist_add_symbol" />
             </div>
           </div>
         </div>
@@ -318,7 +314,6 @@ export default function WatchlistPage() {
                   <th className="py-2 px-2 text-right">
                     <span className="inline-flex items-center gap-1">
                       Feed
-                      <HelpTip topic="watchlist_feed_column" />
                     </span>
                   </th>
                   <th className="py-2 pl-2 text-right">Actions</th>

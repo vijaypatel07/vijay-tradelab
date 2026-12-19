@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge } from "@/components/FreshnessBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -201,7 +200,6 @@ export default function MyHoldingsPage() {
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             Refresh Live Prices
           </button>
-          <HelpTip topic="holdings_refresh_prices" />
           <Link
             href="/history"
             className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-brand hover:border-brand/50"
@@ -245,7 +243,6 @@ export default function MyHoldingsPage() {
               <div className="panel p-3.5">
                 <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                   Net Portfolio Value
-                  <HelpTip topic="holdings_net_value" />
                 </div>
                 <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                   {formatINR(summary.net_equity)}
@@ -266,7 +263,6 @@ export default function MyHoldingsPage() {
               <div className="panel p-3.5">
                 <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                   Invested Value
-                  <HelpTip topic="holdings_invested_value" />
                 </div>
                 <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                   {formatINR(summary.invested_cost)}
@@ -279,7 +275,6 @@ export default function MyHoldingsPage() {
               <div className="panel p-3.5">
                 <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                   Current Holdings Value
-                  <HelpTip topic="holdings_value_cash" />
                 </div>
                 <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                   {formatINR(summary.market_value)}
@@ -293,7 +288,6 @@ export default function MyHoldingsPage() {
               <div className="panel p-3.5">
                 <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                   Total Unrealized Gain / Loss
-                  <HelpTip topic="holdings_unrealized" />
                 </div>
                 <div
                   className={cn(
@@ -320,7 +314,6 @@ export default function MyHoldingsPage() {
               <div className="panel p-3.5">
                 <div className="flex items-center gap-1 text-[11px] text-ink-muted">
                   Winners vs Losers Held
-                  <HelpTip topic="holdings_winners_losers" />
                 </div>
                 <div className="mt-1 flex items-center gap-3 text-base font-bold num-mono">
                   <span className="inline-flex items-center gap-1 text-bull">
@@ -361,7 +354,6 @@ export default function MyHoldingsPage() {
                 <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
                   <Layers className="h-4 w-4 text-brand" />
                   Stock Weight Allocation
-                  <HelpTip topic="holdings_weight_allocation" />
                 </h2>
                 <div className="space-y-2.5">
                   {[...positions]
@@ -399,7 +391,6 @@ export default function MyHoldingsPage() {
                 <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
                   <Target className="h-4 w-4 text-bull" />
                   Sector Diversification
-                  <HelpTip topic="holdings_sector_diversification" />
                 </h2>
                 <div className="space-y-2.5">
                   {sectorAllocation.map((row) => (
@@ -504,7 +495,6 @@ export default function MyHoldingsPage() {
                     Thesis Cards
                   </button>
                 </div>
-                <HelpTip topic="holdings_thesis_cards" />
               </div>
             </div>
           </div>
@@ -540,7 +530,6 @@ export default function MyHoldingsPage() {
                       <th className="py-2 px-2 text-right">
                         <span className="inline-flex items-center gap-1">
                           CMP (Live/EOD)
-                          <HelpTip topic="holdings_cmp" />
                         </span>
                       </th>
                       <th className="py-2 px-2 text-right">Invested / Current</th>
@@ -549,13 +538,11 @@ export default function MyHoldingsPage() {
                       <th className="py-2 px-2">
                         <span className="inline-flex items-center gap-1">
                           Holding Period
-                          <HelpTip topic="holdings_holding_period" />
                         </span>
                       </th>
                       <th className="py-2 pl-2 text-right">
                         <span className="inline-flex items-center gap-1">
                           Actions
-                          <HelpTip topic="holdings_actions" />
                         </span>
                       </th>
                     </tr>

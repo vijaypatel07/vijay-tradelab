@@ -62,7 +62,6 @@ NSE_SECTOR_MAP: dict[str, str] = {
     "SUNPHARMA.NS": "Pharma",
     "DRREDDY.NS": "Pharma",
     "CIPLA.NS": "Pharma",
-    "TATAMOTORS.NS": "Auto",
     "MARUTI.NS": "Auto",
     "M&M.NS": "Auto",
     "LT.NS": "Infrastructure",

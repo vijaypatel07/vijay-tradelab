@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { EquityCurveChart } from "@/components/LightweightChart";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -71,7 +70,7 @@ const UNIVERSE_PRESETS: Record<string, string[]> = {
   "NIFTY Core 5": ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK"],
   "Banking Leaders": ["HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK"],
   "IT & Digital": ["TCS", "INFY", "WIPRO", "HCLTECH", "TECHM"],
-  "Auto & Infra": ["TATAMOTORS", "MARUTI", "M&M", "LT", "BHARTIARTL"],
+  "Auto & Infra": ["MARUTI", "M&M", "LT", "BHARTIARTL"],
 };
 
 function defaultDateRange(): { start: string; end: string } {
@@ -399,7 +398,6 @@ export default function BacktestLabPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Strategy Template</label>
-                <HelpTip topic="backtest_strategy_template" />
               </div>
               <select
                 aria-label="Strategy Template"
@@ -458,7 +456,6 @@ export default function BacktestLabPage() {
                     <label className="text-[10px] text-ink-muted">
                       RSI Oversold (&lt;)
                     </label>
-                    <HelpTip topic="backtest_rsi_buy_threshold" />
                   </div>
                   <input
                     type="number"
@@ -534,7 +531,6 @@ export default function BacktestLabPage() {
               <div>
                 <div className="mb-1 flex items-center gap-1">
                   <label className="text-[10px] text-ink-muted">Timeframe</label>
-                  <HelpTip topic="backtest_timeframe" />
                 </div>
                 <select
                   aria-label="Timeframe"
@@ -552,7 +548,6 @@ export default function BacktestLabPage() {
               <div>
                 <div className="mb-1 flex items-center gap-1">
                   <label className="text-[10px] text-ink-muted">Fee Profile</label>
-                  <HelpTip topic="backtest_fee_profile" />
                 </div>
                 <select
                   aria-label="Fee Profile"
@@ -661,7 +656,6 @@ export default function BacktestLabPage() {
               <div>
                 <div className="mb-1 flex items-center gap-1">
                   <label className="text-[10px] text-ink-muted">Size %</label>
-                  <HelpTip topic="backtest_size_pct" />
                 </div>
                 <input
                   type="number"
@@ -676,7 +670,6 @@ export default function BacktestLabPage() {
               <div>
                 <div className="mb-1 flex items-center gap-1">
                   <label className="text-[10px] text-ink-muted">SL %</label>
-                  <HelpTip topic="backtest_stop_loss_pct" />
                 </div>
                 <input
                   type="number"
@@ -707,7 +700,6 @@ export default function BacktestLabPage() {
               <div>
                 <div className="mb-1 flex items-center gap-1">
                   <label className="text-[10px] text-ink-muted">Slip bps</label>
-                  <HelpTip topic="backtest_slippage_bps" />
                 </div>
                 <input
                   type="number"
@@ -730,7 +722,6 @@ export default function BacktestLabPage() {
                 <Play className="h-3.5 w-3.5" />
                 {running ? "Running Historical Simulation..." : "Run Backtest"}
               </button>
-              <HelpTip topic="backtest_run" />
             </div>
           </form>
         </section>
@@ -763,7 +754,6 @@ export default function BacktestLabPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
                 <GitCompare className="h-3.5 w-3.5" /> Compare Run B:
-                <HelpTip topic="backtest_compare_runs" />
               </span>
               <select
                 aria-label="Compare Run B"
@@ -875,7 +865,7 @@ export default function BacktestLabPage() {
                 </div>
                 <div className="panel p-3">
                   <div className="flex items-center gap-1 text-[10px] text-ink-muted">
-                    Total NSE Costs <HelpTip topic="backtest_total_costs" />
+                    Total NSE Costs
                   </div>
                   <div className="num-mono mt-0.5 text-sm font-bold text-warn">
                     {formatINR(runA.metrics.total_costs)}
@@ -1009,7 +999,6 @@ export default function BacktestLabPage() {
                     <h3 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
                       Market Regime Breakdown (Bull / Bear / Sideways)
                     </h3>
-                    <HelpTip topic="backtest_regime" />
                   </div>
                   {runA.regime_breakdown.length === 0 ? (
                     <div className="py-8 text-center text-xs text-ink-muted">
@@ -1083,7 +1072,6 @@ export default function BacktestLabPage() {
                       <Download className="h-3 w-3" />
                       Export Trades CSV
                     </button>
-                    <HelpTip topic="backtest_export_csv" />
                   </div>
                 </div>
 
@@ -1099,14 +1087,12 @@ export default function BacktestLabPage() {
                         <th className="py-2 px-2 text-right">
                           <span className="inline-flex items-center gap-1">
                             R
-                            <HelpTip topic="backtest_r_multiple" />
                           </span>
                         </th>
                         <th className="py-2 px-2 text-right">Net P&L</th>
                         <th className="py-2 pl-2">
                           <span className="inline-flex items-center gap-1">
                             Reason
-                            <HelpTip topic="backtest_exit_reasons" />
                           </span>
                         </th>
                       </tr>

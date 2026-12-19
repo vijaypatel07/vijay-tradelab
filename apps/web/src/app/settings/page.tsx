@@ -26,7 +26,6 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
-import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -310,7 +309,6 @@ export default function SettingsPage() {
             >
               {accountSessionKind}
             </span>
-            <HelpTip topic="settings_session_mode" />
           </div>
         </div>
 
@@ -344,7 +342,6 @@ export default function SettingsPage() {
               <Download className="h-3.5 w-3.5 text-brand" />
               {exportingData ? "Exporting..." : "Export Full Backup (JSON)"}
             </button>
-            <HelpTip topic="settings_export_backup" />
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
@@ -518,7 +515,6 @@ export default function SettingsPage() {
               <RotateCcw className="h-3 w-3" />
               Reset Defaults
             </button>
-            <HelpTip topic="settings_reset_defaults" />
           </div>
         </div>
 
@@ -574,7 +570,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Theme & Tooltips</label>
-                <HelpTip topic="settings_explain_mode" />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -608,7 +603,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Preferred Market</label>
-                <HelpTip topic="settings_preferred_market" />
               </div>
               <select
                 aria-label="Preferred market"
@@ -629,7 +623,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Default Segment</label>
-                <HelpTip topic="settings_default_segment" />
               </div>
               <select
                 aria-label="Default segment"
@@ -673,7 +666,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Default Slippage (bps)</label>
-                <HelpTip topic="settings_default_slippage" />
               </div>
               <div className="flex gap-1.5">
                 <input
@@ -694,7 +686,6 @@ export default function SettingsPage() {
                     <Save className="h-3.5 w-3.5" />
                     Save
                   </button>
-                  <HelpTip topic="settings_save_profile" />
                 </span>
               </div>
             </div>
@@ -704,7 +695,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Default Order Type</label>
-                <HelpTip topic="settings_default_order_type" />
               </div>
               <select
                 aria-label="Default order type"
@@ -726,7 +716,6 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center gap-1">
                 <label className="text-ink-secondary">Terminal Auto-Refresh</label>
-                <HelpTip topic="settings_auto_refresh" />
               </div>
               <select
                 aria-label="Terminal auto-refresh interval"
@@ -762,7 +751,6 @@ export default function SettingsPage() {
               >
                 Alerts &amp; Telemetry: {(preferences.notifications_enabled ?? true) ? "ON" : "OFF"}
               </button>
-              <HelpTip topic="settings_alerts_telemetry" />
             </div>
           </div>
 
@@ -879,7 +867,6 @@ export default function SettingsPage() {
               <div className="font-semibold text-ink-primary">
                 <span className="inline-flex items-center gap-1">
                   Pinned Quick-Stock Desk Tabs
-                  <HelpTip topic="settings_pinned_tabs" />
                 </span>
               </div>
               <form onSubmit={handleAddPinnedSymbol} className="flex gap-1.5">
@@ -1056,7 +1043,6 @@ export default function SettingsPage() {
           <Server className="h-4 w-4 text-brand" />
           <span className="inline-flex items-center gap-1">
             Quant Engine Runtime Status
-            <HelpTip topic="settings_engine_runtime" />
           </span>
         </div>
         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-4">
@@ -1093,11 +1079,9 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
             Market Data Feed Priority
-            <HelpTip topic="settings_feed_priority" />
           </h2>
           <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
             Priority: Live Broker → Twelve Data → NSE public feed (daily)
-            <HelpTip topic="settings_freshness_tiers" />
           </span>
         </div>
 
@@ -1243,7 +1227,6 @@ export default function SettingsPage() {
               <h2 className="font-bold uppercase tracking-wider text-warn">
                 <span className="inline-flex flex-wrap items-center gap-1">
                   Reset Virtual Portfolio Capital ({activePortfolio.name})
-                  <HelpTip topic="settings_reset_portfolio" />
                 </span>
               </h2>
               <p className="text-[11px] text-ink-muted">

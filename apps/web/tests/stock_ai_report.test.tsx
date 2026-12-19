@@ -26,7 +26,7 @@ const FAVORABLE_SWING: HorizonSuggestion = {
 };
 
 describe("StockAIReport", () => {
-  it("renders the collapsed analyst panel with run button and help topics", () => {
+  it("renders the collapsed analyst panel with run button", () => {
     const html = renderToStaticMarkup(
       <StockAIReport symbol="RELIANCE" exchange="NSE" />
     );
@@ -35,7 +35,6 @@ describe("StockAIReport", () => {
     expect(html).toContain("RELIANCE");
     expect(html).toContain("Swing (3–15 trading days)");
     expect(html).toContain("Positional (3–12 months)");
-    expect(html).toContain('data-help-tip="trigger"');
     expect(html).not.toContain("Favorable to BUY");
   });
 
