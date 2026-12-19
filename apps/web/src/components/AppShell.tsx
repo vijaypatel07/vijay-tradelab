@@ -240,9 +240,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <div className="text-sm font-bold tracking-tight text-ink-primary whitespace-nowrap">
                   Vijay TradeLab
                 </div>
-                <div className="hidden text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-muted sm:block whitespace-nowrap">
-                  Positional Terminal · ₹0 Sim
-                </div>
               </div>
             </Link>
 

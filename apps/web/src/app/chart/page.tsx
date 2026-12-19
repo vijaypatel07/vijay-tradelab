@@ -16,7 +16,6 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
-import { GlobalStockSearch } from "@/components/GlobalStockSearch";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -42,18 +41,6 @@ import type {
   TradeHistoryItem,
   WatchlistRecord,
 } from "@/types/api";
-
-const QUICK_TICKERS: Array<{ symbol: string; exchange: Exchange; label: string }> = [
-  { symbol: "^NSEI", exchange: "NSE", label: "NIFTY 50" },
-  { symbol: "^NSEBANK", exchange: "NSE", label: "BANKNIFTY" },
-  { symbol: "^BSESN", exchange: "BSE", label: "SENSEX" },
-  { symbol: "RELIANCE", exchange: "NSE", label: "RELIANCE" },
-  { symbol: "TCS", exchange: "NSE", label: "TCS" },
-  { symbol: "HDFCBANK", exchange: "NSE", label: "HDFCBANK" },
-  { symbol: "INFY", exchange: "NSE", label: "INFY" },
-  { symbol: "ICICIBANK", exchange: "NSE", label: "ICICIBANK" },
-  { symbol: "SBIN", exchange: "NSE", label: "SBIN" },
-];
 
 type RangePresetId = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "MAX";
 
@@ -295,53 +282,6 @@ function DedicatedChartInner() {
 
   return (
     <div className="space-y-3">
-      {/* Top Symbol Switcher & Quick Picks */}
-      <div className="panel p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <LineChart className="h-4 w-4 text-brand" />
-            <div>
-              <h1 className="text-sm font-bold text-ink-primary">
-                Dedicated Technical Charting Workstation
-              </h1>
-              <p className="text-[11px] text-ink-muted">
-                Distraction-free full-width TradingView chart with indicators, S/R lines &amp; historical trade markers
-              </p>
-            </div>
-          </div>
-          <div className="w-full sm:w-80">
-            <GlobalStockSearch
-              placeholder="Switch chart stock or NIFTY / SENSEX..."
-              onSelectSymbol={(sym, exch) => {
-                setSymbol(sym);
-                setExchange(exch === "BSE" ? "BSE" : "NSE");
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {QUICK_TICKERS.map((tk) => (
-            <button
-              key={tk.symbol}
-              type="button"
-              onClick={() => {
-                setSymbol(tk.symbol);
-                setExchange(tk.exchange);
-              }}
-              className={cn(
-                "rounded border px-2 py-0.5 font-mono text-[10px] font-semibold transition",
-                symbol === tk.symbol
-                  ? "border-brand bg-brand/20 text-brand"
-                  : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
-              )}
-            >
-              {tk.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <ErrorBanner error={error} onRetry={loadChartData} />
 
       {/* Active Quote & Range Summary Bar */}
