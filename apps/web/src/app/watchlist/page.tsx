@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -16,6 +16,7 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
+import { HelpTip } from "@/components/HelpTip";
 import { TableSkeleton } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -32,6 +33,9 @@ export default function WatchlistPage() {
   const [editingName, setEditingName] = useState(false);
   const [renameText, setRenameText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sortBy, setSortBy] = useState<
+    "manual" | "change_desc" | "change_asc" | "price_desc" | "symbol_asc"
+  >("manual");
 
   const loadWatchlists = useCallback(async () => {
     setLoading(true);
@@ -54,6 +58,17 @@ export default function WatchlistPage() {
   }, [loadWatchlists]);
 
   const activeWl = watchlists.find((w) => w.id === activeId) ?? watchlists[0] ?? null;
+
+  const displayedItems = useMemo(() => {
+    const items = activeWl?.items ?? [];
+    if (sortBy === "manual") return items;
+    return [...items].sort((a, b) => {
+      if (sortBy === "symbol_asc") return a.symbol.localeCompare(b.symbol);
+      if (sortBy === "change_desc") return toNum(b.change_pct) - toNum(a.change_pct);
+      if (sortBy === "change_asc") return toNum(a.change_pct) - toNum(b.change_pct);
+      return toNum(b.last_price) - toNum(a.last_price);
+    });
+  }, [activeWl?.items, sortBy]);
 
   async function handleCreateWatchlist(e: React.FormEvent) {
     e.preventDefault();
@@ -149,7 +164,7 @@ export default function WatchlistPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="flex items-center gap-2 text-base font-bold text-ink-primary">
-            <Star className="h-4 w-4 text-amber-400" />
+            <Star className="h-4 w-4 text-warn" />
             Watchlists
           </h1>
           <p className="text-[11px] text-ink-muted">
@@ -201,14 +216,17 @@ export default function WatchlistPage() {
             maxLength={50}
             className="input-terminal h-8 w-44 px-2.5 text-xs"
           />
-          <button
-            type="submit"
-            disabled={busy || !newWlName.trim()}
-            className="inline-flex h-8 items-center gap-1 rounded bg-brand px-3 text-xs font-semibold text-slate-950 disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Create List
-          </button>
+          <span className="inline-flex items-center gap-1">
+            <button
+              type="submit"
+              disabled={busy || !newWlName.trim()}
+              className="inline-flex h-8 items-center gap-1 rounded bg-brand px-3 text-xs font-semibold text-slate-950 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create List
+            </button>
+            <HelpTip topic="watchlist_create" />
+          </span>
         </form>
       </div>
 
@@ -250,11 +268,31 @@ export default function WatchlistPage() {
             )}
           </div>
 
-          <div className="w-full sm:w-80">
-            <GlobalStockSearch
-              placeholder={`Add stock to "${activeWl.name}"...`}
-              onSelectSymbol={(sym, exch) => void handleAddSymbol(sym, exch)}
-            />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="flex items-center gap-1">
+              <select
+                aria-label="Sort watchlist"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="input-terminal h-8 px-2.5 text-xs"
+              >
+                <option value="manual">Sort: Manual order</option>
+                <option value="change_desc">Sort: % change (high → low)</option>
+                <option value="change_asc">Sort: % change (low → high)</option>
+                <option value="price_desc">Sort: Price (high → low)</option>
+                <option value="symbol_asc">Sort: Ticker (A → Z)</option>
+              </select>
+              <HelpTip topic="watchlist_sort" />
+            </div>
+            <div className="flex w-full items-center gap-1 sm:w-72">
+              <div className="min-w-0 flex-1">
+                <GlobalStockSearch
+                  placeholder={`Add stock to "${activeWl.name}"...`}
+                  onSelectSymbol={(sym, exch) => void handleAddSymbol(sym, exch)}
+                />
+              </div>
+              <HelpTip topic="watchlist_add_symbol" />
+            </div>
           </div>
         </div>
       )}
@@ -277,12 +315,17 @@ export default function WatchlistPage() {
                   <th className="py-2 px-2">Sector</th>
                   <th className="py-2 px-2 text-right">Last Price</th>
                   <th className="py-2 px-2 text-right">Change %</th>
-                  <th className="py-2 px-2 text-right">Feed</th>
+                  <th className="py-2 px-2 text-right">
+                    <span className="inline-flex items-center gap-1">
+                      Feed
+                      <HelpTip topic="watchlist_feed_column" />
+                    </span>
+                  </th>
                   <th className="py-2 pl-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-subtle/70">
-                {activeWl.items.map((item, idx) => {
+                {displayedItems.map((item, idx) => {
                   const chg = toNum(item.change_pct);
                   return (
                     <tr key={`${item.symbol}-${idx}`} className="hover:bg-elevated/40">
@@ -290,19 +333,27 @@ export default function WatchlistPage() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={idx === 0 || busy}
+                            disabled={sortBy !== "manual" || idx === 0 || busy}
                             onClick={() => void handleMoveItem(item.symbol, -1)}
                             className="rounded border border-subtle bg-elevated p-1 text-ink-muted hover:text-ink-primary disabled:opacity-30"
-                            title="Move up"
+                            title={
+                              sortBy === "manual"
+                                ? "Move up"
+                                : "Switch sort to Manual order to reorder"
+                            }
                           >
                             <ArrowUp className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
-                            disabled={idx === activeWl.items.length - 1 || busy}
+                            disabled={sortBy !== "manual" || idx === displayedItems.length - 1 || busy}
                             onClick={() => void handleMoveItem(item.symbol, 1)}
                             className="rounded border border-subtle bg-elevated p-1 text-ink-muted hover:text-ink-primary disabled:opacity-30"
-                            title="Move down"
+                            title={
+                              sortBy === "manual"
+                                ? "Move down"
+                                : "Switch sort to Manual order to reorder"
+                            }
                           >
                             <ArrowDown className="h-3 w-3" />
                           </button>
@@ -328,7 +379,7 @@ export default function WatchlistPage() {
                       <td
                         className={cn(
                           "py-2.5 px-2 text-right num-mono font-semibold",
-                          chg >= 0 ? "text-emerald-400" : "text-rose-400"
+                          chg >= 0 ? "text-bull" : "text-bear"
                         )}
                       >
                         {item.change_pct !== null && item.change_pct !== undefined
@@ -350,7 +401,7 @@ export default function WatchlistPage() {
                         <div className="inline-flex items-center gap-1.5">
                           <Link
                             href={`/desk?symbol=${encodeURIComponent(item.symbol)}&exchange=${item.exchange}`}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/25"
+                            className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold text-bull hover:bg-emerald-500/25"
                           >
                             <CandlestickChart className="h-3 w-3" />
                             Trade
@@ -359,7 +410,7 @@ export default function WatchlistPage() {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleRemoveSymbol(item.symbol)}
-                            className="rounded border border-subtle bg-elevated p-1 text-rose-400 hover:border-rose-500/40"
+                            className="rounded border border-subtle bg-elevated p-1 text-bear hover:border-rose-500/40"
                             title="Remove from watchlist"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

@@ -60,6 +60,257 @@ interface ChartLegend {
   macd?: number;
 }
 
+interface NormalizedChartData {
+  sortedKeys: number[];
+  candles: CandlestickData<UTCTimestamp>[];
+  closeLines: LineData<UTCTimestamp>[];
+  volumes: HistogramData<UTCTimestamp>[];
+  ema20Series: LineData<UTCTimestamp>[];
+  ema50Series: LineData<UTCTimestamp>[];
+  ema100Series: LineData<UTCTimestamp>[];
+  ema200Series: LineData<UTCTimestamp>[];
+  sma20Series: LineData<UTCTimestamp>[];
+  sma50Series: LineData<UTCTimestamp>[];
+  sma200Series: LineData<UTCTimestamp>[];
+  bbUpperSeries: LineData<UTCTimestamp>[];
+  bbMiddleSeries: LineData<UTCTimestamp>[];
+  bbLowerSeries: LineData<UTCTimestamp>[];
+  rsiSeries: LineData<UTCTimestamp>[];
+  macdSeries: LineData<UTCTimestamp>[];
+  macdSigSeries: LineData<UTCTimestamp>[];
+  macdHistSeries: HistogramData<UTCTimestamp>[];
+  markers: SeriesMarker<UTCTimestamp>[];
+  tradeByBarTs: Map<number, TradeHistoryItem[]>;
+}
+
+function buildChartData(
+  bars: CandleBar[],
+  indicators: IndicatorPoint[],
+  trades: TradeHistoryItem[]
+): NormalizedChartData {
+  const indByTs = new Map<number, IndicatorPoint>();
+  for (const pt of indicators) {
+    const t = parseEpochSeconds(pt.ts);
+    if (t !== null) indByTs.set(t, pt);
+  }
+
+  const dedup = new Map<
+    number,
+    {
+      candle: CandlestickData<UTCTimestamp>;
+      line: LineData<UTCTimestamp>;
+      vol: HistogramData<UTCTimestamp>;
+      ema20?: LineData<UTCTimestamp>;
+      ema50?: LineData<UTCTimestamp>;
+      ema100?: LineData<UTCTimestamp>;
+      ema200?: LineData<UTCTimestamp>;
+      sma20?: LineData<UTCTimestamp>;
+      sma50?: LineData<UTCTimestamp>;
+      sma200?: LineData<UTCTimestamp>;
+      bbUpper?: LineData<UTCTimestamp>;
+      bbMiddle?: LineData<UTCTimestamp>;
+      bbLower?: LineData<UTCTimestamp>;
+      rsi14?: LineData<UTCTimestamp>;
+      macd?: LineData<UTCTimestamp>;
+      macdSig?: LineData<UTCTimestamp>;
+      macdHist?: HistogramData<UTCTimestamp>;
+    }
+  >();
+
+  for (const bar of bars) {
+    const time = parseEpochSeconds(bar.ts);
+    if (time === null) continue;
+    const open = toNum(bar.open);
+    const high = toNum(bar.high);
+    const low = toNum(bar.low);
+    const close = toNum(bar.close);
+    const volume = toNum(bar.volume);
+    const bullish = close >= open;
+    const ind = indByTs.get(time);
+
+    const makeLine = (val: unknown): LineData<UTCTimestamp> | undefined =>
+      val !== null && val !== undefined ? { time, value: toNum(val as number | string) } : undefined;
+
+    const histVal =
+      ind && ind.macd_hist !== null && ind.macd_hist !== undefined
+        ? toNum(ind.macd_hist)
+        : null;
+
+    dedup.set(time, {
+      candle: { time, open, high, low, close },
+      line: { time, value: close },
+      vol: {
+        time,
+        value: volume,
+        color: bullish
+          ? "rgba(16, 185, 129, 0.32)"
+          : "rgba(239, 68, 68, 0.32)",
+      },
+      ema20: makeLine(ind?.ema20),
+      ema50: makeLine(ind?.ema50),
+      ema100: makeLine(ind?.ema100),
+      ema200: makeLine(ind?.ema200),
+      sma20: makeLine(ind?.sma20),
+      sma50: makeLine(ind?.sma50),
+      sma200: makeLine(ind?.sma200),
+      bbUpper: makeLine(ind?.bb_upper),
+      bbMiddle: makeLine(ind?.bb_middle),
+      bbLower: makeLine(ind?.bb_lower),
+      rsi14: makeLine(ind?.rsi14),
+      macd: makeLine(ind?.macd),
+      macdSig: makeLine(ind?.macd_signal),
+      macdHist:
+        histVal !== null
+          ? {
+              time,
+              value: histVal,
+              color:
+                histVal >= 0
+                  ? "rgba(16, 185, 129, 0.5)"
+                  : "rgba(239, 68, 68, 0.5)",
+            }
+          : undefined,
+    });
+  }
+
+  const sortedKeys = Array.from(dedup.keys()).sort((a, b) => a - b);
+  const candles: CandlestickData<UTCTimestamp>[] = [];
+  const closeLines: LineData<UTCTimestamp>[] = [];
+  const volumes: HistogramData<UTCTimestamp>[] = [];
+  const ema20Series: LineData<UTCTimestamp>[] = [];
+  const ema50Series: LineData<UTCTimestamp>[] = [];
+  const ema100Series: LineData<UTCTimestamp>[] = [];
+  const ema200Series: LineData<UTCTimestamp>[] = [];
+  const sma20Series: LineData<UTCTimestamp>[] = [];
+  const sma50Series: LineData<UTCTimestamp>[] = [];
+  const sma200Series: LineData<UTCTimestamp>[] = [];
+  const bbUpperSeries: LineData<UTCTimestamp>[] = [];
+  const bbMiddleSeries: LineData<UTCTimestamp>[] = [];
+  const bbLowerSeries: LineData<UTCTimestamp>[] = [];
+  const rsiSeries: LineData<UTCTimestamp>[] = [];
+  const macdSeries: LineData<UTCTimestamp>[] = [];
+  const macdSigSeries: LineData<UTCTimestamp>[] = [];
+  const macdHistSeries: HistogramData<UTCTimestamp>[] = [];
+
+  for (const key of sortedKeys) {
+    const item = dedup.get(key)!;
+    candles.push(item.candle);
+    closeLines.push(item.line);
+    volumes.push(item.vol);
+    if (item.ema20) ema20Series.push(item.ema20);
+    if (item.ema50) ema50Series.push(item.ema50);
+    if (item.ema100) ema100Series.push(item.ema100);
+    if (item.ema200) ema200Series.push(item.ema200);
+    if (item.sma20) sma20Series.push(item.sma20);
+    if (item.sma50) sma50Series.push(item.sma50);
+    if (item.sma200) sma200Series.push(item.sma200);
+    if (item.bbUpper) bbUpperSeries.push(item.bbUpper);
+    if (item.bbMiddle) bbMiddleSeries.push(item.bbMiddle);
+    if (item.bbLower) bbLowerSeries.push(item.bbLower);
+    if (item.rsi14) rsiSeries.push(item.rsi14);
+    if (item.macd) macdSeries.push(item.macd);
+    if (item.macdSig) macdSigSeries.push(item.macdSig);
+    if (item.macdHist) macdHistSeries.push(item.macdHist);
+  }
+
+  // Align historical BUY/SELL execution markers onto closest bar timestamps
+  const tradeByBarTs = new Map<number, TradeHistoryItem[]>();
+  const markers: SeriesMarker<UTCTimestamp>[] = [];
+  if (sortedKeys.length > 0 && trades.length > 0) {
+    for (const tr of trades) {
+      const execSec = parseEpochSeconds(tr.executed_at);
+      if (execSec === null) continue;
+      // Snap to matching bar or latest bar <= execution timestamp, or earliest bar
+      let matched = sortedKeys[sortedKeys.length - 1];
+      if (execSec <= sortedKeys[0]) {
+        matched = sortedKeys[0];
+      } else {
+        for (let i = sortedKeys.length - 1; i >= 0; i--) {
+          if (sortedKeys[i] <= execSec) {
+            matched = sortedKeys[i];
+            break;
+          }
+        }
+      }
+      const barTime = matched as UTCTimestamp;
+      const bucket = tradeByBarTs.get(matched) ?? [];
+      bucket.push(tr);
+      tradeByBarTs.set(matched, bucket);
+      const qtyNum = toNum(tr.quantity);
+      const pxNum = toNum(tr.execution_price);
+      markers.push({
+        time: barTime,
+        position: tr.side === "BUY" ? "belowBar" : "aboveBar",
+        color: tr.side === "BUY" ? "#10b981" : "#ef4444",
+        shape: tr.side === "BUY" ? "arrowUp" : "arrowDown",
+        text: `${tr.side === "BUY" ? "B" : "S"} ${qtyNum}@₹${pxNum.toFixed(0)}`,
+        size: 1,
+      });
+    }
+    markers.sort((a, b) => Number(a.time) - Number(b.time));
+  }
+
+  return {
+    sortedKeys,
+    candles,
+    closeLines,
+    volumes,
+    ema20Series,
+    ema50Series,
+    ema100Series,
+    ema200Series,
+    sma20Series,
+    sma50Series,
+    sma200Series,
+    bbUpperSeries,
+    bbMiddleSeries,
+    bbLowerSeries,
+    rsiSeries,
+    macdSeries,
+    macdSigSeries,
+    macdHistSeries,
+    markers,
+    tradeByBarTs,
+  };
+}
+
+/**
+ * Cheap content signature so identical candle/indicator/trade payloads (for
+ * example a 30-second quote refresh that returned the same daily bars) do not
+ * rebuild the chart or reset the user's zoom/pan position.
+ */
+function computeChartSignature(
+  bars: CandleBar[],
+  indicators: IndicatorPoint[],
+  trades: TradeHistoryItem[]
+): string {
+  const hash = (chunks: string[]): number => {
+    let h = 5381;
+    for (const chunk of chunks) {
+      for (let k = 0; k < chunk.length; k++) {
+        h = ((h << 5) + h + chunk.charCodeAt(k)) | 0;
+      }
+      h = ((h << 5) + h + 124) | 0; // separator
+    }
+    return h;
+  };
+  const barHash = hash(
+    bars.map((b) => `${b.ts}|${b.open}|${b.high}|${b.low}|${b.close}|${b.volume}`)
+  );
+  const indHash = hash(
+    indicators.map(
+      (p) =>
+        `${p.ts}|${p.ema20 ?? ""}|${p.ema50 ?? ""}|${p.ema100 ?? ""}|${p.ema200 ?? ""}|${p.sma20 ?? ""}|${p.sma50 ?? ""}|${p.sma200 ?? ""}|${p.bb_upper ?? ""}|${p.bb_middle ?? ""}|${p.bb_lower ?? ""}|${p.rsi14 ?? ""}|${p.macd ?? ""}|${p.macd_signal ?? ""}|${p.macd_hist ?? ""}`
+    )
+  );
+  const tradeHash = hash(
+    trades.map(
+      (t) => `${t.trade_id}|${t.side}|${t.executed_at}|${t.quantity}|${t.execution_price}`
+    )
+  );
+  return `${bars.length}:${barHash}:${indicators.length}:${indHash}:${trades.length}:${tradeHash}`;
+}
+
 export function PriceChart({
   bars,
   indicators,
@@ -112,192 +363,33 @@ export function PriceChart({
   const { theme } = useWorkspace();
   const [legend, setLegend] = useState<ChartLegend | null>(null);
 
-  const normalized = useMemo(() => {
-    const indByTs = new Map<number, IndicatorPoint>();
-    for (const pt of indicators) {
-      const t = parseEpochSeconds(pt.ts);
-      if (t !== null) indByTs.set(t, pt);
-    }
+  // Interaction callbacks live in refs so parent re-renders (e.g. typing a
+  // quantity or a quote refresh) never recreate the chart or reset zoom/pan.
+  const drawingLineModeRef = useRef(drawingLineMode);
+  const onAddHorizontalLineRef = useRef(onAddHorizontalLine);
+  const onSelectTradeRef = useRef(onSelectTrade);
+  drawingLineModeRef.current = drawingLineMode;
+  onAddHorizontalLineRef.current = onAddHorizontalLine;
+  onSelectTradeRef.current = onSelectTrade;
 
-    const dedup = new Map<
-      number,
-      {
-        candle: CandlestickData<UTCTimestamp>;
-        line: LineData<UTCTimestamp>;
-        vol: HistogramData<UTCTimestamp>;
-        ema20?: LineData<UTCTimestamp>;
-        ema50?: LineData<UTCTimestamp>;
-        ema100?: LineData<UTCTimestamp>;
-        ema200?: LineData<UTCTimestamp>;
-        sma20?: LineData<UTCTimestamp>;
-        sma50?: LineData<UTCTimestamp>;
-        sma200?: LineData<UTCTimestamp>;
-        bbUpper?: LineData<UTCTimestamp>;
-        bbMiddle?: LineData<UTCTimestamp>;
-        bbLower?: LineData<UTCTimestamp>;
-        rsi14?: LineData<UTCTimestamp>;
-        macd?: LineData<UTCTimestamp>;
-        macdSig?: LineData<UTCTimestamp>;
-        macdHist?: HistogramData<UTCTimestamp>;
-      }
-    >();
-
-    for (const bar of bars) {
-      const time = parseEpochSeconds(bar.ts);
-      if (time === null) continue;
-      const open = toNum(bar.open);
-      const high = toNum(bar.high);
-      const low = toNum(bar.low);
-      const close = toNum(bar.close);
-      const volume = toNum(bar.volume);
-      const bullish = close >= open;
-      const ind = indByTs.get(time);
-
-      const makeLine = (val: unknown): LineData<UTCTimestamp> | undefined =>
-        val !== null && val !== undefined ? { time, value: toNum(val as number | string) } : undefined;
-
-      const histVal =
-        ind && ind.macd_hist !== null && ind.macd_hist !== undefined
-          ? toNum(ind.macd_hist)
-          : null;
-
-      dedup.set(time, {
-        candle: { time, open, high, low, close },
-        line: { time, value: close },
-        vol: {
-          time,
-          value: volume,
-          color: bullish
-            ? "rgba(16, 185, 129, 0.32)"
-            : "rgba(239, 68, 68, 0.32)",
-        },
-        ema20: makeLine(ind?.ema20),
-        ema50: makeLine(ind?.ema50),
-        ema100: makeLine(ind?.ema100),
-        ema200: makeLine(ind?.ema200),
-        sma20: makeLine(ind?.sma20),
-        sma50: makeLine(ind?.sma50),
-        sma200: makeLine(ind?.sma200),
-        bbUpper: makeLine(ind?.bb_upper),
-        bbMiddle: makeLine(ind?.bb_middle),
-        bbLower: makeLine(ind?.bb_lower),
-        rsi14: makeLine(ind?.rsi14),
-        macd: makeLine(ind?.macd),
-        macdSig: makeLine(ind?.macd_signal),
-        macdHist:
-          histVal !== null
-            ? {
-                time,
-                value: histVal,
-                color:
-                  histVal >= 0
-                    ? "rgba(16, 185, 129, 0.5)"
-                    : "rgba(239, 68, 68, 0.5)",
-              }
-            : undefined,
-      });
-    }
-
-    const sortedKeys = Array.from(dedup.keys()).sort((a, b) => a - b);
-    const candles: CandlestickData<UTCTimestamp>[] = [];
-    const closeLines: LineData<UTCTimestamp>[] = [];
-    const volumes: HistogramData<UTCTimestamp>[] = [];
-    const ema20Series: LineData<UTCTimestamp>[] = [];
-    const ema50Series: LineData<UTCTimestamp>[] = [];
-    const ema100Series: LineData<UTCTimestamp>[] = [];
-    const ema200Series: LineData<UTCTimestamp>[] = [];
-    const sma20Series: LineData<UTCTimestamp>[] = [];
-    const sma50Series: LineData<UTCTimestamp>[] = [];
-    const sma200Series: LineData<UTCTimestamp>[] = [];
-    const bbUpperSeries: LineData<UTCTimestamp>[] = [];
-    const bbMiddleSeries: LineData<UTCTimestamp>[] = [];
-    const bbLowerSeries: LineData<UTCTimestamp>[] = [];
-    const rsiSeries: LineData<UTCTimestamp>[] = [];
-    const macdSeries: LineData<UTCTimestamp>[] = [];
-    const macdSigSeries: LineData<UTCTimestamp>[] = [];
-    const macdHistSeries: HistogramData<UTCTimestamp>[] = [];
-
-    for (const key of sortedKeys) {
-      const item = dedup.get(key)!;
-      candles.push(item.candle);
-      closeLines.push(item.line);
-      volumes.push(item.vol);
-      if (item.ema20) ema20Series.push(item.ema20);
-      if (item.ema50) ema50Series.push(item.ema50);
-      if (item.ema100) ema100Series.push(item.ema100);
-      if (item.ema200) ema200Series.push(item.ema200);
-      if (item.sma20) sma20Series.push(item.sma20);
-      if (item.sma50) sma50Series.push(item.sma50);
-      if (item.sma200) sma200Series.push(item.sma200);
-      if (item.bbUpper) bbUpperSeries.push(item.bbUpper);
-      if (item.bbMiddle) bbMiddleSeries.push(item.bbMiddle);
-      if (item.bbLower) bbLowerSeries.push(item.bbLower);
-      if (item.rsi14) rsiSeries.push(item.rsi14);
-      if (item.macd) macdSeries.push(item.macd);
-      if (item.macdSig) macdSigSeries.push(item.macdSig);
-      if (item.macdHist) macdHistSeries.push(item.macdHist);
-    }
-
-    // Align historical BUY/SELL execution markers onto closest bar timestamps
-    const tradeByBarTs = new Map<number, TradeHistoryItem[]>();
-    const markers: SeriesMarker<UTCTimestamp>[] = [];
-    if (sortedKeys.length > 0 && trades.length > 0) {
-      for (const tr of trades) {
-        const execSec = parseEpochSeconds(tr.executed_at);
-        if (execSec === null) continue;
-        // Snap to matching bar or latest bar <= execution timestamp, or earliest bar
-        let matched = sortedKeys[sortedKeys.length - 1];
-        if (execSec <= sortedKeys[0]) {
-          matched = sortedKeys[0];
-        } else {
-          for (let i = sortedKeys.length - 1; i >= 0; i--) {
-            if (sortedKeys[i] <= execSec) {
-              matched = sortedKeys[i];
-              break;
-            }
-          }
-        }
-        const barTime = matched as UTCTimestamp;
-        const bucket = tradeByBarTs.get(matched) ?? [];
-        bucket.push(tr);
-        tradeByBarTs.set(matched, bucket);
-        const qtyNum = toNum(tr.quantity);
-        const pxNum = toNum(tr.execution_price);
-        markers.push({
-          time: barTime,
-          position: tr.side === "BUY" ? "belowBar" : "aboveBar",
-          color: tr.side === "BUY" ? "#10b981" : "#ef4444",
-          shape: tr.side === "BUY" ? "arrowUp" : "arrowDown",
-          text: `${tr.side === "BUY" ? "B" : "S"} ${qtyNum}@₹${pxNum.toFixed(0)}`,
-          size: 1,
-        });
-      }
-      markers.sort((a, b) => Number(a.time) - Number(b.time));
-    }
-
-    return {
-      sortedKeys,
-      candles,
-      closeLines,
-      volumes,
-      ema20Series,
-      ema50Series,
-      ema100Series,
-      ema200Series,
-      sma20Series,
-      sma50Series,
-      sma200Series,
-      bbUpperSeries,
-      bbMiddleSeries,
-      bbLowerSeries,
-      rsiSeries,
-      macdSeries,
-      macdSigSeries,
-      macdHistSeries,
-      markers,
-      tradeByBarTs,
+  const dataSignature = useMemo(
+    () => computeChartSignature(bars, indicators, trades),
+    [bars, indicators, trades]
+  );
+  const normalizedCacheRef = useRef<{
+    signature: string;
+    value: NormalizedChartData;
+  } | null>(null);
+  if (
+    normalizedCacheRef.current === null ||
+    normalizedCacheRef.current.signature !== dataSignature
+  ) {
+    normalizedCacheRef.current = {
+      signature: dataSignature,
+      value: buildChartData(bars, indicators, trades),
     };
-  }, [bars, indicators, trades]);
+  }
+  const normalized = normalizedCacheRef.current.value;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -656,17 +748,21 @@ export function PriceChart({
     });
 
     chart.subscribeClick((param) => {
-      if (drawingLineMode && param.point && onAddHorizontalLine) {
+      if (
+        drawingLineModeRef.current &&
+        param.point &&
+        onAddHorizontalLineRef.current
+      ) {
         const clickedPrice = mainSeries.coordinateToPrice(param.point.y);
         if (clickedPrice !== null && Number.isFinite(clickedPrice) && clickedPrice > 0) {
-          onAddHorizontalLine(Number(clickedPrice.toFixed(2)));
+          onAddHorizontalLineRef.current(Number(clickedPrice.toFixed(2)));
           return;
         }
       }
-      if (onSelectTrade && param.time) {
+      if (onSelectTradeRef.current && param.time) {
         const bucket = normalized.tradeByBarTs.get(Number(param.time));
         if (bucket && bucket.length > 0) {
-          onSelectTrade(bucket[0]);
+          onSelectTradeRef.current(bucket[0]);
         }
       }
     });
@@ -707,9 +803,6 @@ export function PriceChart({
     showMacd,
     positionLevels,
     horizontalLines,
-    drawingLineMode,
-    onAddHorizontalLine,
-    onSelectTrade,
     theme,
     height,
   ]);
@@ -736,7 +829,7 @@ export function PriceChart({
               C{" "}
               <span
                 className={
-                  legend.close >= legend.open ? "text-emerald-400" : "text-rose-400"
+                  legend.close >= legend.open ? "text-bull" : "text-bear"
                 }
               >
                 {formatINR(legend.close)}
@@ -746,25 +839,25 @@ export function PriceChart({
               Vol <span className="text-ink-primary">{legend.volume.toLocaleString("en-IN")}</span>
             </span>
             {showEma20 && legend.ema20 !== undefined && (
-              <span className="text-sky-400">E20 {legend.ema20.toFixed(1)}</span>
+              <span className="text-sky-700 dark:text-sky-400">E20 {legend.ema20.toFixed(1)}</span>
             )}
             {showEma50 && legend.ema50 !== undefined && (
-              <span className="text-amber-400">E50 {legend.ema50.toFixed(1)}</span>
+              <span className="text-warn">E50 {legend.ema50.toFixed(1)}</span>
             )}
             {showEma100 && legend.ema100 !== undefined && (
-              <span className="text-purple-400">E100 {legend.ema100.toFixed(1)}</span>
+              <span className="text-purple-700 dark:text-purple-400">E100 {legend.ema100.toFixed(1)}</span>
             )}
             {showEma200 && legend.ema200 !== undefined && (
-              <span className="text-pink-400">E200 {legend.ema200.toFixed(1)}</span>
+              <span className="text-pink-700 dark:text-pink-400">E200 {legend.ema200.toFixed(1)}</span>
             )}
             {showSma20 && legend.sma20 !== undefined && (
-              <span className="text-cyan-400">S20 {legend.sma20.toFixed(1)}</span>
+              <span className="text-cyan-700 dark:text-cyan-400">S20 {legend.sma20.toFixed(1)}</span>
             )}
             {showSma50 && legend.sma50 !== undefined && (
-              <span className="text-yellow-400">S50 {legend.sma50.toFixed(1)}</span>
+              <span className="text-yellow-700 dark:text-yellow-400">S50 {legend.sma50.toFixed(1)}</span>
             )}
             {showSma200 && legend.sma200 !== undefined && (
-              <span className="text-rose-400">S200 {legend.sma200.toFixed(1)}</span>
+              <span className="text-bear">S200 {legend.sma200.toFixed(1)}</span>
             )}
           </div>
         )}
@@ -773,7 +866,7 @@ export function PriceChart({
 
       {showRsi && (
         <div className="relative w-full overflow-hidden rounded-lg border border-subtle bg-surface">
-          <div className="pointer-events-none absolute left-2.5 top-1 z-10 font-mono text-[10px] font-semibold text-purple-400">
+          <div className="pointer-events-none absolute left-2.5 top-1 z-10 font-mono text-[10px] font-semibold text-purple-700 dark:text-purple-400">
             RSI (14)
           </div>
           <div ref={rsiContainerRef} style={{ height: 112 }} className="w-full" />
@@ -782,7 +875,7 @@ export function PriceChart({
 
       {showMacd && (
         <div className="relative w-full overflow-hidden rounded-lg border border-subtle bg-surface">
-          <div className="pointer-events-none absolute left-2.5 top-1 z-10 font-mono text-[10px] font-semibold text-sky-400">
+          <div className="pointer-events-none absolute left-2.5 top-1 z-10 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-400">
             MACD (12, 26, 9)
           </div>
           <div ref={macdContainerRef} style={{ height: 116 }} className="w-full" />

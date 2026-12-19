@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -22,6 +22,7 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge, OrderStatusBadge } from "@/components/FreshnessBadge";
+import { HelpTip } from "@/components/HelpTip";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -163,6 +164,7 @@ function TradeDeskInner() {
   // Order Ticket State
   const [side, setSide] = useState<OrderSide>("BUY");
   const [segment, setSegment] = useState<Segment>("CNC");
+  const segmentTouchedRef = useRef(false);
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState<string>("10");
   const [limitPrice, setLimitPrice] = useState<string>("");
@@ -254,6 +256,7 @@ function TradeDeskInner() {
     const paramSym = searchParams.get("symbol");
     const paramExch = searchParams.get("exchange");
     const paramSide = searchParams.get("side");
+    const paramSegment = searchParams.get("segment");
     if (paramSym && paramSym.trim()) {
       setSelectedSymbol(paramSym.trim().toUpperCase());
     }
@@ -263,7 +266,22 @@ function TradeDeskInner() {
     if (paramSide === "BUY" || paramSide === "SELL") {
       setSide(paramSide);
     }
+    if (paramSegment === "CNC" || paramSegment === "MIS") {
+      segmentTouchedRef.current = true;
+      setSegment(paramSegment);
+    }
   }, [searchParams]);
+
+  // Default the delivery/intraday selector to the active portfolio's charge profile
+  // until the trader picks one manually (or a segment is passed via the URL).
+  useEffect(() => {
+    if (segmentTouchedRef.current) return;
+    if (activePortfolio?.charge_profile === "NSE_MIS") {
+      setSegment("MIS");
+    } else if (activePortfolio?.charge_profile === "NSE_CNC") {
+      setSegment("CNC");
+    }
+  }, [activePortfolio?.charge_profile]);
 
   useEffect(() => {
     setTimeframe(preferences.default_timeframe || "1d");
@@ -302,14 +320,30 @@ function TradeDeskInner() {
     void loadPortfolioSymbolContext();
   }, [loadPortfolioSymbolContext]);
 
+  const marketSeqRef = useRef(0);
+
   const loadMarketData = useCallback(async () => {
+    const seq = ++marketSeqRef.current;
+    const requestedSymbol = selectedSymbol.trim().toUpperCase();
     setMarketLoading(true);
     setMarketError(null);
+    // Never leave another symbol's quote/candles on screen while loading or on failure.
+    setQuote((prev) =>
+      prev && prev.symbol.toUpperCase() === requestedSymbol ? prev : null
+    );
+    setCandles((prev) =>
+      prev &&
+      prev.symbol.toUpperCase() === requestedSymbol &&
+      prev.timeframe === timeframe
+        ? prev
+        : null
+    );
     try {
       const [qData, cData] = await Promise.all([
         quantApi.getQuote(selectedSymbol, selectedExchange),
         quantApi.getCandles(selectedSymbol, timeframe, barsCount, selectedExchange),
       ]);
+      if (seq !== marketSeqRef.current) return;
       setQuote(qData);
       setCandles(cData);
 
@@ -319,9 +353,20 @@ function TradeDeskInner() {
         setStopPrice((prev) => prev || ltpVal.toFixed(2));
       }
     } catch (err) {
+      if (seq !== marketSeqRef.current) return;
       setMarketError(err);
+      setQuote((prev) =>
+        prev && prev.symbol.toUpperCase() === requestedSymbol ? prev : null
+      );
+      setCandles((prev) =>
+        prev &&
+        prev.symbol.toUpperCase() === requestedSymbol &&
+        prev.timeframe === timeframe
+          ? prev
+          : null
+      );
     } finally {
-      setMarketLoading(false);
+      if (seq === marketSeqRef.current) setMarketLoading(false);
     }
   }, [selectedSymbol, selectedExchange, timeframe, barsCount]);
 
@@ -498,12 +543,14 @@ function TradeDeskInner() {
   const rr = useMemo(
     () =>
       calculateRiskReward(
-        side,
+        // A SELL in this long-only simulator closes an existing holding, so the
+        // planned SL/target follow long-position semantics (SL below, target above).
+        side === "SELL" && activeHolding ? "BUY" : side,
         entryPriceRef,
         Number(plannedSl),
         Number(plannedTarget)
       ),
-    [side, entryPriceRef, plannedSl, plannedTarget]
+    [side, activeHolding, entryPriceRef, plannedSl, plannedTarget]
   );
 
   // Estimated realized net P&L for SELL preview
@@ -605,6 +652,8 @@ function TradeDeskInner() {
       plannedTarget: Number(plannedTarget) > 0 ? Number(plannedTarget) : null,
       referencePrice: ltp,
       maxFillPct: Number(maxFillPct),
+      // SELL orders always close a long holding here; skip short-side SL/target direction checks.
+      isClosingLong: side === "SELL",
     });
 
     if (!validation.valid) {
@@ -771,9 +820,12 @@ function TradeDeskInner() {
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-            Market / Limit
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label className="text-[11px] font-medium text-ink-secondary">
+              Market / Limit
+            </label>
+            <HelpTip topic="desk_order_type" />
+          </div>
           <div className="grid grid-cols-2 gap-2">
             {(["MARKET", "LIMIT"] as const).map((type) => (
               <button
@@ -794,9 +846,12 @@ function TradeDeskInner() {
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-            Delivery / Intraday
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label className="text-[11px] font-medium text-ink-secondary">
+              Delivery / Intraday
+            </label>
+            <HelpTip topic="desk_segment" />
+          </div>
           <div className="grid grid-cols-2 gap-2">
             {([
               ["CNC", "Delivery"],
@@ -805,7 +860,10 @@ function TradeDeskInner() {
               <button
                 key={value}
                 type="button"
-                onClick={() => setSegment(value)}
+                onClick={() => {
+                  segmentTouchedRef.current = true;
+                  setSegment(value);
+                }}
                 className={cn(
                   "rounded-md border py-1.5 text-[11px] font-semibold transition",
                   segment === value
@@ -838,9 +896,12 @@ function TradeDeskInner() {
         )}
 
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-            Quantity (Shares)
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label className="text-[11px] font-medium text-ink-secondary">
+              Quantity (Shares)
+            </label>
+            <HelpTip topic="desk_max_qty" />
+          </div>
           <input
             type="number"
             aria-label="Quantity in shares"
@@ -913,8 +974,8 @@ function TradeDeskInner() {
                         className={cn(
                           "num-mono font-semibold",
                           toNum(activeHolding.unrealized_pnl) >= 0
-                            ? "text-emerald-400"
-                            : "text-rose-400"
+                            ? "text-bull"
+                            : "text-bear"
                         )}
                       >
                         Unrealized: {formatSignedINR(activeHolding.unrealized_pnl)}
@@ -926,7 +987,7 @@ function TradeDeskInner() {
                         <span
                           className={cn(
                             "font-bold",
-                            estimatedSellPnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                            estimatedSellPnl >= 0 ? "text-bull" : "text-bear"
                           )}
                         >
                           {formatSignedINR(estimatedSellPnl)}
@@ -935,7 +996,7 @@ function TradeDeskInner() {
                     )}
                   </>
                 ) : (
-                  <div className="text-[11px] text-amber-300">
+                  <div className="text-[11px] text-warn">
                     You currently hold 0 shares of {selectedSymbol} in this portfolio.
                   </div>
                 )}
@@ -994,6 +1055,10 @@ function TradeDeskInner() {
 
         {/* Planned risk levels */}
         <div className="rounded-lg border border-subtle bg-elevated/60 p-2.5 space-y-2">
+          <div className="flex items-center gap-1 text-[10px] font-medium text-ink-muted">
+            <span>Planned Risk Levels</span>
+            <HelpTip topic="desk_risk_levels" />
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-[10px] text-ink-muted">
@@ -1025,15 +1090,18 @@ function TradeDeskInner() {
 
           {plannedSl && plannedTarget && (
             <div className="flex items-center justify-between rounded bg-canvas px-2 py-1 text-[11px] num-mono">
-              <span className="text-ink-muted">Planned Risk : Reward</span>
+              <span className="inline-flex items-center gap-1 text-ink-muted">
+                Planned Risk : Reward
+                <HelpTip topic="desk_rr_ratio" />
+              </span>
               <span
                 className={cn(
                   "font-bold",
                   rr.isValid && rr.ratio >= 2
-                    ? "text-emerald-400"
+                    ? "text-bull"
                     : rr.isValid
-                      ? "text-amber-400"
-                      : "text-rose-400"
+                      ? "text-warn"
+                      : "text-bear"
                 )}
               >
                 {rr.isValid ? `1 : ${rr.ratio}` : "Invalid SL/Target"}
@@ -1059,9 +1127,12 @@ function TradeDeskInner() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] text-ink-muted">
-              Liquidity Fill Cap %
-            </label>
+            <div className="mb-1 flex items-center gap-1">
+              <label className="text-[10px] text-ink-muted">
+                Liquidity Fill Cap %
+              </label>
+              <HelpTip topic="desk_fill_cap" />
+            </div>
             <input
               type="number"
               aria-label="Liquidity fill cap percent"
@@ -1105,7 +1176,7 @@ function TradeDeskInner() {
                     className={cn(
                       "rounded px-1.5 py-0.5 font-mono text-[10px] transition",
                       conviction >= lv
-                        ? "bg-amber-500/20 text-amber-400"
+                        ? "bg-amber-500/20 text-warn"
                         : "bg-canvas text-ink-muted"
                     )}
                   >
@@ -1170,7 +1241,7 @@ function TradeDeskInner() {
                     className={cn(
                       "rounded border px-1.5 py-0.5 text-[10px]",
                       active
-                        ? "border-rose-500/50 bg-rose-500/15 text-rose-300"
+                        ? "border-rose-500/50 bg-rose-500/15 text-bear"
                         : "border-subtle bg-canvas text-ink-muted"
                     )}
                   >
@@ -1187,7 +1258,7 @@ function TradeDeskInner() {
         {softRiskWarnings.length > 0 && !riskWarningsDismissed && (
           <div
             title={softRiskWarnings.join(" ")}
-            className="flex items-center justify-between gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-300"
+            className="flex items-center justify-between gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-warn"
           >
             <span className="truncate">
               Risk note: {softRiskWarnings[0]}
@@ -1239,7 +1310,7 @@ function TradeDeskInner() {
                 {formatINR(preview.gross_value)}
               </span>
               <span className="text-ink-muted">Fees</span>
-              <span className="text-right text-amber-400">
+              <span className="text-right text-warn">
                 {formatINR(estimatedFees)}
               </span>
               <span className="text-ink-muted">Net Cash Impact</span>
@@ -1249,7 +1320,7 @@ function TradeDeskInner() {
             </div>
           )}
           {previewError && (
-            <div className="mt-1 text-[10px] text-amber-400">{previewError}</div>
+            <div className="mt-1 text-[10px] text-warn">{previewError}</div>
           )}
         </div>
 
@@ -1258,7 +1329,7 @@ function TradeDeskInner() {
         {placedOrder && (
           <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-semibold text-emerald-300">
+              <span className="flex items-center gap-1.5 font-semibold text-bull">
                 <CheckCircle2 className="h-4 w-4" />
                 Virtual Order Accepted ({placedOrder.symbol})
               </span>
@@ -1367,7 +1438,10 @@ function TradeDeskInner() {
                   </span>
                 )}
                 {quote && (
-                  <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />
+                  <>
+                    <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />
+                    <HelpTip topic="desk_freshness" />
+                  </>
                 )}
                 <button
                   type="button"
@@ -1375,13 +1449,14 @@ function TradeDeskInner() {
                   className={cn(
                     "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition",
                     isSymbolPinned
-                      ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                      ? "border-emerald-500/50 bg-emerald-500/15 text-bull"
                       : "border-subtle bg-elevated text-ink-muted hover:border-brand/50 hover:text-brand"
                   )}
                 >
                   <Pin className="h-2.5 w-2.5" />
                   {isSymbolPinned ? "Pinned" : "Pin"}
                 </button>
+                <HelpTip topic="desk_pin_stock" />
                 <button
                   type="button"
                   onClick={() => void handleQuickAddToWatchlist()}
@@ -1390,12 +1465,13 @@ function TradeDeskInner() {
                   <BookmarkPlus className="h-2.5 w-2.5" />
                   Watchlist
                 </button>
+                <HelpTip topic="desk_watchlist_add" />
               </div>
               <p className="mt-0.5 truncate text-xs text-ink-secondary">
                 {quote?.company_name ?? "Loading company metadata..."}
               </p>
               {watchlistSavedMsg && (
-                <p className="mt-1 text-[10px] font-medium text-emerald-400">
+                <p className="mt-1 text-[10px] font-medium text-bull">
                   {watchlistSavedMsg}
                 </p>
               )}
@@ -1411,7 +1487,7 @@ function TradeDeskInner() {
                   <div
                     className={cn(
                       "num-mono text-xs font-semibold",
-                      toNum(quote.change) >= 0 ? "text-emerald-400" : "text-rose-400"
+                      toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
                     )}
                   >
                     {toNum(quote.change) >= 0 ? "+" : ""}
@@ -1482,10 +1558,10 @@ function TradeDeskInner() {
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2.5 text-[11px] num-mono">
             {latestInd ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-elevated px-2 py-0.5 text-sky-400">
+                <span className="rounded bg-elevated px-2 py-0.5 text-sky-700 dark:text-sky-400">
                   E20: {latestInd.ema20 ? toNum(latestInd.ema20).toFixed(1) : "—"}
                 </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-amber-400">
+                <span className="rounded bg-elevated px-2 py-0.5 text-warn">
                   E50: {latestInd.ema50 ? toNum(latestInd.ema50).toFixed(1) : "—"}
                 </span>
                 <span className="inline-flex items-center rounded bg-elevated px-2 py-0.5 text-ink-primary">
@@ -1509,22 +1585,25 @@ function TradeDeskInner() {
         <div className="panel p-3 space-y-2.5">
           {/* Row 1: Range Presets + Resolution Selector + Chart Mode */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap rounded border border-subtle bg-elevated p-0.5 text-[10px]">
-              {RANGE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset)}
-                  className={cn(
-                    "rounded px-2 py-0.5 font-mono font-semibold transition",
-                    activeRange === preset.id
-                      ? "bg-brand text-slate-950"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  )}
-                >
-                  {preset.id}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex flex-wrap rounded border border-subtle bg-elevated p-0.5 text-[10px]">
+                {RANGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset)}
+                    className={cn(
+                      "rounded px-2 py-0.5 font-mono font-semibold transition",
+                      activeRange === preset.id
+                        ? "bg-brand text-slate-950"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    )}
+                  >
+                    {preset.id}
+                  </button>
+                ))}
+              </div>
+              <HelpTip topic="desk_range_presets" />
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -1592,17 +1671,17 @@ function TradeDeskInner() {
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
             <div className="flex flex-wrap items-center gap-1">
               {[
-                { label: "EMA20", active: showEma20, toggle: () => setShowEma20((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-400" },
-                { label: "EMA50", active: showEma50, toggle: () => setShowEma50((v) => !v), cls: "border-amber-500/40 bg-amber-500/15 text-amber-400" },
-                { label: "EMA100", active: showEma100, toggle: () => setShowEma100((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-400" },
-                { label: "EMA200", active: showEma200, toggle: () => setShowEma200((v) => !v), cls: "border-pink-500/40 bg-pink-500/15 text-pink-400" },
-                { label: "SMA20", active: showSma20, toggle: () => setShowSma20((v) => !v), cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-400" },
-                { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-400" },
-                { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-rose-400" },
+                { label: "EMA20", active: showEma20, toggle: () => setShowEma20((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-400" },
+                { label: "EMA50", active: showEma50, toggle: () => setShowEma50((v) => !v), cls: "border-amber-500/40 bg-amber-500/15 text-warn" },
+                { label: "EMA100", active: showEma100, toggle: () => setShowEma100((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-400" },
+                { label: "EMA200", active: showEma200, toggle: () => setShowEma200((v) => !v), cls: "border-pink-500/40 bg-pink-500/15 text-pink-700 dark:text-pink-400" },
+                { label: "SMA20", active: showSma20, toggle: () => setShowSma20((v) => !v), cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400" },
+                { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-700 dark:text-yellow-400" },
+                { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-bear" },
                 { label: "BB(20)", active: showBollinger, toggle: () => setShowBollinger((v) => !v), cls: "border-slate-400/40 bg-slate-400/15 text-ink-primary" },
-                { label: "Vol", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400" },
-                { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-300" },
-                { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-300" },
+                { label: "Vol", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-bull" },
+                { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-300" },
+                { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300" },
               ].map((ind) => (
                 <button
                   key={ind.label}
@@ -1625,19 +1704,20 @@ function TradeDeskInner() {
                 className={cn(
                   "inline-flex items-center gap-1 rounded border px-2 py-0.5 font-medium transition",
                   drawingLineMode
-                    ? "border-amber-400 bg-amber-500/20 text-amber-300"
+                    ? "border-amber-400 bg-amber-500/20 text-warn"
                     : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
                 )}
               >
                 <Minus className="h-3 w-3" />
                 {drawingLineMode ? "Click Chart..." : "H-Line S/R"}
               </button>
+              <HelpTip topic="desk_sr_lines" />
               {symbolHLines.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearHLines}
                   title="Clear drawn support/resistance lines"
-                  className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-1.5 py-0.5 text-ink-muted hover:text-rose-400"
+                  className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-1.5 py-0.5 text-ink-muted hover:text-bear"
                 >
                   <Trash2 className="h-3 w-3" />
                   {symbolHLines.length}
@@ -1686,8 +1766,8 @@ function TradeDeskInner() {
                   className={cn(
                     "font-bold",
                     selectedTradeMarker.side === "BUY"
-                      ? "text-emerald-400"
-                      : "text-rose-400"
+                      ? "text-bull"
+                      : "text-bear"
                   )}
                 >
                   {selectedTradeMarker.side} {toNum(selectedTradeMarker.quantity)} {selectedTradeMarker.symbol}
@@ -1701,8 +1781,8 @@ function TradeDeskInner() {
                     className={cn(
                       "ml-2 num-mono font-bold",
                       toNum(selectedTradeMarker.realized_net_pnl) >= 0
-                        ? "text-emerald-400"
-                        : "text-rose-400"
+                        ? "text-bull"
+                        : "text-bear"
                     )}
                   >
                     Net P&L {formatSignedINR(selectedTradeMarker.realized_net_pnl)}
@@ -1731,13 +1811,16 @@ function TradeDeskInner() {
             </div>
             <div className="flex items-center gap-2">
               {openOrders.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleProcessResting()}
-                  className="rounded border border-brand/40 bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand/25"
-                >
-                  Trigger Limit/Stop Check
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleProcessResting()}
+                    className="rounded border border-brand/40 bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand/25"
+                  >
+                    Trigger Limit/Stop Check
+                  </button>
+                  <HelpTip topic="desk_trigger_orders" />
+                </>
               )}
               <Link href="/history" className="text-[11px] font-medium text-brand hover:underline">
                 Full Trade History →
@@ -1754,7 +1837,7 @@ function TradeDeskInner() {
                 >
                   <div>
                     <span className="font-mono font-bold text-ink-primary">{o.symbol}</span>{" "}
-                    <span className={o.side === "BUY" ? "text-emerald-400" : "text-rose-400"}>
+                    <span className={o.side === "BUY" ? "text-bull" : "text-bear"}>
                       {o.side} {toNum(o.quantity)}
                     </span>{" "}
                     <span className="text-ink-muted">
@@ -1766,7 +1849,7 @@ function TradeDeskInner() {
                   <button
                     type="button"
                     onClick={() => void handleCancelResting(o.id)}
-                    className="rounded border border-subtle bg-canvas px-2 py-0.5 text-[10px] text-rose-400 hover:border-rose-500/40"
+                    className="rounded border border-subtle bg-canvas px-2 py-0.5 text-[10px] text-bear hover:border-rose-500/40"
                   >
                     Cancel
                   </button>
@@ -1793,8 +1876,8 @@ function TradeDeskInner() {
                       className={cn(
                         "rounded px-1.5 py-0.5 font-mono text-[10px] font-bold",
                         tr.side === "BUY"
-                          ? "bg-emerald-500/15 text-emerald-400"
-                          : "bg-rose-500/15 text-rose-400"
+                          ? "bg-emerald-500/15 text-bull"
+                          : "bg-rose-500/15 text-bear"
                       )}
                     >
                       {tr.side}
@@ -1803,7 +1886,7 @@ function TradeDeskInner() {
                       {toNum(tr.quantity)} @ {formatINR(tr.execution_price)}
                     </span>
                     {tr.intended_holding_months && (
-                      <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-sky-400">
+                      <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-sky-700 dark:text-sky-400">
                         {tr.intended_holding_months}m
                       </span>
                     )}
@@ -1813,7 +1896,7 @@ function TradeDeskInner() {
                       <div
                         className={cn(
                           "font-semibold",
-                          toNum(tr.realized_net_pnl) >= 0 ? "text-emerald-400" : "text-rose-400"
+                          toNum(tr.realized_net_pnl) >= 0 ? "text-bull" : "text-bear"
                         )}
                       >
                         {formatSignedINR(tr.realized_net_pnl)}

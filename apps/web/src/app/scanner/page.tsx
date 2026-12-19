@@ -6,6 +6,7 @@ import { Bell, Bookmark, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST, formatINR, formatPct, toNum } from "@/lib/format";
@@ -246,8 +247,9 @@ export default function ScannerAlertsPage() {
         <section className="space-y-3 xl:col-span-8">
           <div className="panel p-3.5 text-xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold uppercase tracking-wider text-ink-secondary">
+              <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-ink-secondary">
                 Scanner Conditions
+                <HelpTip topic="scanner_presets" />
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -282,9 +284,12 @@ export default function ScannerAlertsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-[10px] text-ink-muted">
-                NSE Universe Symbols
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-[10px] text-ink-muted">
+                  NSE Universe Symbols
+                </label>
+                <HelpTip topic="scanner_universe" />
+              </div>
               <input
                 type="text"
                 aria-label="NSE universe symbols"
@@ -296,9 +301,12 @@ export default function ScannerAlertsPage() {
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  Timeframe
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">
+                    Timeframe
+                  </label>
+                  <HelpTip topic="scanner_timeframe" />
+                </div>
                 <select
                   aria-label="Scan timeframe"
                   value={timeframe}
@@ -326,9 +334,12 @@ export default function ScannerAlertsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  RSI Above
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">
+                    RSI Above
+                  </label>
+                  <HelpTip topic="scanner_rsi_above" />
+                </div>
                 <input
                   type="number"
                   aria-label="RSI above"
@@ -372,15 +383,18 @@ export default function ScannerAlertsPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={macdBullishOnly}
-                  onChange={(e) => setMacdBullishOnly(e.target.checked)}
-                  className="rounded border-subtle bg-elevated accent-brand"
-                />
-                MACD Bullish Cross / Positive Histogram Only
-              </label>
+              <span className="inline-flex items-center gap-1">
+                <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={macdBullishOnly}
+                    onChange={(e) => setMacdBullishOnly(e.target.checked)}
+                    className="rounded border-subtle bg-elevated accent-brand"
+                  />
+                  MACD Bullish Cross / Positive Histogram Only
+                </label>
+                <HelpTip topic="scanner_macd" />
+              </span>
 
               <button
                 type="button"
@@ -397,8 +411,9 @@ export default function ScannerAlertsPage() {
           {/* Scanner Hits Table */}
           <div className="panel overflow-hidden p-3.5">
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
+              <h2 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                 Scanner Results ({hits.length})
+                <HelpTip topic="scanner_results" />
               </h2>
               <span className="text-[10px] text-ink-muted">
                 Click any ticker to trade in Desk
@@ -444,7 +459,7 @@ export default function ScannerAlertsPage() {
                             <div
                               className={cn(
                                 "text-[10px]",
-                                chg >= 0 ? "text-emerald-400" : "text-rose-400"
+                                chg >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatPct(chg)}
@@ -454,10 +469,10 @@ export default function ScannerAlertsPage() {
                             {hit.rsi14 ? toNum(hit.rsi14).toFixed(1) : "—"}
                           </td>
                           <td className="num-mono py-2 px-2 text-right text-[11px]">
-                            <div className="text-sky-400">
+                            <div className="text-sky-700 dark:text-sky-400">
                               {hit.ema20 ? toNum(hit.ema20).toFixed(1) : "—"}
                             </div>
-                            <div className="text-amber-400">
+                            <div className="text-warn">
                               {hit.ema50 ? toNum(hit.ema50).toFixed(1) : "—"}
                             </div>
                           </td>
@@ -504,6 +519,7 @@ export default function ScannerAlertsPage() {
               <h2 className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink-secondary">
                 <Bookmark className="h-3.5 w-3.5 text-brand" />
                 Watchlists
+                <HelpTip topic="scanner_watchlist_add" />
               </h2>
               {watchlists.length > 0 && (
                 <select
@@ -606,7 +622,7 @@ export default function ScannerAlertsPage() {
                                 sym
                               )
                             }
-                            className="text-ink-muted hover:text-rose-400"
+                            className="text-ink-muted hover:text-bear"
                             title="Remove"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -624,17 +640,20 @@ export default function ScannerAlertsPage() {
           <div className="panel p-3.5 text-xs space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink-secondary">
-                <Bell className="h-3.5 w-3.5 text-amber-400" />
+                <Bell className="h-3.5 w-3.5 text-warn" />
                 Price & RSI Alerts
               </h2>
-              <button
-                type="button"
-                onClick={() => void handleEvaluateAlerts()}
-                disabled={savingMeta || alerts.length === 0}
-                className="rounded border border-subtle bg-elevated px-2 py-0.5 text-[10px] hover:border-brand/50 disabled:opacity-50"
-              >
-                Check Now
-              </button>
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void handleEvaluateAlerts()}
+                  disabled={savingMeta || alerts.length === 0}
+                  className="rounded border border-subtle bg-elevated px-2 py-0.5 text-[10px] hover:border-brand/50 disabled:opacity-50"
+                >
+                  Check Now
+                </button>
+                <HelpTip topic="scanner_alerts_check" />
+              </span>
             </div>
 
             <form onSubmit={handleCreateAlert} className="space-y-2">
@@ -657,19 +676,22 @@ export default function ScannerAlertsPage() {
                   <option value="NSE">NSE</option>
                   <option value="BSE">BSE</option>
                 </select>
-                <select
-                  aria-label="Alert condition"
-                  value={alertCondition}
-                  onChange={(e) =>
-                    setAlertCondition(e.target.value as AlertCondition)
-                  }
-                  className="input-terminal px-2 py-1.5"
-                >
-                  <option value="ABOVE">Price &gt;=</option>
-                  <option value="BELOW">Price &lt;=</option>
-                  <option value="RSI_BELOW">RSI &lt;=</option>
-                  <option value="RSI_ABOVE">RSI &gt;=</option>
-                </select>
+                <div className="flex min-w-0 items-center gap-1">
+                  <select
+                    aria-label="Alert condition"
+                    value={alertCondition}
+                    onChange={(e) =>
+                      setAlertCondition(e.target.value as AlertCondition)
+                    }
+                    className="input-terminal min-w-0 flex-1 px-2 py-1.5"
+                  >
+                    <option value="ABOVE">Price &gt;=</option>
+                    <option value="BELOW">Price &lt;=</option>
+                    <option value="RSI_BELOW">RSI &lt;=</option>
+                    <option value="RSI_ABOVE">RSI &gt;=</option>
+                  </select>
+                  <HelpTip topic="scanner_alert_condition" />
+                </div>
               </div>
               <div className="flex gap-1.5">
                 <input
@@ -719,13 +741,13 @@ export default function ScannerAlertsPage() {
                           {al.condition} {toNum(al.threshold)}
                         </span>
                         {isTriggered && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] text-amber-300">
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] text-warn">
                             TRIGGERED
                           </span>
                         )}
                       </div>
                       {al.triggered_at && (
-                        <div className="text-[10px] text-amber-300/80">
+                        <div className="text-[10px] text-warn/80">
                           Triggered: {formatDateTimeIST(al.triggered_at)}
                         </div>
                       )}
@@ -736,7 +758,7 @@ export default function ScannerAlertsPage() {
                     <button
                       type="button"
                       onClick={() => void handleDeleteAlert(al.id)}
-                      className="text-ink-muted hover:text-rose-400"
+                      className="text-ink-muted hover:text-bear"
                       title="Delete alert"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

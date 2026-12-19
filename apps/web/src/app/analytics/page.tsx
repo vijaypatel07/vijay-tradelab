@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { EquityCurveChart } from "@/components/LightweightChart";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -156,6 +157,7 @@ export default function AnalyticsAIPage() {
             <Download className="h-3.5 w-3.5" />
             Export CSV
           </button>
+          <HelpTip topic="analytics_export_csv" />
           <button
             type="button"
             onClick={() => window.print()}
@@ -164,6 +166,7 @@ export default function AnalyticsAIPage() {
             <Printer className="h-3.5 w-3.5" />
             Print Tear Sheet
           </button>
+          <HelpTip topic="analytics_print_tear_sheet" />
         </div>
       </div>
 
@@ -197,7 +200,7 @@ export default function AnalyticsAIPage() {
                 <div
                   className={cn(
                     "num-mono mt-1 text-base font-bold",
-                    toNum(m.expectancy) >= 0 ? "text-emerald-400" : "text-rose-400"
+                    toNum(m.expectancy) >= 0 ? "text-bull" : "text-bear"
                   )}
                 >
                   {formatSignedINR(m.expectancy)}
@@ -235,7 +238,7 @@ export default function AnalyticsAIPage() {
                 <div className="flex items-center text-[10px] text-ink-muted">
                   Max Drawdown <ExplainBadge topic="max_drawdown" />
                 </div>
-                <div className="num-mono mt-1 text-base font-bold text-rose-400">
+                <div className="num-mono mt-1 text-base font-bold text-bear">
                   -{toNum(m.max_drawdown_pct).toFixed(2)}%
                 </div>
                 <div className="num-mono text-[10px] text-ink-muted">
@@ -244,8 +247,10 @@ export default function AnalyticsAIPage() {
               </div>
 
               <div className="panel p-3">
-                <div className="text-[10px] text-ink-muted">Loss Streak / Fees</div>
-                <div className="num-mono mt-1 text-base font-bold text-amber-400">
+                <div className="flex items-center text-[10px] text-ink-muted">
+                  Loss Streak / Fees <HelpTip topic="analytics_loss_streak_fees" />
+                </div>
+                <div className="num-mono mt-1 text-base font-bold text-warn">
                   {analytics.consecutive_losses} / {analytics.max_consecutive_losses}
                 </div>
                 <div className="num-mono text-[10px] text-ink-muted">
@@ -257,8 +262,9 @@ export default function AnalyticsAIPage() {
             {/* Equity Curve & Sector Exposure */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="panel p-3.5 lg:col-span-7">
-                <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                <h2 className="mb-2 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Portfolio Equity Progression
+                  <HelpTip topic="analytics_equity_curve" />
                 </h2>
                 <EquityCurveChart
                   points={analytics.equity_curve}
@@ -269,8 +275,9 @@ export default function AnalyticsAIPage() {
 
               <div className="panel p-3.5 lg:col-span-5">
                 <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                  <h2 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                     Sector Concentration Guard
+                    <HelpTip topic="analytics_sector_guard" />
                   </h2>
                   <span className="font-mono text-[10px] text-ink-muted">
                     Cap: {sectorCapPct.toFixed(0)}%
@@ -295,7 +302,7 @@ export default function AnalyticsAIPage() {
                             <span
                               className={cn(
                                 "num-mono font-semibold",
-                                breached ? "text-amber-400" : "text-ink-secondary"
+                                breached ? "text-warn" : "text-ink-secondary"
                               )}
                             >
                               {pct.toFixed(1)}% {breached ? "(Over Cap)" : ""}
@@ -321,8 +328,9 @@ export default function AnalyticsAIPage() {
             {/* Strategy Attribution & Mistake Cost Breakdown */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="panel p-3.5">
-                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Strategy Attribution
+                  <HelpTip topic="analytics_strategy_attribution" />
                 </h2>
                 {analytics.strategy_attribution.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -364,7 +372,7 @@ export default function AnalyticsAIPage() {
                             <td
                               className={cn(
                                 "num-mono py-2 pl-2 text-right font-semibold",
-                                netPnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                netPnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(netPnl)}
@@ -378,8 +386,9 @@ export default function AnalyticsAIPage() {
               </div>
 
               <div className="panel p-3.5">
-                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Behavioral Mistake Cost Breakdown
+                  <HelpTip topic="analytics_mistake_cost" />
                 </h2>
                 {analytics.mistake_cost_breakdown.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -412,7 +421,7 @@ export default function AnalyticsAIPage() {
                             <td
                               className={cn(
                                 "num-mono py-2 pl-2 text-right font-semibold",
-                                pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                pnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(pnl)}
@@ -429,8 +438,9 @@ export default function AnalyticsAIPage() {
             {/* Stock-Wise & Day-of-Week Breakdowns */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="panel p-3.5">
-                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Stock-Wise Attribution
+                  <HelpTip topic="analytics_stock_attribution" />
                 </h2>
                 {!analytics.stock_attribution || analytics.stock_attribution.length === 0 ? (
                   <div className="py-6 text-center text-xs text-ink-muted">
@@ -461,7 +471,7 @@ export default function AnalyticsAIPage() {
                             <td
                               className={cn(
                                 "num-mono py-2 pl-2 text-right font-semibold",
-                                row.net_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                row.net_pnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(row.net_pnl)}
@@ -475,8 +485,9 @@ export default function AnalyticsAIPage() {
               </div>
 
               <div className="panel p-3.5">
-                <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                <h2 className="mb-2.5 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
                   Day-of-Week Exit Performance (IST)
+                  <HelpTip topic="analytics_weekday_attribution" />
                 </h2>
                 {!analytics.day_of_week_attribution ||
                 analytics.day_of_week_attribution.length === 0 ? (
@@ -499,7 +510,7 @@ export default function AnalyticsAIPage() {
                         <span
                           className={cn(
                             "num-mono font-semibold",
-                            row.net_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                            row.net_pnl >= 0 ? "text-bull" : "text-bear"
                           )}
                         >
                           {formatSignedINR(row.net_pnl)}
@@ -521,7 +532,7 @@ export default function AnalyticsAIPage() {
                   </h2>
                   <ExplainBadge topic="grounded_ai" />
                 </div>
-                <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-bull">
                   DB-GROUNDED · CITES REAL IDS · ZERO ADVICE
                 </span>
               </div>
@@ -531,6 +542,7 @@ export default function AnalyticsAIPage() {
                   <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-brand">
                     <Sparkles className="h-3.5 w-3.5" />
                     Automated Portfolio Diagnostics
+                    <HelpTip topic="analytics_diagnostics" />
                   </div>
                   <ul className="list-disc space-y-1 pl-5 text-ink-secondary">
                     {analytics.ai_insights.map((line, i) => (
@@ -540,7 +552,11 @@ export default function AnalyticsAIPage() {
                 </div>
               )}
 
-              <div className="no-print flex flex-wrap gap-1.5">
+              <div className="no-print flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+                  Suggested
+                  <HelpTip topic="analytics_ai_prompts" />
+                </span>
                 {SUGGESTED_QUESTIONS.map((q) => (
                   <button
                     key={q}
@@ -578,6 +594,7 @@ export default function AnalyticsAIPage() {
                   <Send className="h-3.5 w-3.5" />
                   {asking ? "Analyzing..." : "Ask"}
                 </button>
+                <HelpTip topic="analytics_ai_ask" />
               </form>
 
               <ErrorBanner error={aiError} />
@@ -593,8 +610,11 @@ export default function AnalyticsAIPage() {
                         <span className="font-semibold text-ink-primary">
                           Q: {item.q}
                         </span>
-                        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-brand">
-                          {item.res.grounded_mode}
+                        <span className="inline-flex items-center gap-1">
+                          <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-brand">
+                            {item.res.grounded_mode}
+                          </span>
+                          <HelpTip topic="analytics_grounded_mode" />
                         </span>
                       </div>
                       <pre className="whitespace-pre-wrap font-sans leading-relaxed text-ink-secondary">

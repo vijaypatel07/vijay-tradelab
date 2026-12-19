@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
+import { HelpTip } from "@/components/HelpTip";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -82,13 +83,21 @@ function DedicatedChartInner() {
 
   const { activePortfolioId, preferences } = useWorkspace();
 
+  // Match the highlighted range preset to the saved default timeframe so the
+  // toolbar and the loaded candles always agree ("1d" maps to the 1Y preset).
+  const preferredTimeframe = preferences.default_timeframe || "1d";
+  const initialPreset =
+    (preferredTimeframe === "1d"
+      ? RANGE_PRESETS.find((p) => p.id === "1Y")
+      : RANGE_PRESETS.find((p) => p.timeframe === preferredTimeframe)) ??
+    RANGE_PRESETS.find((p) => p.id === "1Y") ??
+    RANGE_PRESETS[0];
+
   const [symbol, setSymbol] = useState<string>(initialSymbol);
   const [exchange, setExchange] = useState<Exchange>(initialExchange);
-  const [activeRange, setActiveRange] = useState<RangePresetId | null>("1Y");
-  const [timeframe, setTimeframe] = useState<ChartTimeframe>(
-    preferences.default_timeframe || "1d"
-  );
-  const [barsCount, setBarsCount] = useState<number>(260);
+  const [activeRange, setActiveRange] = useState<RangePresetId | null>(initialPreset.id);
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>(initialPreset.timeframe);
+  const [barsCount, setBarsCount] = useState<number>(initialPreset.bars);
   const [chartType, setChartType] = useState<"candlestick" | "line" | "area">(
     "candlestick"
   );
@@ -177,20 +186,48 @@ function DedicatedChartInner() {
     persistHLines(next);
   }
 
+  const loadSeqRef = useRef(0);
+
   const loadChartData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const requestedSymbol = symbol.trim().toUpperCase();
     setLoading(true);
     setError(null);
+    // Never show another symbol's (or timeframe's) quote/candles while the new
+    // request is in flight or when it fails.
+    setQuote((prev) =>
+      prev && prev.symbol.toUpperCase() === requestedSymbol ? prev : null
+    );
+    setCandles((prev) =>
+      prev &&
+      prev.symbol.toUpperCase() === requestedSymbol &&
+      prev.timeframe === timeframe
+        ? prev
+        : null
+    );
     try {
       const [qData, cData] = await Promise.all([
         quantApi.getQuote(symbol, exchange),
         quantApi.getCandles(symbol, timeframe, barsCount, exchange),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setQuote(qData);
       setCandles(cData);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err);
+      setQuote((prev) =>
+        prev && prev.symbol.toUpperCase() === requestedSymbol ? prev : null
+      );
+      setCandles((prev) =>
+        prev &&
+        prev.symbol.toUpperCase() === requestedSymbol &&
+        prev.timeframe === timeframe
+          ? prev
+          : null
+      );
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [symbol, exchange, timeframe, barsCount]);
 
@@ -331,8 +368,9 @@ function DedicatedChartInner() {
                 <BookmarkPlus className="h-3 w-3" />
                 + Watchlist
               </button>
+              <HelpTip topic="chart_watchlist_add" />
               {wlNotice && (
-                <span className="text-[11px] font-medium text-emerald-400">{wlNotice}</span>
+                <span className="text-[11px] font-medium text-bull">{wlNotice}</span>
               )}
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
@@ -349,7 +387,7 @@ function DedicatedChartInner() {
                 <div
                   className={cn(
                     "num-mono text-xs font-semibold",
-                    toNum(quote.change) >= 0 ? "text-emerald-400" : "text-rose-400"
+                    toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
                   )}
                 >
                   {toNum(quote.change) >= 0 ? "+" : ""}
@@ -371,6 +409,7 @@ function DedicatedChartInner() {
               >
                 SELL
               </Link>
+              <HelpTip topic="chart_trade_shortcut" />
               <button
                 type="button"
                 onClick={() => void loadChartData()}
@@ -387,8 +426,11 @@ function DedicatedChartInner() {
         {/* Ranges + Indicators Telemetry */}
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-subtle pt-3 md:grid-cols-3">
           <div>
-            <div className="flex justify-between text-[10px] text-ink-muted num-mono">
-              <span>Day L: {dayLow > 0 ? formatINR(dayLow) : "—"}</span>
+            <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
+              <span className="inline-flex items-center gap-1">
+                <span>Day L: {dayLow > 0 ? formatINR(dayLow) : "—"}</span>
+                <HelpTip topic="chart_day_range" />
+              </span>
               <span>Day H: {dayHigh > 0 ? formatINR(dayHigh) : "—"}</span>
             </div>
             <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
@@ -400,8 +442,11 @@ function DedicatedChartInner() {
           </div>
 
           <div>
-            <div className="flex justify-between text-[10px] text-ink-muted num-mono">
-              <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
+            <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
+              <span className="inline-flex items-center gap-1">
+                <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
+                <HelpTip topic="chart_52w_range" />
+              </span>
               <span>52W H: {w52High > 0 ? formatINR(w52High) : "—"}</span>
             </div>
             <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
@@ -415,10 +460,10 @@ function DedicatedChartInner() {
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] num-mono">
             {latestInd && (
               <>
-                <span className="rounded bg-elevated px-2 py-0.5 text-sky-400">
+                <span className="rounded bg-elevated px-2 py-0.5 text-sky-700 dark:text-sky-400">
                   E20: {latestInd.ema20 ? toNum(latestInd.ema20).toFixed(1) : "—"}
                 </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-amber-400">
+                <span className="rounded bg-elevated px-2 py-0.5 text-warn">
                   E50: {latestInd.ema50 ? toNum(latestInd.ema50).toFixed(1) : "—"}
                 </span>
                 <span className="inline-flex items-center rounded bg-elevated px-2 py-0.5 text-ink-primary">
@@ -430,6 +475,7 @@ function DedicatedChartInner() {
                 </span>
               </>
             )}
+            <HelpTip topic="chart_ma_chips" />
           </div>
         </div>
       </div>
@@ -437,26 +483,29 @@ function DedicatedChartInner() {
       {/* Main Full-Width Interactive Chart Panel */}
       <div className="panel p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex flex-wrap rounded border border-subtle bg-elevated p-0.5 text-[11px]">
-            {RANGE_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setActiveRange(p.id);
-                  setTimeframe(p.timeframe);
-                  setBarsCount(p.bars);
-                }}
-                className={cn(
-                  "rounded px-2.5 py-0.5 font-mono font-semibold transition",
-                  activeRange === p.id
-                    ? "bg-brand text-slate-950"
-                    : "text-ink-secondary hover:text-ink-primary"
-                )}
-              >
-                {p.id}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex flex-wrap rounded border border-subtle bg-elevated p-0.5 text-[11px]">
+              {RANGE_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveRange(p.id);
+                    setTimeframe(p.timeframe);
+                    setBarsCount(p.bars);
+                  }}
+                  className={cn(
+                    "rounded px-2.5 py-0.5 font-mono font-semibold transition",
+                    activeRange === p.id
+                      ? "bg-brand text-slate-950"
+                      : "text-ink-secondary hover:text-ink-primary"
+                  )}
+                >
+                  {p.id}
+                </button>
+              ))}
+            </div>
+            <HelpTip topic="chart_range_presets" />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -478,6 +527,7 @@ function DedicatedChartInner() {
               <option value="1wk">1W</option>
               <option value="1mo">1M</option>
             </select>
+            <HelpTip topic="chart_candle_timeframe" />
 
             <div className="inline-flex rounded border border-subtle bg-elevated p-0.5">
               <button
@@ -514,6 +564,7 @@ function DedicatedChartInner() {
                 <TrendingUp className="h-3.5 w-3.5" />
               </button>
             </div>
+            <HelpTip topic="chart_annotations" />
           </div>
         </div>
 
@@ -521,17 +572,17 @@ function DedicatedChartInner() {
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex flex-wrap items-center gap-1">
             {[
-              { label: "EMA20", active: showEma20, toggle: () => setShowEma20((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-400" },
-              { label: "EMA50", active: showEma50, toggle: () => setShowEma50((v) => !v), cls: "border-amber-500/40 bg-amber-500/15 text-amber-400" },
-              { label: "EMA100", active: showEma100, toggle: () => setShowEma100((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-400" },
-              { label: "EMA200", active: showEma200, toggle: () => setShowEma200((v) => !v), cls: "border-pink-500/40 bg-pink-500/15 text-pink-400" },
-              { label: "SMA20", active: showSma20, toggle: () => setShowSma20((v) => !v), cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-400" },
-              { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-400" },
-              { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-rose-400" },
+              { label: "EMA20", active: showEma20, toggle: () => setShowEma20((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-400" },
+              { label: "EMA50", active: showEma50, toggle: () => setShowEma50((v) => !v), cls: "border-amber-500/40 bg-amber-500/15 text-warn" },
+              { label: "EMA100", active: showEma100, toggle: () => setShowEma100((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-400" },
+              { label: "EMA200", active: showEma200, toggle: () => setShowEma200((v) => !v), cls: "border-pink-500/40 bg-pink-500/15 text-pink-700 dark:text-pink-400" },
+              { label: "SMA20", active: showSma20, toggle: () => setShowSma20((v) => !v), cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400" },
+              { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-700 dark:text-yellow-400" },
+              { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-bear" },
               { label: "BB(20)", active: showBollinger, toggle: () => setShowBollinger((v) => !v), cls: "border-slate-400/40 bg-slate-400/15 text-ink-primary" },
-              { label: "Volume", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400" },
-              { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-300" },
-              { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-300" },
+              { label: "Volume", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-bull" },
+              { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-300" },
+              { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300" },
             ].map((ind) => (
               <button
                 key={ind.label}
@@ -545,6 +596,7 @@ function DedicatedChartInner() {
                 {ind.label}
               </button>
             ))}
+            <HelpTip topic="chart_indicator_toggles" />
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -554,18 +606,19 @@ function DedicatedChartInner() {
               className={cn(
                 "inline-flex items-center gap-1 rounded border px-2.5 py-0.5 font-medium",
                 drawingLineMode
-                  ? "border-amber-400 bg-amber-500/20 text-amber-300"
+                  ? "border-amber-400 bg-amber-500/20 text-warn"
                   : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
               )}
             >
               <Minus className="h-3 w-3" />
               {drawingLineMode ? "Click Price to Draw S/R" : "Draw S/R H-Line"}
             </button>
+            <HelpTip topic="chart_saved_sr_lines" />
             {symbolHLines.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearHLines}
-                className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-rose-400 hover:border-rose-500/40"
+                className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-bear hover:border-rose-500/40"
               >
                 <Trash2 className="h-3 w-3" /> Clear {symbolHLines.length}
               </button>
@@ -609,7 +662,7 @@ function DedicatedChartInner() {
               <span
                 className={cn(
                   "font-bold",
-                  selectedTradeMarker.side === "BUY" ? "text-emerald-400" : "text-rose-400"
+                  selectedTradeMarker.side === "BUY" ? "text-bull" : "text-bear"
                 )}
               >
                 {selectedTradeMarker.side} {toNum(selectedTradeMarker.quantity)} {selectedTradeMarker.symbol}
@@ -626,8 +679,8 @@ function DedicatedChartInner() {
                   className={cn(
                     "ml-2 num-mono font-bold",
                     toNum(selectedTradeMarker.realized_net_pnl) >= 0
-                      ? "text-emerald-400"
-                      : "text-rose-400"
+                      ? "text-bull"
+                      : "text-bear"
                   )}
                 >
                   {formatSignedINR(selectedTradeMarker.realized_net_pnl)} (
@@ -651,8 +704,11 @@ function DedicatedChartInner() {
         <div className="panel p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="font-bold text-ink-primary">
-                Your Active Holding in {symbolHolding.symbol}:
+              <span className="inline-flex items-center gap-1">
+                <span className="font-bold text-ink-primary">
+                  Your Active Holding in {symbolHolding.symbol}:
+                </span>
+                <HelpTip topic="chart_active_holding" />
               </span>{" "}
               <span className="num-mono">
                 {toNum(symbolHolding.quantity)} shares @ Avg {formatINR(symbolHolding.avg_entry_price)}
@@ -671,7 +727,7 @@ function DedicatedChartInner() {
               <span
                 className={cn(
                   "num-mono font-bold",
-                  toNum(symbolHolding.unrealized_pnl) >= 0 ? "text-emerald-400" : "text-rose-400"
+                  toNum(symbolHolding.unrealized_pnl) >= 0 ? "text-bull" : "text-bear"
                 )}
               >
                 {formatSignedINR(symbolHolding.unrealized_pnl)} ({formatPct(symbolHolding.unrealized_pct)})

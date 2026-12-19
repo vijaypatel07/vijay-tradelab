@@ -354,7 +354,7 @@ export function GlobalStockSearch({
                         {item.exchange}
                       </span>
                       {item.index_universe && (
-                        <span className="hidden shrink-0 rounded border border-subtle px-1.5 py-0.5 text-[9px] text-sky-400 sm:inline-block">
+                        <span className="hidden shrink-0 rounded border border-subtle px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-400 sm:inline-block">
                           {item.index_universe}
                         </span>
                       )}
@@ -383,7 +383,7 @@ export function GlobalStockSearch({
                         <button
                           type="button"
                           onClick={() => handleSelect(item, "desk")}
-                          className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/25 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-bull hover:bg-emerald-500/25 whitespace-nowrap"
                         >
                           <CandlestickChart className="h-3 w-3" />
                           Trade

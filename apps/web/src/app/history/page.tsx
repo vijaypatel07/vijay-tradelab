@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge, SideBadge } from "@/components/FreshnessBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -169,6 +170,7 @@ export default function TradeHistoryPage() {
             <Download className="h-3.5 w-3.5 text-brand" />
             Export CSV
           </button>
+          <HelpTip topic="history_export_csv" />
           <button
             type="button"
             onClick={() => window.print()}
@@ -177,6 +179,7 @@ export default function TradeHistoryPage() {
             <Printer className="h-3.5 w-3.5" />
             Print Report
           </button>
+          <HelpTip topic="history_print_report" />
           <button
             type="button"
             onClick={() => void loadHistory()}
@@ -265,11 +268,14 @@ export default function TradeHistoryPage() {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="panel p-3.5">
-              <div className="text-[11px] text-ink-muted">Total Net Gain / Loss</div>
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                Total Net Gain / Loss
+                <HelpTip topic="history_net_realized" />
+              </div>
               <div
                 className={cn(
                   "mt-1 num-mono text-xl font-bold",
-                  toNum(data.total_realized_pnl) >= 0 ? "text-emerald-400" : "text-rose-400"
+                  toNum(data.total_realized_pnl) >= 0 ? "text-bull" : "text-bear"
                 )}
               >
                 {formatSignedINR(data.total_realized_pnl)}
@@ -277,7 +283,7 @@ export default function TradeHistoryPage() {
               <div
                 className={cn(
                   "num-mono text-[11px] font-semibold",
-                  toNum(data.overall_return_pct) >= 0 ? "text-emerald-400" : "text-rose-400"
+                  toNum(data.overall_return_pct) >= 0 ? "text-bull" : "text-bear"
                 )}
               >
                 {formatPct(data.overall_return_pct)} overall closed return
@@ -285,8 +291,11 @@ export default function TradeHistoryPage() {
             </div>
 
             <div className="panel p-3.5">
-              <div className="text-[11px] text-ink-muted">Total Gross Profits</div>
-              <div className="mt-1 num-mono text-xl font-bold text-emerald-400">
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                Total Gross Profits
+                <HelpTip topic="history_gross_profits" />
+              </div>
+              <div className="mt-1 num-mono text-xl font-bold text-bull">
                 +{formatINR(data.total_gain_inr)}
               </div>
               <div className="text-[10px] text-ink-muted">
@@ -295,8 +304,11 @@ export default function TradeHistoryPage() {
             </div>
 
             <div className="panel p-3.5">
-              <div className="text-[11px] text-ink-muted">Total Losses</div>
-              <div className="mt-1 num-mono text-xl font-bold text-rose-400">
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                Total Losses
+                <HelpTip topic="history_total_losses" />
+              </div>
+              <div className="mt-1 num-mono text-xl font-bold text-bear">
                 -{formatINR(data.total_loss_inr)}
               </div>
               <div className="text-[10px] text-ink-muted">
@@ -305,7 +317,10 @@ export default function TradeHistoryPage() {
             </div>
 
             <div className="panel p-3.5">
-              <div className="text-[11px] text-ink-muted">Closed Exits &amp; Win Rate</div>
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                Closed Exits &amp; Win Rate
+                <HelpTip topic="history_win_rate" />
+              </div>
               <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                 {toNum(data.win_rate_pct).toFixed(1)}%
               </div>
@@ -315,11 +330,14 @@ export default function TradeHistoryPage() {
             </div>
 
             <div className="panel p-3.5">
-              <div className="text-[11px] text-ink-muted">Avg Holding &amp; Fees</div>
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                Avg Holding &amp; Fees
+                <HelpTip topic="history_avg_hold_fees" />
+              </div>
               <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
                 {toNum(data.avg_holding_days).toFixed(1)} days
               </div>
-              <div className="num-mono text-[10px] text-amber-400">
+              <div className="num-mono text-[10px] text-warn">
                 Fees: {formatINR(data.total_charges)}
               </div>
             </div>
@@ -347,6 +365,7 @@ export default function TradeHistoryPage() {
                 {tab.label}
               </button>
             ))}
+            <HelpTip topic="history_views" />
           </div>
 
           {/* Completed Closed Trades P&L Details */}
@@ -365,9 +384,19 @@ export default function TradeHistoryPage() {
                         <th className="py-2 px-2">Entry → Exit Date (IST)</th>
                         <th className="py-2 px-2">Holding Period</th>
                         <th className="py-2 px-2 text-right">Qty</th>
-                        <th className="py-2 px-2 text-right">Entry Price</th>
+                        <th className="py-2 px-2 text-right">
+                          <span className="inline-flex items-center gap-1">
+                            Entry Price
+                            <HelpTip topic="history_entry_price" />
+                          </span>
+                        </th>
                         <th className="py-2 px-2 text-right">Exit Price</th>
-                        <th className="py-2 px-2 text-right">Charges</th>
+                        <th className="py-2 px-2 text-right">
+                          <span className="inline-flex items-center gap-1">
+                            Charges
+                            <HelpTip topic="history_charges" />
+                          </span>
+                        </th>
                         <th className="py-2 px-2 text-right">% Gain / Loss</th>
                         <th className="py-2 pl-2 text-right">Total ₹ Gain / Loss</th>
                       </tr>
@@ -428,13 +457,13 @@ export default function TradeHistoryPage() {
                                 Val: {formatINR(t.exit_value)}
                               </div>
                             </td>
-                            <td className="py-2.5 px-2 text-right num-mono text-amber-400">
+                            <td className="py-2.5 px-2 text-right num-mono text-warn">
                               {formatINR(t.charges)}
                             </td>
                             <td
                               className={cn(
                                 "py-2.5 px-2 text-right num-mono font-bold",
-                                pct >= 0 ? "text-emerald-400" : "text-rose-400"
+                                pct >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatPct(pct)}
@@ -442,7 +471,7 @@ export default function TradeHistoryPage() {
                             <td
                               className={cn(
                                 "py-2.5 pl-2 text-right num-mono font-bold",
-                                netPnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                netPnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(netPnl)}
@@ -480,10 +509,20 @@ export default function TradeHistoryPage() {
                         <th className="py-2 px-2 text-right">Entry Price</th>
                         <th className="py-2 px-2 text-right">Exit / Fill Price</th>
                         <th className="py-2 px-2">Holding</th>
-                        <th className="py-2 px-2 text-right">Charges</th>
+                        <th className="py-2 px-2 text-right">
+                          <span className="inline-flex items-center gap-1">
+                            Charges
+                            <HelpTip topic="history_charges" />
+                          </span>
+                        </th>
                         <th className="py-2 px-2 text-right">% P&amp;L</th>
                         <th className="py-2 px-2 text-right">Net ₹ P&amp;L</th>
-                        <th className="py-2 pl-2 text-right">Provenance</th>
+                        <th className="py-2 pl-2 text-right">
+                          <span className="inline-flex items-center gap-1">
+                            Provenance
+                            <HelpTip topic="history_provenance" />
+                          </span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-subtle/70">
@@ -527,7 +566,7 @@ export default function TradeHistoryPage() {
                                 ? `Goal: ${t.intended_holding_months}m`
                                 : "Active"}
                           </td>
-                          <td className="py-2.5 px-2 text-right num-mono text-amber-400">
+                          <td className="py-2.5 px-2 text-right num-mono text-warn">
                             {formatINR(t.charges)}
                           </td>
                           <td
@@ -536,8 +575,8 @@ export default function TradeHistoryPage() {
                               t.side === "BUY"
                                 ? "text-ink-muted"
                                 : toNum(t.pnl_pct) >= 0
-                                  ? "text-emerald-400"
-                                  : "text-rose-400"
+                                  ? "text-bull"
+                                  : "text-bear"
                             )}
                           >
                             {t.side === "SELL" && t.pnl_pct !== null && t.pnl_pct !== undefined
@@ -550,8 +589,8 @@ export default function TradeHistoryPage() {
                               t.side === "BUY"
                                 ? "text-ink-muted"
                                 : toNum(t.realized_net_pnl) >= 0
-                                  ? "text-emerald-400"
-                                  : "text-rose-400"
+                                  ? "text-bull"
+                                  : "text-bear"
                             )}
                           >
                             {t.side === "SELL" ? formatSignedINR(t.realized_net_pnl) : "—"}
@@ -588,7 +627,12 @@ export default function TradeHistoryPage() {
                       <th className="py-2 px-2 text-right">Executions</th>
                       <th className="py-2 px-2 text-right">Buys / Sells</th>
                       <th className="py-2 px-2 text-right">Win / Loss Exits</th>
-                      <th className="py-2 px-2 text-right">Turnover</th>
+                      <th className="py-2 px-2 text-right">
+                        <span className="inline-flex items-center gap-1">
+                          Turnover
+                          <HelpTip topic="history_turnover" />
+                        </span>
+                      </th>
                       <th className="py-2 px-2 text-right">Total Charges</th>
                       <th className="py-2 pl-2 text-right">Realized Net P&amp;L</th>
                     </tr>
@@ -607,21 +651,21 @@ export default function TradeHistoryPage() {
                           {row.buy_trades} / {row.sell_trades}
                         </td>
                         <td className="py-2.5 px-2 text-right num-mono text-ink-secondary">
-                          <span className="text-emerald-400">{row.winning_exits}</span> /{" "}
-                          <span className="text-rose-400">{row.losing_exits}</span>
+                          <span className="text-bull">{row.winning_exits}</span> /{" "}
+                          <span className="text-bear">{row.losing_exits}</span>
                         </td>
                         <td className="py-2.5 px-2 text-right num-mono text-ink-primary">
                           {formatINR(row.total_turnover)}
                         </td>
-                        <td className="py-2.5 px-2 text-right num-mono text-amber-400">
+                        <td className="py-2.5 px-2 text-right num-mono text-warn">
                           {formatINR(row.total_charges)}
                         </td>
                         <td
                           className={cn(
                             "py-2.5 pl-2 text-right num-mono font-bold",
                             toNum(row.realized_net_pnl) >= 0
-                              ? "text-emerald-400"
-                              : "text-rose-400"
+                              ? "text-bull"
+                              : "text-bear"
                           )}
                         >
                           {formatSignedINR(row.realized_net_pnl)}

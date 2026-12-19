@@ -22,6 +22,7 @@ apps/web/out/
 apps/web/coverage/
 apps/web/playwright-report/
 apps/web/test-results/
+*.tsbuildinfo
 npm-debug.log*
 
 # Secrets & Environment

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -301,21 +302,22 @@ export default function SettingsPage() {
               className={cn(
                 "rounded border px-2 py-0.5 font-mono text-[10px] font-semibold",
                 accountSessionKind === "SUPABASE"
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-bull"
                   : accountSessionKind === "LOCAL_ACCOUNT"
                     ? "border-brand/40 bg-brand/10 text-brand"
-                    : "border-sky-500/40 bg-sky-500/10 text-sky-400"
+                    : "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400"
               )}
             >
               {accountSessionKind}
             </span>
+            <HelpTip topic="settings_session_mode" />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-subtle bg-elevated/50 p-3 text-xs">
           <div>
             <div className="flex items-center gap-2 font-semibold text-ink-primary">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 text-bull" />
               <span>{profile?.display_name ?? "Trader"}</span>
               {profile?.username && (
                 <span className="rounded bg-brand/15 px-1.5 py-0.5 font-mono text-[10px] text-brand">
@@ -342,6 +344,7 @@ export default function SettingsPage() {
               <Download className="h-3.5 w-3.5 text-brand" />
               {exportingData ? "Exporting..." : "Export Full Backup (JSON)"}
             </button>
+            <HelpTip topic="settings_export_backup" />
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
@@ -354,7 +357,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="inline-flex items-center gap-1.5 rounded border border-subtle bg-canvas px-3 py-1.5 text-xs text-ink-secondary hover:border-rose-500/50 hover:text-rose-400"
+                className="inline-flex items-center gap-1.5 rounded border border-subtle bg-canvas px-3 py-1.5 text-xs text-ink-secondary hover:border-rose-500/50 hover:text-bear"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Sign Out
@@ -395,7 +398,7 @@ export default function SettingsPage() {
                       className={cn(
                         "rounded border px-2 py-1 text-[11px] transition",
                         profile?.user_id === acc.user_id
-                          ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300 font-semibold"
+                          ? "border-emerald-500/50 bg-emerald-500/10 text-bull font-semibold"
                           : "border-subtle bg-canvas text-ink-secondary hover:border-brand/40"
                       )}
                       title={`Joined ${formatDateTimeIST(acc.created_at, { dateOnly: true })}`}
@@ -457,9 +460,9 @@ export default function SettingsPage() {
                 className="input-terminal px-3 py-2"
               />
             </div>
-            {authErr && <div className="text-[11px] text-rose-400">{authErr}</div>}
+            {authErr && <div className="text-[11px] text-bear">{authErr}</div>}
             {authMessage && (
-              <div className="text-[11px] text-emerald-400">{authMessage}</div>
+              <div className="text-[11px] text-bull">{authMessage}</div>
             )}
             <div className="flex gap-2">
               <button
@@ -500,9 +503,9 @@ export default function SettingsPage() {
           </div>
           <div className="flex items-center gap-2 text-[11px]">
             {prefsSaving ? (
-              <span className="font-mono text-amber-400">Syncing...</span>
+              <span className="font-mono text-warn">Syncing...</span>
             ) : prefsSavedAt ? (
-              <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="inline-flex items-center gap-1 text-bull">
                 <Check className="h-3.5 w-3.5" />
                 Saved to account
               </span>
@@ -515,6 +518,7 @@ export default function SettingsPage() {
               <RotateCcw className="h-3 w-3" />
               Reset Defaults
             </button>
+            <HelpTip topic="settings_reset_defaults" />
           </div>
         </div>
 
@@ -568,7 +572,10 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-ink-secondary">Theme & Tooltips</label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Theme & Tooltips</label>
+                <HelpTip topic="settings_explain_mode" />
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -599,9 +606,10 @@ export default function SettingsPage() {
           {/* Default Trading & Market Settings */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Preferred Market
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Preferred Market</label>
+                <HelpTip topic="settings_preferred_market" />
+              </div>
               <select
                 aria-label="Preferred market"
                 value={preferences.preferred_market}
@@ -619,9 +627,10 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Default Segment
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Default Segment</label>
+                <HelpTip topic="settings_default_segment" />
+              </div>
               <select
                 aria-label="Default segment"
                 value={preferences.default_charge_profile}
@@ -662,9 +671,10 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Default Slippage (bps)
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Default Slippage (bps)</label>
+                <HelpTip topic="settings_default_slippage" />
+              </div>
               <div className="flex gap-1.5">
                 <input
                   type="number"
@@ -676,22 +686,26 @@ export default function SettingsPage() {
                   onChange={(e) => setSlippageDraft(e.target.value)}
                   className="input-terminal num-mono flex-1 px-2.5 py-1.5"
                 />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  Save
-                </button>
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Save
+                  </button>
+                  <HelpTip topic="settings_save_profile" />
+                </span>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Default Order Type
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Default Order Type</label>
+                <HelpTip topic="settings_default_order_type" />
+              </div>
               <select
                 aria-label="Default order type"
                 value={preferences.default_order_type || "MARKET"}
@@ -710,9 +724,10 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Terminal Auto-Refresh
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Terminal Auto-Refresh</label>
+                <HelpTip topic="settings_auto_refresh" />
+              </div>
               <select
                 aria-label="Terminal auto-refresh interval"
                 value={String(preferences.data_refresh_seconds ?? 30)}
@@ -730,7 +745,7 @@ export default function SettingsPage() {
               </select>
             </div>
 
-            <div className="flex items-end">
+            <div className="flex items-end gap-1">
               <button
                 type="button"
                 onClick={() =>
@@ -741,17 +756,18 @@ export default function SettingsPage() {
                 className={cn(
                   "w-full rounded border px-3 py-1.5 text-xs font-medium",
                   (preferences.notifications_enabled ?? true)
-                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-bull"
                     : "border-subtle bg-elevated text-ink-muted"
                 )}
               >
                 Alerts &amp; Telemetry: {(preferences.notifications_enabled ?? true) ? "ON" : "OFF"}
               </button>
+              <HelpTip topic="settings_alerts_telemetry" />
             </div>
           </div>
 
           {saveConfirmMsg && (
-            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-300">
+            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-bull">
               {saveConfirmMsg}
             </div>
           )}
@@ -861,7 +877,10 @@ export default function SettingsPage() {
             {/* Pinned Stock Tabs */}
             <div className="rounded-lg border border-subtle bg-elevated/35 p-3 space-y-2 text-xs">
               <div className="font-semibold text-ink-primary">
-                Pinned Quick-Stock Desk Tabs
+                <span className="inline-flex items-center gap-1">
+                  Pinned Quick-Stock Desk Tabs
+                  <HelpTip topic="settings_pinned_tabs" />
+                </span>
               </div>
               <form onSubmit={handleAddPinnedSymbol} className="flex gap-1.5">
                 <input
@@ -894,7 +913,7 @@ export default function SettingsPage() {
                             preferences.pinned_symbol_tabs.filter((s) => s !== sym),
                         })
                       }
-                      className="text-ink-muted hover:text-rose-400"
+                      className="text-ink-muted hover:text-bear"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -1035,12 +1054,15 @@ export default function SettingsPage() {
       <div className="panel p-4">
         <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ink-secondary">
           <Server className="h-4 w-4 text-brand" />
-          Quant Engine Runtime Status
+          <span className="inline-flex items-center gap-1">
+            Quant Engine Runtime Status
+            <HelpTip topic="settings_engine_runtime" />
+          </span>
         </div>
         <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-4">
           <div className="rounded border border-subtle bg-elevated/50 p-3">
             <div className="text-[10px] text-ink-muted">Status</div>
-            <div className="mt-0.5 font-mono font-bold text-emerald-400">
+            <div className="mt-0.5 font-mono font-bold text-bull">
               {health?.status ?? "UNREACHABLE"}
             </div>
           </div>
@@ -1068,12 +1090,14 @@ export default function SettingsPage() {
 
       {/* Market Data Provider Health Cards */}
       <div className="panel p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
             Market Data Feed Priority
+            <HelpTip topic="settings_feed_priority" />
           </h2>
-          <span className="text-[10px] text-ink-muted">
+          <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
             Priority: Live Broker → Twelve Data → NSE public feed (daily)
+            <HelpTip topic="settings_freshness_tiers" />
           </span>
         </div>
 
@@ -1094,7 +1118,7 @@ export default function SettingsPage() {
                   className={cn(
                     "rounded border px-2 py-0.5 font-mono text-[10px] font-semibold",
                     p.configured
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-bull"
                       : "border-subtle bg-canvas text-ink-muted"
                   )}
                 >
@@ -1116,7 +1140,7 @@ export default function SettingsPage() {
         <div className="mt-3 rounded-lg border border-subtle bg-canvas p-3.5 text-xs space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
-              <Shield className="h-4 w-4 text-emerald-400" />
+              <Shield className="h-4 w-4 text-bull" />
               ₹0 Personal Broker Live Feed Setup (Server-Side Only)
             </div>
             <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[10px]">
@@ -1165,7 +1189,7 @@ export default function SettingsPage() {
               </li>
               <li>
                 Restart FastAPI and click Refresh Health above—quotes automatically
-                upgrade to <span className="text-emerald-400 font-semibold">LIVE</span>.
+                upgrade to <span className="text-bull font-semibold">LIVE</span>.
               </li>
             </ol>
           )}
@@ -1216,8 +1240,11 @@ export default function SettingsPage() {
         <div className="panel border-amber-500/30 p-4 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-bold uppercase tracking-wider text-amber-400">
-                Reset Virtual Portfolio Capital ({activePortfolio.name})
+              <h2 className="font-bold uppercase tracking-wider text-warn">
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  Reset Virtual Portfolio Capital ({activePortfolio.name})
+                  <HelpTip topic="settings_reset_portfolio" />
+                </span>
               </h2>
               <p className="text-[11px] text-ink-muted">
                 Restores virtual cash balance and clears open positions while keeping 100% of
@@ -1229,7 +1256,7 @@ export default function SettingsPage() {
           <ErrorBanner error={resetErr} />
 
           {resetResultMsg && (
-            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-bull">
               {resetResultMsg}
             </div>
           )}
@@ -1255,7 +1282,7 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={resetBusy || resetConfirmText.trim().toUpperCase() !== "RESET"}
-              className="rounded border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 font-semibold text-rose-300 hover:bg-rose-500/25 disabled:opacity-40"
+              className="rounded border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 font-semibold text-bear hover:bg-rose-500/25 disabled:opacity-40"
             >
               {resetBusy ? "Resetting..." : "Confirm Virtual Reset"}
             </button>

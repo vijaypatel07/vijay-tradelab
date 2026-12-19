@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { LogIn, LogOut, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST } from "@/lib/format";
@@ -152,6 +153,7 @@ export function AuthModal({
             <h2 className="flex items-center gap-2 text-sm font-bold text-ink-primary">
               <Users className="h-4 w-4 text-brand" />
               Trader Accounts & Dedicated Workspaces
+              <HelpTip topic="auth_account_modes" />
             </h2>
             <p className="text-[11px] text-ink-muted">
               Each account isolates its own virtual funds, orders, journals & saved tab
@@ -188,7 +190,7 @@ export function AuthModal({
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2.5 py-1 text-[11px] text-ink-secondary hover:border-rose-500/50 hover:text-rose-400"
+                className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2.5 py-1 text-[11px] text-ink-secondary hover:border-rose-500/50 hover:text-bear"
               >
                 <LogOut className="h-3 w-3" />
                 Sign Out
@@ -272,8 +274,8 @@ export function AuthModal({
               />
             </div>
 
-            {err && <div className="text-[11px] text-rose-400">{err}</div>}
-            {msg && <div className="text-[11px] text-emerald-400">{msg}</div>}
+            {err && <div className="text-[11px] text-bear">{err}</div>}
+            {msg && <div className="text-[11px] text-bull">{msg}</div>}
 
             <button
               type="submit"
@@ -292,7 +294,7 @@ export function AuthModal({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-ink-secondary">
-                  Username <span className="text-rose-400">*</span>
+                  Username <span className="text-bear">*</span>
                 </label>
                 <input
                   type="text"
@@ -307,7 +309,7 @@ export function AuthModal({
               </div>
               <div>
                 <label className="mb-1 block text-ink-secondary">
-                  Display Name <span className="text-rose-400">*</span>
+                  Display Name <span className="text-bear">*</span>
                 </label>
                 <input
                   type="text"
@@ -336,7 +338,7 @@ export function AuthModal({
               </div>
               <div>
                 <label className="mb-1 block text-ink-secondary">
-                  Password (min 6 chars) <span className="text-rose-400">*</span>
+                  Password (min 6 chars) <span className="text-bear">*</span>
                 </label>
                 <input
                   type="password"
@@ -351,9 +353,12 @@ export function AuthModal({
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-ink-secondary">
-                  Starter Capital (₹)
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="min-w-0 leading-tight text-ink-secondary">
+                    Starter Capital (₹)
+                  </label>
+                  <HelpTip topic="auth_starter_capital" />
+                </div>
                 <input
                   type="number"
                   min={1000}
@@ -364,7 +369,9 @@ export function AuthModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-ink-secondary">Market</label>
+                <label className="mb-1 flex min-h-[18px] items-center leading-tight text-ink-secondary">
+                  Market
+                </label>
                 <select
                   value={preferredMarket}
                   onChange={(e) =>
@@ -378,9 +385,12 @@ export function AuthModal({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-ink-secondary">
-                  Default Segment
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="min-w-0 leading-tight text-ink-secondary">
+                    Default Segment
+                  </label>
+                  <HelpTip topic="settings_default_segment" />
+                </div>
                 <select
                   value={chargeProfile}
                   onChange={(e) =>
@@ -395,16 +405,19 @@ export function AuthModal({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded border border-subtle bg-elevated/50 p-2 text-[11px] text-ink-muted">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-              <span>
-                Automatically provisions an isolated virtual paper portfolio, PBKDF2
-                password lock, and personal saved tab layout.
-              </span>
+            <div className="flex items-center gap-1.5">
+              <div className="flex flex-1 items-center gap-2 rounded border border-subtle bg-elevated/50 p-2 text-[11px] text-ink-muted">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-bull" />
+                <span>
+                  Automatically provisions an isolated virtual paper portfolio, PBKDF2
+                  password lock, and personal saved tab layout.
+                </span>
+              </div>
+              <HelpTip topic="auth_local_security" />
             </div>
 
             {err && (
-              <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-300">
+              <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-bear">
                 {err}
               </div>
             )}
@@ -477,7 +490,7 @@ export function AuthModal({
               </div>
 
               {err && (
-                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-300">
+                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-bear">
                   {err}
                 </div>
               )}

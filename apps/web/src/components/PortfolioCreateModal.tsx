@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { HelpTip } from "@/components/HelpTip";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import type { ChargeProfile, Exchange } from "@/types/api";
 
@@ -132,9 +133,12 @@ export function PortfolioCreateModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block font-medium text-ink-secondary">
-                Initial Capital (₹)
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="font-medium leading-tight text-ink-secondary">
+                  Initial Capital (₹)
+                </label>
+                <HelpTip topic="portfolio_initial_capital" />
+              </div>
               <input
                 type="number"
                 aria-label="Initial capital in Indian rupees"
@@ -148,9 +152,12 @@ export function PortfolioCreateModal({
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-ink-secondary">
-                Exchange
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="font-medium leading-tight text-ink-secondary">
+                  Exchange
+                </label>
+                <HelpTip topic="portfolio_exchange" />
+              </div>
               <select
                 aria-label="Preferred exchange"
                 value={market}
@@ -164,9 +171,12 @@ export function PortfolioCreateModal({
           </div>
 
           <div>
-            <label className="mb-1 block font-medium text-ink-secondary">
-              Default Charge Profile
-            </label>
+            <div className="mb-1 flex items-center gap-1">
+              <label className="font-medium leading-tight text-ink-secondary">
+                Default Charge Profile
+              </label>
+              <HelpTip topic="settings_default_segment" />
+            </div>
             <select
               aria-label="Fee profile"
               value={chargeProfile}
@@ -181,9 +191,12 @@ export function PortfolioCreateModal({
 
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                Max Risk/Trade %
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
+                  Max Risk/Trade %
+                </label>
+                <HelpTip topic="portfolio_max_risk_trade" />
+              </div>
               <input
                 type="number"
                 aria-label="Maximum risk per trade percent"
@@ -196,9 +209,12 @@ export function PortfolioCreateModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                Daily Loss Cap %
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
+                  Daily Loss Cap %
+                </label>
+                <HelpTip topic="portfolio_daily_loss_cap" />
+              </div>
               <input
                 type="number"
                 aria-label="Daily loss limit percent"
@@ -211,9 +227,12 @@ export function PortfolioCreateModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                Sector Cap %
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="min-w-0 text-[11px] font-medium leading-tight text-ink-secondary">
+                  Sector Cap %
+                </label>
+                <HelpTip topic="portfolio_sector_cap" />
+              </div>
               <input
                 type="number"
                 aria-label="Maximum sector exposure percent"
@@ -228,7 +247,7 @@ export function PortfolioCreateModal({
           </div>
 
           {error && (
-            <div className="rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-rose-400">
+            <div className="rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-bear">
               {error}
             </div>
           )}

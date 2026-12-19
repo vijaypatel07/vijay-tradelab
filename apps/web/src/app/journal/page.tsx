@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { SideBadge } from "@/components/FreshnessBadge";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -441,7 +442,7 @@ export default function JournalPlaybookPage() {
       <ErrorBanner error={error} onRetry={loadData} />
 
       {notice && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+        <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-bull">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4" />
             {notice}
@@ -461,24 +462,33 @@ export default function JournalPlaybookPage() {
               <div className="num-mono mt-0.5 text-base font-bold">{journalStats.count}</div>
             </div>
             <div className="panel p-3">
-              <div className="text-[11px] text-ink-muted">Logged Net P&L</div>
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                <span>Logged Net P&L</span>
+                <HelpTip topic="journal_net_pnl" />
+              </div>
               <div
                 className={cn(
                   "num-mono mt-0.5 text-base font-bold",
-                  journalStats.totalPnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                  journalStats.totalPnl >= 0 ? "text-bull" : "text-bear"
                 )}
               >
                 {formatSignedINR(journalStats.totalPnl)}
               </div>
             </div>
             <div className="panel p-3">
-              <div className="text-[11px] text-ink-muted">Avg Conviction</div>
-              <div className="num-mono mt-0.5 text-base font-bold text-amber-400">
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                <span>Avg Conviction</span>
+                <HelpTip topic="journal_avg_conviction" />
+              </div>
+              <div className="num-mono mt-0.5 text-base font-bold text-warn">
                 {journalStats.avgConv.toFixed(1)} / 5
               </div>
             </div>
             <div className="panel p-3">
-              <div className="text-[11px] text-ink-muted">Dominant Emotion</div>
+              <div className="flex items-center gap-1 text-[11px] text-ink-muted">
+                <span>Dominant Emotion</span>
+                <HelpTip topic="journal_dominant_emotion" />
+              </div>
               <div className="mt-0.5 text-base font-bold text-ink-primary">
                 {journalStats.topEmotion}
               </div>
@@ -565,6 +575,7 @@ export default function JournalPlaybookPage() {
                   Calendar
                 </button>
               </div>
+              <HelpTip topic="journal_views" />
               <button
                 type="button"
                 onClick={handleExportCsv}
@@ -573,6 +584,7 @@ export default function JournalPlaybookPage() {
                 <Download className="h-3.5 w-3.5" />
                 Export CSV
               </button>
+              <HelpTip topic="journal_export_csv" />
               <button
                 type="button"
                 onClick={() => setNewEntryOpen(true)}
@@ -687,7 +699,7 @@ export default function JournalPlaybookPage() {
                               <div
                                 className={cn(
                                   "truncate text-[10px] font-bold",
-                                  pnlVal >= 0 ? "text-emerald-400" : "text-rose-400"
+                                  pnlVal >= 0 ? "text-bull" : "text-bear"
                                 )}
                               >
                                 {formatSignedINR(pnlVal)}
@@ -726,8 +738,8 @@ export default function JournalPlaybookPage() {
                                     className={cn(
                                       "num-mono font-bold",
                                       toNum(entry.realized_net_pnl) >= 0
-                                        ? "text-emerald-400"
-                                        : "text-rose-400"
+                                        ? "text-bull"
+                                        : "text-bear"
                                     )}
                                   >
                                     {formatSignedINR(entry.realized_net_pnl)}
@@ -820,7 +832,7 @@ export default function JournalPlaybookPage() {
                             {hasPnl ? (
                               <span
                                 className={
-                                  pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                  pnl >= 0 ? "text-bull" : "text-bear"
                                 }
                               >
                                 {formatSignedINR(pnl)}
@@ -837,7 +849,7 @@ export default function JournalPlaybookPage() {
                               {(entry.mistake_tags ?? []).slice(0, 2).map((tag) => (
                                 <span
                                   key={tag}
-                                  className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] text-rose-300"
+                                  className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] text-bear"
                                 >
                                   {tag}
                                 </span>
@@ -905,9 +917,12 @@ export default function JournalPlaybookPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-ink-secondary">
-                    Target R:R
-                  </label>
+                  <div className="mb-1 flex items-center gap-1">
+                    <label className="block text-[11px] text-ink-secondary">
+                      Target R:R
+                    </label>
+                    <HelpTip topic="journal_playbook_rr" />
+                  </div>
                   <input
                     type="number"
                     step="0.5"
@@ -935,9 +950,12 @@ export default function JournalPlaybookPage() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-ink-secondary">
-                  Entry / Stop / Exit Rules
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="block text-ink-secondary">
+                    Entry / Stop / Exit Rules
+                  </label>
+                  <HelpTip topic="journal_playbook_rules" />
+                </div>
                 <textarea
                   rows={5}
                   value={stratRules}
@@ -1040,8 +1058,8 @@ export default function JournalPlaybookPage() {
                   className={cn(
                     "font-bold",
                     toNum(selectedEntry.realized_net_pnl) >= 0
-                      ? "text-emerald-400"
-                      : "text-rose-400"
+                      ? "text-bull"
+                      : "text-bear"
                   )}
                 >
                   {selectedEntry.realized_net_pnl !== null &&
@@ -1076,9 +1094,12 @@ export default function JournalPlaybookPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 flex items-center gap-1 font-medium text-ink-secondary">
-                    <Clock className="h-3 w-3 text-brand" /> Horizon (Months)
-                  </label>
+                  <div className="mb-1 flex items-center gap-1">
+                    <label className="flex items-center gap-1 font-medium text-ink-secondary">
+                      <Clock className="h-3 w-3 text-brand" /> Horizon (Months)
+                    </label>
+                    <HelpTip topic="journal_horizon" />
+                  </div>
                   <input
                     type="number"
                     min="1"
@@ -1160,7 +1181,10 @@ export default function JournalPlaybookPage() {
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="font-medium text-ink-secondary">Conviction Rating</span>
+                <div className="flex items-center gap-1">
+                  <span className="font-medium text-ink-secondary">Conviction Rating</span>
+                  <HelpTip topic="journal_conviction" />
+                </div>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
@@ -1173,7 +1197,7 @@ export default function JournalPlaybookPage() {
                         className={cn(
                           "h-4 w-4",
                           star <= drawerConviction
-                            ? "fill-amber-400 text-amber-400"
+                            ? "fill-amber-400 text-warn"
                             : "text-ink-muted"
                         )}
                       />
@@ -1183,9 +1207,12 @@ export default function JournalPlaybookPage() {
               </div>
 
               <div>
-                <label className="mb-1 block font-medium text-ink-secondary">
-                  Emotional State
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="block font-medium text-ink-secondary">
+                    Emotional State
+                  </label>
+                  <HelpTip topic="journal_emotion" />
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {EMOTIONS.map((emo) => (
                     <button
@@ -1219,9 +1246,12 @@ export default function JournalPlaybookPage() {
               </div>
 
               <div>
-                <label className="mb-1 flex items-center gap-1 font-medium text-ink-secondary">
-                  <Tag className="h-3.5 w-3.5" /> Mistake / Execution Tags
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="flex items-center gap-1 font-medium text-ink-secondary">
+                    <Tag className="h-3.5 w-3.5" /> Mistake / Execution Tags
+                  </label>
+                  <HelpTip topic="journal_mistake_tags" />
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {COMMON_MISTAKE_TAGS.map((tag) => {
                     const active = drawerTags.includes(tag);
@@ -1240,8 +1270,8 @@ export default function JournalPlaybookPage() {
                           "rounded border px-2 py-0.5 text-[10px]",
                           active
                             ? tag === "A+ Execution"
-                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                              : "border-rose-500/50 bg-rose-500/15 text-rose-300"
+                              ? "border-emerald-500/50 bg-emerald-500/15 text-bull"
+                              : "border-rose-500/50 bg-rose-500/15 text-bear"
                             : "border-subtle bg-elevated text-ink-muted"
                         )}
                       >
@@ -1278,10 +1308,13 @@ export default function JournalPlaybookPage() {
               {/* Screenshot Attachments */}
               <div className="rounded-lg border border-subtle bg-elevated/40 p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-medium text-ink-secondary">
-                    <ImagePlus className="h-3.5 w-3.5 text-brand" />
-                    Chart Screenshot Metadata
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-1.5 font-medium text-ink-secondary">
+                      <ImagePlus className="h-3.5 w-3.5 text-brand" />
+                      Chart Screenshot Metadata
+                    </span>
+                    <HelpTip topic="journal_screenshot_metadata" />
+                  </div>
                   {isSupabaseConfigured() && (
                     <label className="cursor-pointer rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand/20">
                       {uploadingFile ? "Uploading..." : "Upload to Storage"}
@@ -1329,7 +1362,7 @@ export default function JournalPlaybookPage() {
                               prev.filter((_, i) => i !== idx)
                             )
                           }
-                          className="text-rose-400 hover:underline"
+                          className="text-bear hover:underline"
                         >
                           Remove
                         </button>
@@ -1354,6 +1387,7 @@ export default function JournalPlaybookPage() {
                 >
                   {savingDrawer ? "Saving..." : "Save Reflection"}
                 </button>
+                <HelpTip topic="journal_save_reflection" />
               </div>
             </form>
           </div>
@@ -1365,7 +1399,10 @@ export default function JournalPlaybookPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
           <div className="panel w-full max-w-md p-5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between border-b border-subtle pb-2.5">
-              <h3 className="text-sm font-semibold">Log Manual Journal Entry</h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-semibold">Log Manual Journal Entry</h3>
+                <HelpTip topic="journal_manual_entry" />
+              </div>
               <button type="button" onClick={() => setNewEntryOpen(false)}>
                 <X className="h-4 w-4 text-ink-muted" />
               </button>

@@ -1,5 +1,15 @@
 # Changes in this version
 
+## Contextual help tooltips
+- Added a small, subtle `(?)` help icon across pages, dialogs, and workspace controls.
+  Hovering, clicking, or keyboard-focusing the icon opens a short explanation popover;
+  it closes on outside click, Escape, or the close button.
+- Popovers render in a portal with viewport-aware positioning, so they are not clipped
+  by charts, tables, drawers, or modals and flip/clamp cleanly on mobile.
+- Existing Beginner Explain Mode badges now share the same popover implementation and
+  accessibility behavior. Help copy lives in `apps/web/src/lib/helpContent.ts`.
+- Added tests for positioning, copy integrity, trigger markup, and topic/nesting checks.
+
 ## Fixed: "Market Data Unavailable" for stocks
 - Root cause: with no broker key set, the only quote source was NSE's public website,
   which blocks scripted requests with HTTP 403. Any stock NSE refused showed an error.

@@ -13,6 +13,7 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
+import { HelpTip } from "@/components/HelpTip";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -117,9 +118,10 @@ export default function MarketsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="flex items-center gap-2 text-base font-bold text-ink-primary">
+          <h1 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink-primary">
             <Globe2 className="h-4 w-4 text-brand" />
-            Indian Market Overview (NSE / BSE)
+            <span>Indian Market Overview (NSE / BSE)</span>
+            <HelpTip topic="markets_indices" />
           </h1>
           <p className="text-[11px] text-ink-muted">
             Live &amp; delayed benchmark indices, NSE trading session status, liquid movers, and sector screener
@@ -142,13 +144,16 @@ export default function MarketsPage() {
           <Activity
             className={cn(
               "h-4 w-4",
-              overview?.market_status.is_open ? "text-emerald-400" : "text-amber-400"
+              overview?.market_status.is_open ? "text-bull" : "text-warn"
             )}
           />
           <div>
-            <div className="font-semibold text-ink-primary">
-              NSE Session: {overview?.market_status.status ?? "CHECKING"} (
-              {overview?.market_status.session_window ?? "09:15–15:30 IST"})
+            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink-primary">
+              <span>
+                NSE Session: {overview?.market_status.status ?? "CHECKING"} (
+                {overview?.market_status.session_window ?? "09:15–15:30 IST"})
+              </span>
+              <HelpTip topic="markets_session_status" />
             </div>
             <div className="text-[11px] text-ink-muted">
               {overview?.market_status.reason ?? "Checking exchange market hours (Asia/Kolkata)..."}
@@ -202,7 +207,7 @@ export default function MarketsPage() {
                     <div
                       className={cn(
                         "num-mono text-xs font-semibold",
-                        pct >= 0 ? "text-emerald-400" : "text-rose-400"
+                        pct >= 0 ? "text-bull" : "text-bear"
                       )}
                     >
                       {toNum(idx.change) >= 0 ? "+" : ""}
@@ -210,7 +215,7 @@ export default function MarketsPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-3 text-xs text-amber-300">
+                  <div className="mt-3 text-xs text-warn">
                     {idx.error || "Feed temporarily unavailable"}
                   </div>
                 )}
@@ -224,9 +229,10 @@ export default function MarketsPage() {
       {overview && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="panel p-4">
-            <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
+            <h2 className="mb-3 flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-bull">
               <TrendingUp className="h-4 w-4" />
               Liquid NIFTY Movers · Gainers
+              <HelpTip topic="markets_movers" />
             </h2>
             {gainers.length === 0 ? (
               <p className="text-xs text-ink-muted">
@@ -248,7 +254,7 @@ export default function MarketsPage() {
                       <div className="font-semibold text-ink-primary">
                         {formatINR(q.last_price)}
                       </div>
-                      <div className="font-semibold text-emerald-400">
+                      <div className="font-semibold text-bull">
                         {formatPct(q.change_pct)}
                       </div>
                     </div>
@@ -259,7 +265,7 @@ export default function MarketsPage() {
           </div>
 
           <div className="panel p-4">
-            <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-400">
+            <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-bear">
               <TrendingDown className="h-4 w-4" />
               Liquid NIFTY Movers · Decliners
             </h2>
@@ -283,7 +289,7 @@ export default function MarketsPage() {
                       <div className="font-semibold text-ink-primary">
                         {formatINR(q.last_price)}
                       </div>
-                      <div className="font-semibold text-rose-400">
+                      <div className="font-semibold text-bear">
                         {formatPct(q.change_pct)}
                       </div>
                     </div>
@@ -298,8 +304,9 @@ export default function MarketsPage() {
       {/* Sector Explorer */}
       <div className="panel p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
+          <h2 className="flex flex-wrap items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-primary">
             NSE Sector Explorer (150+ Stocks)
+            <HelpTip topic="markets_sector_explorer" />
           </h2>
           {sectorLoading && (
             <span className="text-[11px] text-brand">Fetching sector quotes...</span>
@@ -357,7 +364,7 @@ export default function MarketsPage() {
                     <td
                       className={cn(
                         "py-2 px-2 text-right num-mono font-semibold",
-                        q && toNum(q.change_pct) >= 0 ? "text-emerald-400" : "text-rose-400"
+                        q && toNum(q.change_pct) >= 0 ? "text-bull" : "text-bear"
                       )}
                     >
                       {q ? formatPct(q.change_pct) : "—"}

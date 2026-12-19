@@ -16,12 +16,12 @@ export function FreshnessBadge({
   const styles: Record<FreshnessTier, { dot: string; box: string; label: string }> = {
     LIVE: {
       dot: "bg-emerald-500 animate-pulse",
-      box: "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
+      box: "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull",
       label: "LIVE",
     },
     DELAYED: {
       dot: "bg-amber-500",
-      box: "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
+      box: "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-warn",
       label: "DELAYED",
     },
     EOD_HISTORICAL: {
@@ -55,15 +55,15 @@ export function FreshnessBadge({
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   const map: Record<OrderStatus, string> = {
     FILLED:
-      "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
+      "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull",
     PARTIAL:
-      "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
+      "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-warn",
     OPEN:
       "border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-300",
     CANCELLED:
       "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
     REJECTED:
-      "border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300",
+      "border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-bear",
   };
   return (
     <span
@@ -83,8 +83,8 @@ export function SideBadge({ side }: { side: OrderSide }) {
       className={cn(
         "inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase",
         side === "BUY"
-          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-          : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-bull"
+          : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-bear"
       )}
     >
       {side}
@@ -95,7 +95,7 @@ export function SideBadge({ side }: { side: OrderSide }) {
 export function SegmentBadge({ segment }: { segment: Segment }) {
   const map: Record<Segment, string> = {
     CNC: "bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70",
-    MIS: "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70",
+    MIS: "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-warn dark:border-amber-800/70",
     RAW: "bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800/70",
   };
   return (

@@ -37,6 +37,7 @@ import { AuthModal } from "@/components/AuthModal";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
+import { HelpTip } from "@/components/HelpTip";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
@@ -52,7 +53,6 @@ const TAB_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   holdings: Layers,
   history: History,
   watchlist: Star,
-  portfolio: Briefcase,
   journal: BookOpen,
   backtest: FlaskConical,
   scanner: Radar,
@@ -228,9 +228,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 className={cn(
                   "hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition 2xl:inline-flex",
                   marketStatus.status === "OPEN"
-                    ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
                     : marketStatus.status === "PRE_OPEN"
-                      ? "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
+                      ? "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-warn"
                       : "border-subtle bg-elevated/80 text-ink-muted"
                 )}
               >
@@ -290,8 +290,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "num-mono font-semibold",
                     Number(benchmarkQuote.change_pct) >= 0
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
+                      ? "text-emerald-600 dark:text-bull"
+                      : "text-rose-600 dark:text-bear"
                   )}
                 >
                   {formatPct(benchmarkQuote.change_pct)}
@@ -303,12 +303,16 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             {activePortfolio && (
               <Link
                 href="/holdings"
-                title={`Available Cash: ₹${Number(activePortfolio.cash_balance).toLocaleString("en-IN")}`}
-                className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700 transition hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 xl:inline-flex"
+                title={`Available Cash: ₹${Number(
+                  activePortfolio.available_cash ?? activePortfolio.cash_balance
+                ).toLocaleString("en-IN")}`}
+                className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700 transition hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull xl:inline-flex"
               >
                 <Briefcase className="h-3 w-3" />
                 <span className="num-mono font-semibold">
-                  {formatCompactINR(activePortfolio.cash_balance)}
+                  {formatCompactINR(
+                    activePortfolio.available_cash ?? activePortfolio.cash_balance
+                  )}
                 </span>
               </Link>
             )}
@@ -374,8 +378,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                               className={cn(
                                 "rounded px-1.5 py-0.5 text-[9px] font-semibold",
                                 al.is_active
-                                  ? "bg-sky-500/15 text-sky-400"
-                                  : "bg-emerald-500/15 text-emerald-400"
+                                  ? "bg-sky-500/15 text-sky-700 dark:text-sky-400"
+                                  : "bg-emerald-500/15 text-bull"
                               )}
                             >
                               {al.is_active ? "ACTIVE" : "TRIGGERED"}
@@ -401,7 +405,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               className={cn(
                 "hidden items-center gap-1.5 rounded border px-2 py-1 text-[11px] sm:flex",
                 engineOffline
-                  ? "border-rose-500/40 bg-rose-500/10 text-rose-400"
+                  ? "border-rose-500/40 bg-rose-500/10 text-bear"
                   : "border-subtle bg-elevated text-ink-secondary"
               )}
               title={
@@ -468,8 +472,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition",
                 accountSessionKind !== "LOCAL_SANDBOX"
-                  ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  ? "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
+                  : "border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-bull"
               )}
             >
               {accountSessionKind === "LOCAL_SANDBOX" ? (
@@ -620,7 +624,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                     className={cn(
                       "group flex shrink-0 cursor-grab items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition active:cursor-grabbing",
                       isSymActive
-                        ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-bull"
                         : "border-subtle bg-surface text-ink-secondary hover:border-brand/40 hover:text-ink-primary",
                       overSym === sym && "ring-2 ring-emerald-400",
                       dragSym === sym && "opacity-45"
@@ -638,7 +642,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={() => handleUnpinSymbol(sym)}
-                      className="ml-0.5 rounded p-0.5 text-ink-muted hover:bg-elevated hover:text-rose-400"
+                      className="ml-0.5 rounded p-0.5 text-ink-muted hover:bg-elevated hover:text-bear"
                       title={`Close ${sym} tab`}
                     >
                       <X className="h-2.5 w-2.5" />
@@ -685,16 +689,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   Pin Stock
                 </button>
               )}
+              <HelpTip topic="settings_pinned_tabs" />
             </div>
 
             {/* Right Tab Customize Trigger + Sync Indicator */}
             <div className="flex shrink-0 items-center gap-2">
               {prefsSaving ? (
-                <span className="hidden text-[10px] font-mono text-amber-400 sm:inline">
+                <span className="hidden text-[10px] font-mono text-warn sm:inline">
                   Saving...
                 </span>
               ) : prefsSavedAt ? (
-                <span className="hidden items-center gap-1 text-[10px] text-emerald-400 sm:inline-flex">
+                <span className="hidden items-center gap-1 text-[10px] text-bull sm:inline-flex">
                   <Check className="h-3 w-3" />
                   Saved
                 </span>
@@ -714,14 +719,16 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <SlidersHorizontal className="h-3 w-3" />
                 <span className="hidden sm:inline">Tabs</span>
               </button>
+              <HelpTip topic="shell_customize_tabs" />
             </div>
 
             {/* Customize Popover */}
             {customizeOpen && (
               <div className="panel absolute right-3 top-full z-50 mt-1 w-72 p-3 text-xs shadow-2xl">
                 <div className="mb-2 flex items-center justify-between border-b border-subtle pb-2">
-                  <span className="font-bold uppercase tracking-wider text-ink-secondary text-[10px]">
+                  <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-ink-secondary text-[10px]">
                     Per-User Workspace Layout
+                    <HelpTip topic="shell_workspace_layout" />
                   </span>
                   <button
                     type="button"
@@ -814,7 +821,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
         {/* Cold-Start / Engine Notice Strip */}
         {engineWaking && (
-          <div className="flex items-center justify-center gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-300">
+          <div className="flex items-center justify-center gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-warn">
             <span className="h-2 w-2 animate-ping rounded-full bg-amber-400" />
             Waking Quant Engine… cold starts may take up to 30 seconds.
           </div>

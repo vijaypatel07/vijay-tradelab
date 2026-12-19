@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    // The old Portfolio tab was merged into My Holdings.
+    return [{ source: "/portfolio", destination: "/holdings", permanent: false }];
+  },
   async headers() {
     return [
       {

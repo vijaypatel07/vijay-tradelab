@@ -55,17 +55,17 @@ export function ErrorBanner({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-start gap-2.5">
           {isMarketUnavailable ? (
-            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
           ) : isNetwork ? (
-            <ServerCrash className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <ServerCrash className="mt-0.5 h-4 w-4 shrink-0 text-bear" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-bear" />
           )}
           <div>
             <div className="font-semibold text-ink-primary">{title}</div>
             <p className="mt-0.5 text-ink-secondary">{message}</p>
             {isFunctionInvocationFailure && (
-              <p className="mt-1 text-[11px] text-amber-300/90">
+              <p className="mt-1 text-[11px] text-warn/90">
                 The host failed before the API returned a response. Check this
                 deployment&apos;s function logs and verify the backend service
                 routing plus <span className="font-mono">DATABASE_URL</span> and
@@ -74,7 +74,7 @@ export function ErrorBanner({
               </p>
             )}
             {isCloudLocalhostMismatch && (
-              <p className="mt-1 text-[11px] text-amber-300/90">
+              <p className="mt-1 text-[11px] text-warn/90">
                 Hosted deployment detected: configure{" "}
                 <span className="font-mono">NEXT_PUBLIC_QUANT_API_URL</span> in Vercel
                 Project Settings to point to your live FastAPI Quant Service URL (e.g.

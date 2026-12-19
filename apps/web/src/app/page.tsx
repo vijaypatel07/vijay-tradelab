@@ -3,8 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { RefreshCw, Search, X } from "lucide-react";
+import { useWorkspace } from "@/context/WorkspaceContext";
+import { HelpTip } from "@/components/HelpTip";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import type { HelpTopicKey } from "@/lib/helpContent";
 import type {
   DecimalValue,
   Exchange,
@@ -66,7 +69,7 @@ const timeIst = (iso: string | undefined) => {
   return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
 };
 
-const toneText = (up: boolean) => (up ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400");
+const toneText = (up: boolean) => (up ? "text-emerald-600 dark:text-bull" : "text-rose-600 dark:text-bear");
 
 function Sparkline({ values, up, height = 56 }: { values: number[]; up: boolean; height?: number }) {
   if (values.length < 2) {
@@ -103,10 +106,25 @@ function Sparkline({ values, up, height = 56 }: { values: number[]; up: boolean;
   );
 }
 
-function Kpi({ label, value, sub, valueClass }: { label: string; value: React.ReactNode; sub?: React.ReactNode; valueClass?: string }) {
+function Kpi({
+  label,
+  value,
+  sub,
+  valueClass,
+  helpTopic,
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  valueClass?: string;
+  helpTopic?: HelpTopicKey;
+}) {
   return (
     <div className="rounded-2xl border border-subtle bg-surface p-4 shadow-terminal">
-      <p className="text-xs font-medium text-ink-muted">{label}</p>
+      <p className="flex flex-wrap items-center gap-1 text-xs font-medium text-ink-muted">
+        <span>{label}</span>
+        {helpTopic && <HelpTip topic={helpTopic} />}
+      </p>
       <p className={cn("mt-1 text-2xl font-bold tabular-nums tracking-tight", valueClass)}>{value}</p>
       {sub && <p className="mt-1 text-xs tabular-nums text-ink-muted">{sub}</p>}
     </div>
@@ -114,6 +132,7 @@ function Kpi({ label, value, sub, valueClass }: { label: string; value: React.Re
 }
 
 export default function DashboardPage() {
+  const { activePortfolioId } = useWorkspace();
   const [portfolioName, setPortfolioName] = useState<string>("");
   const [availableCash, setAvailableCash] = useState<number | null>(null);
   const [positions, setPositions] = useState<PositionView[]>([]);
@@ -134,18 +153,20 @@ export default function DashboardPage() {
     setLoading(true);
 
     let pos: PositionView[] = [];
-    try {
-      const portfolios = await quantApi.listPortfolios();
-      const first = portfolios[0];
-      if (first) {
-        setPortfolioName(first.name);
-        setAvailableCash(num(first.available_cash ?? first.cash_balance));
-        const summary = await quantApi.getPortfolioSummary(first.id);
-        pos = summary.positions;
+    let name = "";
+    let cash: number | null = null;
+    if (activePortfolioId) {
+      try {
+        const ws = await quantApi.getPortfolioSummary(activePortfolioId);
+        name = ws.summary.name;
+        cash = num(ws.summary.available_cash ?? ws.summary.cash_balance);
+        pos = ws.positions;
+      } catch {
+        // Portfolio is optional for the dashboard; watchlist and quotes still render.
       }
-    } catch {
-      // Portfolio is optional for the dashboard; watchlist and quotes still render.
     }
+    setPortfolioName(name);
+    setAvailableCash(cash);
     setPositions(pos);
 
     let watch: Universe[] = [];
@@ -203,10 +224,10 @@ export default function DashboardPage() {
       })
     );
     setCloses(closeMap);
-  }, []);
+  }, [activePortfolioId]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const rows: Row[] = useMemo(() => {
@@ -310,9 +331,12 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-bold tracking-tight">{portfolioName || "Dashboard"}</h1>
-          <p className="text-xs text-ink-muted">
-            {updatedAt ? `Updated ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Loading prices…"}
-            {" · "}Holdings and watchlist
+          <p className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
+            <span>
+              {updatedAt ? `Updated ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Loading prices…"}
+              {" · "}Holdings and watchlist
+            </span>
+            <HelpTip topic="dash_card_legend" />
           </p>
         </div>
         <button
@@ -329,22 +353,25 @@ export default function DashboardPage() {
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
           label="Portfolio Value"
+          helpTopic="dash_portfolio_value"
           value={positions.length ? inr(kpis.value, 0) : "—"}
           sub={positions.length ? `Cost ${inr(kpis.cost, 0)} · ${positions.length} holdings` : "No holdings yet"}
         />
         <Kpi
           label="Unrealized P&L"
+          helpTopic="dash_unrealized_pnl"
           value={positions.length ? `${signed(kpis.pnl, 0)}` : "—"}
-          valueClass={cn(kpis.pnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}
+          valueClass={cn(kpis.pnl >= 0 ? "text-emerald-600 dark:text-bull" : "text-rose-600 dark:text-bear")}
           sub={positions.length ? `${signed(kpis.pnlPct, 1)}% vs average buy` : undefined}
         />
         <Kpi
           label="Today's Breadth"
+          helpTopic="dash_breadth"
           value={
             <span className="inline-flex items-baseline gap-2">
-              <span className="text-emerald-600 dark:text-emerald-400">{kpis.gainers}</span>
+              <span className="text-emerald-600 dark:text-bull">{kpis.gainers}</span>
               <span className="text-xs font-normal text-ink-muted">up</span>
-              <span className="text-rose-600 dark:text-rose-400">{kpis.losers}</span>
+              <span className="text-rose-600 dark:text-bear">{kpis.losers}</span>
               <span className="text-xs font-normal text-ink-muted">down</span>
             </span>
           }
@@ -352,6 +379,7 @@ export default function DashboardPage() {
         />
         <Kpi
           label="Available Cash"
+          helpTopic="dash_available_cash"
           value={availableCash !== null ? inr(availableCash, 0) : "—"}
           sub="Virtual funds"
         />
@@ -409,11 +437,19 @@ export default function DashboardPage() {
               {m === "all" ? "Any move" : m === "gainers" ? "Gainers" : "Losers"}
             </button>
           ))}
+          <span className="mx-1 h-4 w-px bg-subtle" />
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+            Filters
+            <HelpTip topic="dash_filters" />
+          </span>
         </div>
       </section>
 
       <div className="flex items-center justify-between px-1 text-xs text-ink-muted">
-        <p>Showing {visible.length} of {rows.length} stocks</p>
+        <p className="flex items-center gap-1">
+          Showing {visible.length} of {rows.length} stocks
+          <HelpTip topic="dash_universe_cap" />
+        </p>
         <Link href="/chart" className="hover:text-ink-primary">Open chart →</Link>
       </div>
 
@@ -473,7 +509,7 @@ function MoverColumn({
 }) {
   return (
     <div>
-      <p className={cn("mb-2 text-xs font-semibold uppercase tracking-wide", tone === "up" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+      <p className={cn("mb-2 text-xs font-semibold uppercase tracking-wide", tone === "up" ? "text-emerald-600 dark:text-bull" : "text-rose-600 dark:text-bear")}>
         {title}
       </p>
       <div className="space-y-2">
@@ -606,13 +642,13 @@ function DetailModal({ row, onClose }: { row: Row; onClose: () => void }) {
   const up = num(q.change) >= 0;
   const last = num(q.last_price);
 
-  const metrics: [string, string][] = [
-    ["Open", inr(num(q.day_open))],
-    ["Prev close", inr(num(q.prev_close))],
-    ["Day range", `${inr(num(q.day_low))} – ${inr(num(q.day_high))}`],
-    ["52W range", `${inr(num(q.week52_low), 0)} – ${inr(num(q.week52_high), 0)}`],
-    ["Volume", compact(q.volume)],
-    ["Source", `${q.source} · ${freshnessLabel(q.freshness_tier)}`],
+  const metrics: Array<{ label: string; value: string; helpTopic?: HelpTopicKey }> = [
+    { label: "Open", value: inr(num(q.day_open)) },
+    { label: "Prev close", value: inr(num(q.prev_close)) },
+    { label: "Day range", value: `${inr(num(q.day_low))} – ${inr(num(q.day_high))}` },
+    { label: "52W range", value: `${inr(num(q.week52_low), 0)} – ${inr(num(q.week52_high), 0)}` },
+    { label: "Volume", value: compact(q.volume), helpTopic: "dash_volume_units" },
+    { label: "Source", value: `${q.source} · ${freshnessLabel(q.freshness_tier)}` },
   ];
 
   const qty = p ? num(p.quantity) : 0;
@@ -665,7 +701,10 @@ function DetailModal({ row, onClose }: { row: Row; onClose: () => void }) {
 
           {p && (
             <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Your holding</h4>
+              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-bull">
+                Your holding
+                <HelpTip topic="dash_holding_breakdown" />
+              </h4>
               <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                 <div><p className="text-ink-muted">Qty</p><p className="mt-0.5 font-semibold tabular-nums">{qty}</p></div>
                 <div><p className="text-ink-muted">Avg buy</p><p className="mt-0.5 font-semibold tabular-nums">{inr(avg)}</p></div>
@@ -683,10 +722,13 @@ function DetailModal({ row, onClose }: { row: Row; onClose: () => void }) {
           <div>
             <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Key metrics</h4>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {metrics.map(([k, v]) => (
-                <div key={k} className="rounded-xl border border-subtle bg-elevated/60 p-2.5">
-                  <p className="text-[11px] text-ink-muted">{k}</p>
-                  <p className="mt-0.5 text-xs font-semibold tabular-nums">{v}</p>
+              {metrics.map((m) => (
+                <div key={m.label} className="rounded-xl border border-subtle bg-elevated/60 p-2.5">
+                  <p className="flex items-center gap-1 text-[11px] text-ink-muted">
+                    {m.label}
+                    {m.helpTopic && <HelpTip topic={m.helpTopic} />}
+                  </p>
+                  <p className="mt-0.5 text-xs font-semibold tabular-nums">{m.value}</p>
                 </div>
               ))}
             </div>

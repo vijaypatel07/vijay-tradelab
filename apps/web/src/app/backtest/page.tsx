@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
+import { HelpTip } from "@/components/HelpTip";
 import { EquityCurveChart } from "@/components/LightweightChart";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -288,9 +289,9 @@ export default function BacktestLabPage() {
               ? "text-ink-primary"
               : positiveGood
                 ? rawOosNum >= 0
-                  ? "text-emerald-400"
-                  : "text-rose-400"
-                : "text-amber-400"
+                  ? "text-bull"
+                  : "text-bear"
+                : "text-warn"
           )}
         >
           {oosVal}
@@ -365,7 +366,7 @@ export default function BacktestLabPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 font-medium text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 font-medium text-bull">
             <ShieldCheck className="h-3.5 w-3.5" />
             Look-Ahead Free (Signal t → Fill t+1 Open)
             <ExplainBadge topic="look_ahead" />
@@ -396,9 +397,10 @@ export default function BacktestLabPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-ink-secondary">
-                Strategy Template
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-ink-secondary">Strategy Template</label>
+                <HelpTip topic="backtest_strategy_template" />
+              </div>
               <select
                 aria-label="Strategy Template"
                 value={template}
@@ -452,9 +454,12 @@ export default function BacktestLabPage() {
             {template === "RSI_MEAN_REVERSION" && (
               <div className="grid grid-cols-2 gap-2 rounded border border-subtle bg-elevated/50 p-2">
                 <div>
-                  <label className="mb-1 block text-[10px] text-ink-muted">
-                    RSI Oversold (&lt;)
-                  </label>
+                  <div className="mb-1 flex items-center gap-1">
+                    <label className="text-[10px] text-ink-muted">
+                      RSI Oversold (&lt;)
+                    </label>
+                    <HelpTip topic="backtest_rsi_buy_threshold" />
+                  </div>
                   <input
                     type="number"
                     aria-label="RSI Oversold"
@@ -527,9 +532,10 @@ export default function BacktestLabPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  Timeframe
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">Timeframe</label>
+                  <HelpTip topic="backtest_timeframe" />
+                </div>
                 <select
                   aria-label="Timeframe"
                   value={timeframe}
@@ -544,9 +550,10 @@ export default function BacktestLabPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  Fee Profile
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">Fee Profile</label>
+                  <HelpTip topic="backtest_fee_profile" />
+                </div>
                 <select
                   aria-label="Fee Profile"
                   value={chargeProfile}
@@ -652,9 +659,10 @@ export default function BacktestLabPage() {
 
             <div className="grid grid-cols-4 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  Size %
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">Size %</label>
+                  <HelpTip topic="backtest_size_pct" />
+                </div>
                 <input
                   type="number"
                   aria-label="Position Size Percent"
@@ -666,9 +674,10 @@ export default function BacktestLabPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  SL %
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">SL %</label>
+                  <HelpTip topic="backtest_stop_loss_pct" />
+                </div>
                 <input
                   type="number"
                   aria-label="Stop Loss Percent"
@@ -696,9 +705,10 @@ export default function BacktestLabPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] text-ink-muted">
-                  Slip bps
-                </label>
+                <div className="mb-1 flex items-center gap-1">
+                  <label className="text-[10px] text-ink-muted">Slip bps</label>
+                  <HelpTip topic="backtest_slippage_bps" />
+                </div>
                 <input
                   type="number"
                   aria-label="Slippage Basis Points"
@@ -711,14 +721,17 @@ export default function BacktestLabPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={running}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-brand py-2 font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {running ? "Running Historical Simulation..." : "Run Backtest"}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="submit"
+                disabled={running}
+                className="flex flex-1 items-center justify-center gap-2 rounded-md bg-brand py-2 font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {running ? "Running Historical Simulation..." : "Run Backtest"}
+              </button>
+              <HelpTip topic="backtest_run" />
+            </div>
           </form>
         </section>
 
@@ -748,8 +761,9 @@ export default function BacktestLabPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="flex items-center gap-1 font-semibold text-sky-400">
+              <span className="flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
                 <GitCompare className="h-3.5 w-3.5" /> Compare Run B:
+                <HelpTip topic="backtest_compare_runs" />
               </span>
               <select
                 aria-label="Compare Run B"
@@ -781,7 +795,7 @@ export default function BacktestLabPage() {
               {/* Survivorship Caveat Banner */}
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
                   <div>
                     <span className="font-semibold">
                       Survivorship Bias & Universe Caveat
@@ -804,8 +818,8 @@ export default function BacktestLabPage() {
                     className={cn(
                       "num-mono mt-0.5 text-sm font-bold",
                       toNum(runA.metrics.net_return_pct) >= 0
-                        ? "text-emerald-400"
-                        : "text-rose-400"
+                        ? "text-bull"
+                        : "text-bear"
                     )}
                   >
                     {formatPct(runA.metrics.net_return_pct)}
@@ -852,7 +866,7 @@ export default function BacktestLabPage() {
                   <div className="flex items-center text-[10px] text-ink-muted">
                     Max Drawdown <ExplainBadge topic="max_drawdown" />
                   </div>
-                  <div className="num-mono mt-0.5 text-sm font-bold text-rose-400">
+                  <div className="num-mono mt-0.5 text-sm font-bold text-bear">
                     -{toNum(runA.metrics.max_drawdown_pct).toFixed(2)}%
                   </div>
                   <div className="num-mono text-[10px] text-ink-muted">
@@ -860,8 +874,10 @@ export default function BacktestLabPage() {
                   </div>
                 </div>
                 <div className="panel p-3">
-                  <div className="text-[10px] text-ink-muted">Total NSE Costs</div>
-                  <div className="num-mono mt-0.5 text-sm font-bold text-amber-400">
+                  <div className="flex items-center gap-1 text-[10px] text-ink-muted">
+                    Total NSE Costs <HelpTip topic="backtest_total_costs" />
+                  </div>
+                  <div className="num-mono mt-0.5 text-sm font-bold text-warn">
                     {formatINR(runA.metrics.total_costs)}
                   </div>
                   <div className="font-mono text-[10px] text-ink-muted">
@@ -875,11 +891,11 @@ export default function BacktestLabPage() {
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-semibold text-ink-secondary">
                     Equity Curve ·{" "}
-                    <span className="text-emerald-400">{runA.run_name}</span>
+                    <span className="text-bull">{runA.run_name}</span>
                     {runB && (
                       <>
                         {" "}
-                        vs <span className="text-sky-400">{runB.run_name}</span>
+                        vs <span className="text-sky-700 dark:text-sky-400">{runB.run_name}</span>
                       </>
                     )}
                   </span>
@@ -904,10 +920,10 @@ export default function BacktestLabPage() {
                       <thead>
                         <tr className="border-b border-subtle text-[10px] uppercase text-ink-muted">
                           <th className="py-2 pr-2">Metric</th>
-                          <th className="py-2 px-2 text-right text-emerald-400">
+                          <th className="py-2 px-2 text-right text-bull">
                             {runA.run_name}
                           </th>
-                          <th className="py-2 px-2 text-right text-sky-400">
+                          <th className="py-2 px-2 text-right text-sky-700 dark:text-sky-400">
                             {runB.run_name}
                           </th>
                           <th className="py-2 pl-2 text-right">Delta (A - B)</th>
@@ -989,9 +1005,12 @@ export default function BacktestLabPage() {
                 </div>
 
                 <div className="panel p-3.5">
-                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-secondary">
-                    Market Regime Breakdown (Bull / Bear / Sideways)
-                  </h3>
+                  <div className="mb-2 flex items-center gap-1">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                      Market Regime Breakdown (Bull / Bear / Sideways)
+                    </h3>
+                    <HelpTip topic="backtest_regime" />
+                  </div>
                   {runA.regime_breakdown.length === 0 ? (
                     <div className="py-8 text-center text-xs text-ink-muted">
                       No regime buckets recorded for this run.
@@ -1017,7 +1036,7 @@ export default function BacktestLabPage() {
                             <div
                               className={cn(
                                 "num-mono font-bold",
-                                pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                pnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(pnl)}
@@ -1055,14 +1074,17 @@ export default function BacktestLabPage() {
                       ))}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleExportTradesCsv}
-                    className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 text-[11px] hover:border-brand/50"
-                  >
-                    <Download className="h-3 w-3" />
-                    Export Trades CSV
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleExportTradesCsv}
+                      className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 text-[11px] hover:border-brand/50"
+                    >
+                      <Download className="h-3 w-3" />
+                      Export Trades CSV
+                    </button>
+                    <HelpTip topic="backtest_export_csv" />
+                  </div>
                 </div>
 
                 <div className="max-h-80 overflow-auto">
@@ -1074,9 +1096,19 @@ export default function BacktestLabPage() {
                         <th className="py-2 px-2">Entry → Exit</th>
                         <th className="py-2 px-2 text-right">Qty</th>
                         <th className="py-2 px-2 text-right">Entry / Exit ₹</th>
-                        <th className="py-2 px-2 text-right">R</th>
+                        <th className="py-2 px-2 text-right">
+                          <span className="inline-flex items-center gap-1">
+                            R
+                            <HelpTip topic="backtest_r_multiple" />
+                          </span>
+                        </th>
                         <th className="py-2 px-2 text-right">Net P&L</th>
-                        <th className="py-2 pl-2">Reason</th>
+                        <th className="py-2 pl-2">
+                          <span className="inline-flex items-center gap-1">
+                            Reason
+                            <HelpTip topic="backtest_exit_reasons" />
+                          </span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-subtle/60">
@@ -1107,7 +1139,7 @@ export default function BacktestLabPage() {
                             <td
                               className={cn(
                                 "num-mono py-1.5 px-2 text-right font-semibold",
-                                pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                                pnl >= 0 ? "text-bull" : "text-bear"
                               )}
                             >
                               {formatSignedINR(pnl)}
