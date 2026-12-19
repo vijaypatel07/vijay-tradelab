@@ -2,29 +2,19 @@
 
 from __future__ import annotations
 
-import json
-import logging
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional, Sequence
-
-import httpx
 
 from app.core.config import Settings, get_settings
 from app.db.repository import TradingRepository
 from app.quant.risk import detect_consecutive_losses
 from app.schemas.common import OrderSide
 from app.schemas.journal import AIAssistantQueryRequest, AIAssistantQueryResponse
-
-logger = logging.getLogger(__name__)
+from app.services.llm import call_gemini_grounded
 
 TWO_DP = Decimal("0.01")
 ZERO_2DP = Decimal("0.00")
 HUNDRED = Decimal("100")
-
-_GEMINI_ENDPOINT = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-2.0-flash:generateContent"
-)
 
 
 def _q2(val: Decimal) -> Decimal:
@@ -588,40 +578,15 @@ class GroundedAIAssistant:
             "4. Cite exact order_id and journal_id UUIDs from VERIFIED_DB_FACTS.\n"
             "5. Keep the response concise, structured in Markdown, in INR (₹)."
         )
-        user_payload = json.dumps(
-            {
+        return call_gemini_grounded(
+            api_key=api_key,
+            system_instruction=system_instruction,
+            payload={
                 "question": question,
                 "VERIFIED_DB_FACTS": sanitized_facts,
             },
-            indent=2,
+            temperature=0.1,
         )
-
-        try:
-            with httpx.Client(timeout=12.0) as client:
-                resp = client.post(
-                    _GEMINI_ENDPOINT,
-                    headers={"x-goog-api-key": api_key},
-                    json={
-                        "systemInstruction": {"parts": [{"text": system_instruction}]},
-                        "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
-                        "generationConfig": {"temperature": 0.1},
-                    },
-                )
-            resp.raise_for_status()
-            payload = resp.json()
-            candidates = payload.get("candidates") or []
-            if not candidates:
-                return None
-            parts = ((candidates[0].get("content") or {}).get("parts")) or []
-            text = "".join(
-                str(p.get("text") or "") for p in parts if isinstance(p, dict)
-            ).strip()
-            return text or None
-        except Exception as exc:
-            from app.core.auth import redact_secrets
-
-            logger.warning("Gemini grounded polish fallback to deterministic analyzer: %s", redact_secrets(str(exc)))
-            return None
 
     def query(
         self, user_id: str, req: AIAssistantQueryRequest

@@ -22,6 +22,7 @@ import {
   PriceChart,
   type HorizontalPriceLine,
 } from "@/components/LightweightChart";
+import { StockAIReport } from "@/components/StockAIReport";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -698,6 +699,9 @@ function DedicatedChartInner() {
           </div>
         )}
       </div>
+
+      {/* AI Stock Analyst: Swing + Positional suggestions for the charted stock */}
+      <StockAIReport symbol={symbol} exchange={exchange} />
 
       {/* Active Position Card for This Charted Stock */}
       {symbolHolding && (

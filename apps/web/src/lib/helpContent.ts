@@ -859,6 +859,43 @@ export const CONTEXTUAL_HELP_LIBRARY = {
     summary:
       "Local account passwords are salted and hashed with PBKDF2 before storage. Each account's portfolios, journal, and saved settings stay isolated from other users.",
   },
+
+  // ── AI Stock Analyst (Chart page) ──────────────────────────────────────
+  ai_analyst_panel: {
+    title: "AI Stock Analyst",
+    summary:
+      "Analyses the charted stock's daily technicals, Yahoo Finance fundamentals, free news headlines and mood proxies, then gives two separate suggestions: Swing (3–15 trading days) and Positional (3–12 months). Educational research only.",
+  },
+  ai_analyst_run: {
+    title: "Run AI Analysis",
+    summary:
+      "Fetches 300 daily candles, fundamentals and recent news for the selected stock. The first run can take 5–15 seconds; results are cached briefly. Switch symbol or exchange to clear the report.",
+  },
+  ai_verdict_scale: {
+    title: "Buy / Wait / Avoid Verdicts",
+    summary:
+      "Each horizon is scored 0–100 from available factors. 70+ = Favorable to BUY; 40–69 = WAIT (not a clean buy yet); below 40 = NOT favorable. Overbought RSI, severe negative news or a bearish long-term trend can cap the verdict.",
+  },
+  ai_mood_proxies: {
+    title: "News & Internet Mood Proxy",
+    summary:
+      "Internet Mood = recency-weighted free headline sentiment (60%) + a retail participation proxy from volume and momentum (40%). Social media is not scraped. Stock Mood = price/volume behaviour (momentum, up-day breadth, drawdown).",
+  },
+  ai_news_sentiment: {
+    title: "Headline Sentiment",
+    summary:
+      "Headlines come from Yahoo Finance news and Google News RSS for Indian stocks. A deterministic finance lexicon labels each headline BULLISH, BEARISH or NEUTRAL; recent headlines carry more weight. Links open the original article.",
+  },
+  ai_fundamentals: {
+    title: "Fundamentals Snapshot",
+    summary:
+      "Valuation (P/E, P/B), profitability (ROE, margins), growth, leverage and analyst consensus from Yahoo Finance. Missing metrics show a dash and lower confidence — values are never estimated or invented.",
+  },
+  ai_analysis_mode: {
+    title: "Deterministic vs Gemini Mode",
+    summary:
+      "Scores, verdicts and entry/stop/target levels are always computed by the deterministic rule engine. If GEMINI_API_KEY is configured, Gemini only rewrites the short narrative from those verified numbers; failures fall back automatically.",
+  },
 } as const satisfies Record<string, HelpEntry>;
 
 export const HELP_LIBRARY = {

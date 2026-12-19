@@ -939,3 +939,112 @@ export interface SystemTelemetryResponse {
   timestamp: string;
   disclaimer: string;
 }
+
+// --- AI Stock Analyst (Swing + Positional) (`analysis.py`) ---
+
+export type AnalysisVerdict = "FAVORABLE" | "WAIT" | "NOT_FAVORABLE";
+export type AnalysisHorizon = "SWING" | "POSITIONAL";
+export type AnalysisMode = "DETERMINISTIC" | "GEMINI_GROUNDED";
+
+export interface StockAnalysisRequest {
+  symbol: string;
+  exchange?: Exchange;
+  refresh?: boolean;
+}
+
+export interface FactorScore {
+  key: string;
+  label: string;
+  score: DecimalValue | null;
+  label_text: string;
+  available: boolean;
+  detail: string;
+  metrics: string[];
+}
+
+export interface HorizonSuggestion {
+  horizon: AnalysisHorizon;
+  horizon_label: string;
+  verdict: AnalysisVerdict;
+  favorable_to_buy: boolean;
+  score: DecimalValue;
+  confidence: number;
+  summary: string;
+  entry_low: DecimalValue;
+  entry_high: DecimalValue;
+  stop_loss: DecimalValue;
+  target_1: DecimalValue;
+  target_2: DecimalValue;
+  risk_reward: DecimalValue;
+  risk_pct: DecimalValue;
+  reward_pct: DecimalValue;
+  reasons: string[];
+  risks: string[];
+  llm_summary?: string | null;
+}
+
+export interface StockNewsItem {
+  title: string;
+  publisher: string;
+  url: string;
+  published_at?: string | null;
+  source: string;
+  sentiment_label: string;
+  sentiment_score: DecimalValue;
+  high_severity_negative: boolean;
+}
+
+export interface FundamentalsSnapshot {
+  available: boolean;
+  source: string;
+  as_of?: string | null;
+  error: string;
+  company_name: string;
+  sector: string;
+  industry: string;
+  business_summary: string;
+  market_cap?: DecimalValue | null;
+  trailing_pe?: DecimalValue | null;
+  forward_pe?: DecimalValue | null;
+  price_to_book?: DecimalValue | null;
+  roe_pct?: DecimalValue | null;
+  debt_to_equity?: DecimalValue | null;
+  revenue_growth_pct?: DecimalValue | null;
+  earnings_growth_pct?: DecimalValue | null;
+  profit_margin_pct?: DecimalValue | null;
+  operating_margin_pct?: DecimalValue | null;
+  dividend_yield_pct?: DecimalValue | null;
+  beta?: DecimalValue | null;
+  trailing_eps?: DecimalValue | null;
+  book_value?: DecimalValue | null;
+  target_mean_price?: DecimalValue | null;
+  recommendation_key: string;
+  analyst_count?: number | null;
+}
+
+export interface AnalysisSourceStatus {
+  name: string;
+  status: string;
+  detail: string;
+}
+
+export interface StockAnalysisResponse {
+  symbol: string;
+  exchange: Exchange;
+  company_name: string;
+  sector: string;
+  generated_at: string;
+  last_price: DecimalValue;
+  change_pct?: DecimalValue | null;
+  price_source: string;
+  price_freshness_tier?: FreshnessTier | null;
+  analysis_mode: AnalysisMode;
+  factors: FactorScore[];
+  swing: HorizonSuggestion;
+  positional: HorizonSuggestion;
+  news: StockNewsItem[];
+  news_summary: string;
+  fundamentals: FundamentalsSnapshot;
+  sources: AnalysisSourceStatus[];
+  disclaimer: string;
+}

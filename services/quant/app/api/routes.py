@@ -35,6 +35,7 @@ from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
 from app.quant.scanner import scan_universe
+from app.schemas.analysis import StockAnalysisRequest, StockAnalysisResponse
 from app.schemas.backtest import (
     BacktestRunRequest,
     BacktestRunResult,
@@ -106,6 +107,7 @@ from app.schemas.trading import (
 )
 from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
+from app.services.stock_analyst import StockAnalysisService
 
 router = APIRouter(prefix="/api/v1")
 
@@ -175,6 +177,10 @@ def get_execution_service(request: Request) -> PaperExecutionService:
 
 def get_assistant(request: Request) -> GroundedAIAssistant:
     return request.app.state.assistant
+
+
+def get_stock_analyst(request: Request) -> StockAnalysisService:
+    return request.app.state.stock_analyst
 
 
 # ------------------------------------------------------------------
@@ -1130,6 +1136,23 @@ def query_ai_assistant(
 ) -> AIAssistantQueryResponse:
     rate_limiter.check(f"ai:{user.id}:{get_client_ip(request)}", limit=20, window_seconds=60)
     return assistant.query(user.id, req)
+
+
+@router.post(
+    "/ai/stock-analysis",
+    response_model=StockAnalysisResponse,
+    tags=["AI Research"],
+)
+def analyze_stock_with_ai(
+    req: StockAnalysisRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+    analyst: StockAnalysisService = Depends(get_stock_analyst),
+) -> StockAnalysisResponse:
+    rate_limiter.check(
+        f"ai-stock:{user.id}:{get_client_ip(request)}", limit=10, window_seconds=60
+    )
+    return analyst.analyze(req)
 
 
 # ------------------------------------------------------------------

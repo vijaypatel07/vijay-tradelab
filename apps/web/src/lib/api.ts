@@ -48,6 +48,8 @@ import type {
   ResetPasswordRequest,
   ScannerHit,
   ScannerRequest,
+  StockAnalysisRequest,
+  StockAnalysisResponse,
   StrategyCreateRequest,
   StrategyRecord,
   StrategyUpdateRequest,
@@ -849,6 +851,15 @@ export const quantApi = {
       method: "POST",
       body: payload,
       timeoutMs: 30000,
+    });
+  },
+
+  // --- AI Stock Analyst (Swing + Positional suggestions) ---
+  analyzeStock(payload: StockAnalysisRequest): Promise<StockAnalysisResponse> {
+    return apiFetch<StockAnalysisResponse>("/api/v1/ai/stock-analysis", {
+      method: "POST",
+      body: payload,
+      timeoutMs: 60000,
     });
   },
 

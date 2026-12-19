@@ -29,6 +29,7 @@ from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
+from app.services.stock_analyst import StockAnalysisService
 
 
 def _configure_logging(level_name: str) -> None:
@@ -43,6 +44,7 @@ def create_app(
     settings: Optional[Settings] = None,
     repo: Optional[TradingRepository] = None,
     market_service: Optional[MarketDataService] = None,
+    stock_analyst: Optional[StockAnalysisService] = None,
 ) -> FastAPI:
     """Create and configure a FastAPI app instance with isolated dependencies."""
     effective_settings = settings or get_settings()
@@ -55,6 +57,9 @@ def create_app(
     )
     execution_service = PaperExecutionService(effective_repo, effective_market)
     assistant = GroundedAIAssistant(effective_repo, effective_settings)
+    effective_stock_analyst = stock_analyst or StockAnalysisService(
+        effective_market, effective_settings
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -79,6 +84,7 @@ def create_app(
     fastapi_app.state.market_service = effective_market
     fastapi_app.state.execution_service = execution_service
     fastapi_app.state.assistant = assistant
+    fastapi_app.state.stock_analyst = effective_stock_analyst
 
     if settings is not None:
         fastapi_app.dependency_overrides[get_settings] = lambda: effective_settings
