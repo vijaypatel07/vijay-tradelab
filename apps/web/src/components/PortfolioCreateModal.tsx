@@ -195,7 +195,7 @@ export function PortfolioCreateModal({
               <input
                 type="number"
                 aria-label="Maximum risk per trade percent"
-                step="0.25"
+                step="0.05"
                 min="0.1"
                 max="25"
                 value={maxTradeRiskPct}

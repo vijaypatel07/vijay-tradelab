@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     "Practice buying and selling NSE/BSE stocks with virtual funds, market and limit orders, and a clear portfolio overview.",
   icons: {
     icon: "/icon.svg",
-    apple: "/apple-icon.svg",
+    apple: "/apple-icon.png",
   },
 };
 

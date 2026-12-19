@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { LogIn, LogOut, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
@@ -40,6 +40,20 @@ export function AuthModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -145,11 +159,22 @@ export function AuthModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
       <div className="panel w-full max-w-lg p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between border-b border-subtle pb-3">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+            <h2
+              id="auth-modal-title"
+              className="flex items-center gap-2 text-sm font-bold text-ink-primary"
+            >
               <Users className="h-4 w-4 text-brand" />
               Trader Accounts & Dedicated Workspaces
             </h2>
@@ -161,6 +186,7 @@ export function AuthModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close account dialog"
             className="rounded p-1 text-ink-muted hover:bg-elevated hover:text-ink-primary"
           >
             <X className="h-4 w-4" />
