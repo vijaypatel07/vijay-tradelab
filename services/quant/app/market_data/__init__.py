@@ -8,6 +8,7 @@ from app.market_data.catalog import (
     normalize_symbol,
     resolve_exchange,
     search_catalog,
+    search_symbols,
 )
 from app.market_data.providers import (
     AngelOneSmartAPIProvider,
@@ -48,4 +49,5 @@ __all__ = [
     "normalize_symbol",
     "resolve_exchange",
     "search_catalog",
+    "search_symbols",
 ]

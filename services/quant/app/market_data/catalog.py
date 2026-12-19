@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -367,6 +368,12 @@ _SEARCH_STOP_WORDS = frozenset(
     {"ltd", "limited", "the", "and", "of", "co", "company", "corp", "corporation", "inc"}
 )
 
+_SEARCH_ABBREVIATIONS = {
+    "ltd": "limited",
+    "co": "company",
+    "corp": "corporation",
+}
+
 _INDEX_ALIASES: dict[str, str] = {
     "nifty": "^NSEI",
     "nifty 50": "^NSEI",
@@ -402,7 +409,8 @@ _SYMBOL_ALIASES: dict[str, str] = {
 def _normalize_search_text(value: str) -> str:
     text = value.lower().replace("&", " and ")
     text = re.sub(r"[^a-z0-9]+", " ", text)
-    return " ".join(text.split())
+    words = [_SEARCH_ABBREVIATIONS.get(word, word) for word in text.split()]
+    return " ".join(words)
 
 
 def _compact_search_text(value: str) -> str:
@@ -457,8 +465,8 @@ def _fuzzy_token_match(token: str, word: str) -> bool:
 
 def _tokens_match_fields(
     tokens: list[str],
-    name_words: list[str],
-    symbol_words: list[str],
+    name_words: tuple[str, ...] | list[str],
+    symbol_words: tuple[str, ...] | list[str],
     symbol_compact: str,
     fuzzy: bool = False,
 ) -> bool:
@@ -482,25 +490,23 @@ def _tokens_match_fields(
     return True
 
 
-def _score_search_match(
+def _score_normalized(
     q_norm: str,
     q_compact: str,
     q_tokens: list[str],
     *,
-    symbol: str,
-    company_name: str,
-    sector: str = "",
-    index_universe: str = "",
+    symbol_upper: str,
+    symbol_norm: str,
+    symbol_compact: str,
+    symbol_words: tuple[str, ...],
+    name_norm: str,
+    name_compact: str,
+    name_words: tuple[str, ...],
+    sector_norm: str,
+    universe_norm: str,
+    include_fuzzy: bool = True,
 ) -> Optional[tuple[int, int]]:
     """Return (tier, secondary) where lower is better, or None for no match."""
-    symbol_upper = symbol.upper()
-    symbol_norm = _normalize_search_text(symbol)
-    symbol_compact = _compact_search_text(symbol)
-    name_norm = _normalize_search_text(company_name)
-    name_compact = _compact_search_text(company_name)
-    name_words = [w for w in name_norm.split() if w not in _SEARCH_STOP_WORDS]
-    symbol_words = symbol_norm.split() or [symbol_norm]
-
     if (
         symbol_upper == q_norm.upper()
         or symbol_norm == q_norm
@@ -516,20 +522,22 @@ def _score_search_match(
     if name_norm.startswith(q_norm):
         return (2, 1)
 
-    if _tokens_match_fields(q_tokens, name_words, symbol_words, symbol_compact):
+    active_tokens = [
+        token for token in q_tokens if token not in _SEARCH_STOP_WORDS
+    ] or q_tokens
+
+    if _tokens_match_fields(active_tokens, name_words, symbol_words, symbol_compact):
         # Prefer when query tokens also cover symbol words (e.g. "tata power").
         covered = sum(
             1
-            for token in q_tokens
+            for token in active_tokens
             if symbol_compact.startswith(token)
             or any(word.startswith(token) for word in symbol_words)
         )
         return (3, -covered)
 
     if len(q_compact) >= 3 and (
-        q_norm in name_norm
-        or q_compact in name_compact
-        or q_compact in symbol_compact
+        q_norm in name_norm or q_compact in symbol_compact
     ):
         return (4, 0)
 
@@ -539,17 +547,18 @@ def _score_search_match(
         if field_norm == q_norm:
             return True
         words = field_norm.split()
-        return bool(q_tokens) and all(
-            any(word.startswith(token) for word in words) for token in q_tokens
+        return bool(active_tokens) and all(
+            any(word.startswith(token) for word in words) for token in active_tokens
         )
 
-    if field_matches(_normalize_search_text(sector)) or field_matches(
-        _normalize_search_text(index_universe)
-    ):
+    if field_matches(sector_norm) or field_matches(universe_norm):
         return (5, 0)
 
+    if not include_fuzzy:
+        return None
+
     if _tokens_match_fields(
-        q_tokens, name_words, symbol_words, symbol_compact, fuzzy=True
+        active_tokens, name_words, symbol_words, symbol_compact, fuzzy=True
     ):
         return (6, 0)
 
@@ -557,6 +566,34 @@ def _score_search_match(
         return (7, 0)
 
     return None
+
+
+def _score_search_match(
+    q_norm: str,
+    q_compact: str,
+    q_tokens: list[str],
+    *,
+    symbol: str,
+    company_name: str,
+    sector: str = "",
+    index_universe: str = "",
+) -> Optional[tuple[int, int]]:
+    symbol_norm = _normalize_search_text(symbol)
+    name_norm = _normalize_search_text(company_name)
+    return _score_normalized(
+        q_norm,
+        q_compact,
+        q_tokens,
+        symbol_upper=symbol.upper(),
+        symbol_norm=symbol_norm,
+        symbol_compact=_compact_search_text(symbol),
+        symbol_words=tuple(symbol_norm.split()) or (symbol_norm,),
+        name_norm=name_norm,
+        name_compact=_compact_search_text(company_name),
+        name_words=tuple(w for w in name_norm.split() if w not in _SEARCH_STOP_WORDS),
+        sector_norm=_normalize_search_text(sector),
+        universe_norm=_normalize_search_text(index_universe),
+    )
 
 
 def _universe_priority(index_universe: str) -> int:
@@ -572,16 +609,106 @@ def _universe_priority(index_universe: str) -> int:
     return 4
 
 
-def search_catalog(
+@dataclass(frozen=True, slots=True)
+class _SearchRecord:
+    symbol: str
+    symbol_upper: str
+    company_name: str
+    sector: str
+    index_universe: str
+    symbol_norm: str
+    symbol_compact: str
+    symbol_words: tuple[str, ...]
+    name_norm: str
+    name_compact: str
+    name_words: tuple[str, ...]
+    sector_norm: str
+    universe_norm: str
+    universe_priority: int
+    matchable: bool = True
+
+
+def _make_search_record(
+    symbol: str,
+    company_name: str,
+    sector: str,
+    index_universe: str,
+    *,
+    matchable: bool = True,
+) -> _SearchRecord:
+    symbol_norm = _normalize_search_text(symbol)
+    name_norm = _normalize_search_text(company_name)
+    return _SearchRecord(
+        symbol=symbol,
+        symbol_upper=symbol.upper(),
+        company_name=company_name,
+        sector=sector,
+        index_universe=index_universe,
+        symbol_norm=symbol_norm,
+        symbol_compact=_compact_search_text(symbol),
+        symbol_words=tuple(symbol_norm.split()) or (symbol_norm,),
+        name_norm=name_norm,
+        name_compact=_compact_search_text(company_name),
+        name_words=tuple(w for w in name_norm.split() if w not in _SEARCH_STOP_WORDS),
+        sector_norm=_normalize_search_text(sector),
+        universe_norm=_normalize_search_text(index_universe),
+        universe_priority=_universe_priority(index_universe),
+        matchable=matchable,
+    )
+
+
+_records_lock = threading.RLock()
+_records_cache: Optional[tuple[_SearchRecord, ...]] = None
+_records_master_ref: Optional[object] = None
+
+
+def _get_search_records() -> tuple[_SearchRecord, ...]:
+    """Curated catalog records merged with the full NSE equity master list."""
+    global _records_cache, _records_master_ref
+    from app.market_data.equity_master import get_equity_master
+
+    master = get_equity_master()
+    with _records_lock:
+        if _records_cache is not None and _records_master_ref is master:
+            return _records_cache
+
+        records: list[_SearchRecord] = []
+        curated_symbols: set[str] = set()
+        for entry in NSE_STOCK_CATALOG.values():
+            curated_symbols.add(entry.symbol.upper())
+            records.append(
+                _make_search_record(
+                    entry.symbol,
+                    entry.company_name,
+                    entry.sector,
+                    entry.index_universe,
+                )
+            )
+        for master_entry in master:
+            if master_entry.symbol.upper() in curated_symbols:
+                continue
+            records.append(
+                _make_search_record(
+                    master_entry.symbol,
+                    master_entry.company_name,
+                    "Equity",
+                    "",
+                )
+            )
+        _records_cache = tuple(records)
+        _records_master_ref = master
+        return _records_cache
+
+
+def _search_catalog_scored(
     query: str,
     exchange: Exchange = Exchange.NSE,
     limit: int = 25,
-) -> list[SymbolSearchItem]:
-    """Search the NSE/BSE catalog with prefix, token, typo-tolerant and alias matching."""
+) -> tuple[list[SymbolSearchItem], int]:
     raw = query.strip()
     if not raw:
         items = list(NSE_STOCK_CATALOG.values())[:limit]
-        return [
+        result = [
             SymbolSearchItem(
                 symbol=entry.symbol,
                 exchange=exchange,
@@ -591,24 +718,26 @@ def search_catalog(
             )
             for entry in items
         ]
+        return result, 0
 
     try:
         cleaned_query, hinted = _strip_symbol_affixes(raw)
     except ValueError:
-        return []
+        return [], 99
     effective_exchange = hinted or exchange
     q_norm = _normalize_search_text(cleaned_query)
     q_compact = _compact_search_text(cleaned_query)
     q_tokens = [token for token in q_norm.split() if token]
     if not q_compact:
-        return []
+        return [], 99
 
     scored: list[tuple[int, int, int, int, str, SymbolSearchItem]] = []
 
     for idx_meta in INDIAN_INDICES:
         alias_symbol = _INDEX_ALIASES.get(q_norm)
-        alias_tier = 0 if alias_symbol == idx_meta.symbol else None
-        if alias_tier is None:
+        if alias_symbol == idx_meta.symbol:
+            tier, secondary = 0, 0
+        else:
             match = _score_search_match(
                 q_norm,
                 q_compact,
@@ -621,8 +750,6 @@ def search_catalog(
             if match is None:
                 continue
             tier, secondary = match
-        else:
-            tier, secondary = alias_tier, 0
         item = SymbolSearchItem(
             symbol=idx_meta.symbol,
             exchange=idx_meta.exchange,
@@ -630,46 +757,125 @@ def search_catalog(
             sector="Index",
             index_universe="Index",
         )
-        scored.append(
-            (tier, secondary, 0, len(item.symbol), item.symbol, item)
-        )
+        scored.append((tier, secondary, 0, len(item.symbol), item.symbol, item))
 
     stock_alias = _SYMBOL_ALIASES.get(q_norm)
-    for entry in NSE_STOCK_CATALOG.values():
-        if stock_alias == entry.symbol:
-            tier, secondary = 0, 0
-        else:
-            match = _score_search_match(
-                q_norm,
-                q_compact,
-                q_tokens,
-                symbol=entry.symbol,
-                company_name=entry.company_name,
-                sector=entry.sector,
-                index_universe=entry.index_universe,
-            )
-            if match is None:
-                continue
-            tier, secondary = match
+    records = _get_search_records()
+    fuzzy_candidates: list[_SearchRecord] = []
+
+    def add_record_match(rec: _SearchRecord, tier: int, secondary: int) -> None:
         item = SymbolSearchItem(
-            symbol=entry.symbol,
+            symbol=rec.symbol,
             exchange=effective_exchange,
-            company_name=entry.company_name,
-            sector=entry.sector,
-            index_universe=entry.index_universe,
+            company_name=rec.company_name,
+            sector=rec.sector,
+            index_universe=rec.index_universe,
         )
         scored.append(
             (
                 tier,
                 secondary,
-                _universe_priority(entry.index_universe),
-                len(entry.symbol),
-                entry.symbol,
+                rec.universe_priority,
+                len(rec.symbol),
+                rec.symbol,
                 item,
             )
         )
 
+    for rec in records:
+        if not rec.matchable:
+            continue
+        if stock_alias == rec.symbol_upper:
+            add_record_match(rec, 0, 0)
+            continue
+        match = _score_normalized(
+            q_norm,
+            q_compact,
+            q_tokens,
+            symbol_upper=rec.symbol_upper,
+            symbol_norm=rec.symbol_norm,
+            symbol_compact=rec.symbol_compact,
+            symbol_words=rec.symbol_words,
+            name_norm=rec.name_norm,
+            name_compact=rec.name_compact,
+            name_words=rec.name_words,
+            sector_norm=rec.sector_norm,
+            universe_norm=rec.universe_norm,
+            include_fuzzy=False,
+        )
+        if match is None:
+            fuzzy_candidates.append(rec)
+            continue
+        add_record_match(rec, match[0], match[1])
+
+    # Typo-tolerant / subsequence pass only when no direct matches were found.
+    if not scored and fuzzy_candidates:
+        for rec in fuzzy_candidates:
+            match = _score_normalized(
+                q_norm,
+                q_compact,
+                q_tokens,
+                symbol_upper=rec.symbol_upper,
+                symbol_norm=rec.symbol_norm,
+                symbol_compact=rec.symbol_compact,
+                symbol_words=rec.symbol_words,
+                name_norm=rec.name_norm,
+                name_compact=rec.name_compact,
+                name_words=rec.name_words,
+                sector_norm=rec.sector_norm,
+                universe_norm=rec.universe_norm,
+                include_fuzzy=True,
+            )
+            if match is not None:
+                add_record_match(rec, match[0], match[1])
+
     scored.sort(key=lambda row: (row[0], row[1], row[2], row[3], row[4]))
     if any(row[0] <= 3 for row in scored):
         scored = [row for row in scored if row[0] < 6]
-    return [row[5] for row in scored[:limit]]
+    best_tier = scored[0][0] if scored else 99
+    return [row[5] for row in scored[:limit]], best_tier
+
+
+def search_catalog(
+    query: str,
+    exchange: Exchange = Exchange.NSE,
+    limit: int = 25,
+) -> list[SymbolSearchItem]:
+    """Search all NSE-listed stocks + indices using prefix, token, typo and alias matching."""
+    items, _ = _search_catalog_scored(query, exchange, limit)
+    return items
+
+
+def search_symbols(
+    query: str,
+    exchange: Exchange = Exchange.NSE,
+    limit: int = 25,
+) -> list[SymbolSearchItem]:
+    """Full stock search: local NSE master first, Yahoo Finance fallback for gaps/BSE."""
+    raw = query.strip()
+    local_items, best_tier = _search_catalog_scored(raw, exchange, limit)
+    if not raw:
+        return local_items
+    if best_tier <= 3 and local_items:
+        return local_items
+
+    from app.market_data.remote_search import search_yahoo_symbols
+
+    remote_items = search_yahoo_symbols(raw, exchange, limit=min(limit * 2, 30))
+    if not remote_items:
+        return local_items
+
+    seen: set[tuple[str, str]] = set()
+    merged: list[SymbolSearchItem] = []
+    remote_first = best_tier >= 5 or not local_items
+    groups = (remote_items, local_items) if remote_first else (local_items, remote_items)
+    for group in groups:
+        for item in group:
+            key = (item.symbol.upper(), item.exchange.value)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(item)
+            if len(merged) >= limit:
+                return merged
+    return merged

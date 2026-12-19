@@ -30,6 +30,7 @@ from app.market_data.catalog import (
     normalize_symbol,
     resolve_exchange,
     search_catalog,
+    search_symbols,
 )
 from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
@@ -299,7 +300,7 @@ def search_market_symbols(
             and (not q.strip() or q.strip().upper() in entry.symbol or q.strip().lower() in entry.company_name.lower())
         ][:limit]
     else:
-        items = search_catalog(q, exchange=exchange, limit=limit)
+        items = search_symbols(q, exchange=exchange, limit=limit)
     if not include_quotes or not items:
         return items
     batch = market_service.get_quotes_batch([(it.symbol, it.exchange) for it in items[:15]])

@@ -4,7 +4,7 @@ A full-stack, strictly **virtual** paper trading, trading journal, risk manageme
 
 > **Important Boundaries**
 > - **100% Virtual Simulation:** No real-money deposits, demat order placement, or payment gateways exist anywhere in this codebase.
-> - **Zero Fabricated Prices:** Market quotes and candles come exclusively from live broker feeds (`Angel One SmartAPI`, `Upstox v2`), `Twelve Data`, NSE's public quote/history endpoints, or PostgreSQL bar cache, tagged with `LIVE`, `DELAYED`, or `EOD_HISTORICAL`.
+> - **Angel One Price Feed:** Live quotes and candles use Angel One SmartAPI exclusively. If Angel One is not configured or unavailable, market data is reported unavailable instead of switching to another provider.
 > - **Chart Attribution:** Interactive price & equity charts use [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/) under the Apache-2.0 License with attribution retained.
 
 ---
@@ -36,7 +36,7 @@ nse_cloud_paper_trader/
 - **Strategy Lab & Historical Backtester (`/backtest`):** Run sequential look-ahead-free simulations (`EMA_CROSS`, `RSI_MEAN_REVERSION`, `MACD_TREND`, `BREAKOUT_20D`) over `bars[:t+1]` executed at `bars[t+1].open` + slippage + NSE statutory charges, with In-Sample vs Out-of-Sample split, `BULL`/`BEAR`/`SIDEWAYS` regime breakdown, Strategy A vs B overlay, and explicit survivorship bias caveats.
 - **Technical Screener & Alerts (`/scanner`):** Screen NSE stocks by RSI, EMA20 trend, Relative Volume, and MACD cross, plus custom Watchlists and Price/RSI alert rules.
 - **Quant Analytics & Grounded AI (`/analytics`):** Profit Factor, Expectancy, Sharpe, Sortino, Max Drawdown, Sector Concentration Guard, Behavioral Mistake Cost table, Printable/CSV Tear Sheet, and a read-only AI Research Assistant citing real database order & journal IDs.
-- **Feed & Account Setup (`/settings`):** Live health monitor for `Angel One SmartAPI`, `Upstox v2`, `Twelve Data`, and NSE's free public daily feed, plus Supabase Auth / Local Dev Sandbox switching and Open Source Licenses.
+- **Feed & Account Setup (`/settings`):** Live health monitor for Angel One SmartAPI, plus Supabase Auth / Local Dev Sandbox switching and Open Source Licenses.
 
 ---
 
@@ -47,16 +47,15 @@ Double-click **`launch_quantlab.bat`** inside `C:\Users\vijay\teamwork_projects\
 
 ### Option B — Manual Two-Terminal Setup
 #### 1. Prepare Environment Variables
-Copy `.env.example` to `.env` at repo root and `apps/web/.env.local.example` to `apps/web/.env.local`. By default (`ALLOW_LOCAL_DEV_STORE=true`), the app runs locally at ₹0 using NSE's public quote and daily-history endpoints with local SQLite. NSE public history is daily only; intraday candles require a configured broker or Twelve Data.
+Copy `.env.example` to `.env` at repo root and `apps/web/.env.local.example` to `apps/web/.env.local`. By default (`ALLOW_LOCAL_DEV_STORE=true`), the app uses local SQLite. Configure all four `ANGEL_*` variables in `.env` for quotes and candles; when unavailable, the market-data API reports an error without switching to another feed.
 
 #### 2. Run FastAPI Quant Service & Financial `pytest` Suite
 ```powershell
 cd C:\Users\vijay\teamwork_projects\nse_cloud_paper_trader\services\quant
 python -m venv .venv_quant
 .\.venv_quant\Scripts\python.exe -m pip install -r requirements.txt
-# Optional only if you use Supabase Cloud PostgreSQL or Angel One SmartAPI:
+# Optional only if you use Supabase Cloud PostgreSQL:
 # .\.venv_quant\Scripts\python.exe -m pip install -r requirements-cloud.txt
-# .\.venv_quant\Scripts\python.exe -m pip install -r requirements-brokers.txt
 .\.venv_quant\Scripts\python.exe -m pytest -v tests/
 .\.venv_quant\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
@@ -76,6 +75,6 @@ Open `http://127.0.0.1:3000`.
 ### 4. Upgrading to Supabase Cloud & Live ₹0 Indian Broker Ticks
 1. Run `supabase/migrations/001_initial_schema.sql` in your Supabase SQL Editor.
 2. Fill `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, and `DATABASE_URL` in `.env` and `apps/web/.env.local`.
-3. Optionally configure `ANGEL_API_KEY` + `ANGEL_CLIENT_CODE` + `ANGEL_PIN` + `ANGEL_TOTP_SECRET` (Angel One SmartAPI) or `UPSTOX_ACCESS_TOKEN` (Upstox v2) to upgrade quotes from NSE's free delayed feed to `LIVE` ticks using your own demat credentials.
+3. Configure `ANGEL_API_KEY` + `ANGEL_CLIENT_CODE` + `ANGEL_PIN` + `ANGEL_TOTP_SECRET` (Angel One SmartAPI) to enable quotes and candles using your own demat credentials.
 
-*(Note: Earlier Streamlit prototype files remain in top-level `app.py`/`core/`/`app_pages/` until you remove them; the rebuilt Next.js + FastAPI + Supabase platform lives in `apps/web/`, `services/quant/`, and `supabase/`.)*
+*(Note: Earlier Streamlit prototype files remain in top-level `app.py`/`core/`/`app_pages/`. That prototype now requires all four `ANGEL_*` credentials in the root `.env` and uses Angel One SmartAPI exclusively for quotes and candles; it does not fall back to NSE prices. The rebuilt Next.js + FastAPI + Supabase platform lives in `apps/web/`, `services/quant/`, and `supabase/`.)*
