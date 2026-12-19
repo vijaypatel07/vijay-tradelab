@@ -29,6 +29,10 @@ from app.market_data.providers import (
     IST,
     MarketDataProvider,
     MarketDataUnavailableError,
+    NSEIndiaProvider,
+    TwelveDataProvider,
+    UpstoxProvider,
+    YahooFinanceProvider,
     get_indian_market_status,
     validate_timeframe,
 )
@@ -130,7 +134,11 @@ class MarketDataService:
                     client_code=self._settings.angel_client_code,
                     pin=self._settings.angel_pin,
                     totp_secret=self._settings.angel_totp_secret,
-                )
+                ),
+                UpstoxProvider(access_token=self._settings.upstox_access_token),
+                TwelveDataProvider(api_key=self._settings.twelvedata_api_key),
+                NSEIndiaProvider(),
+                YahooFinanceProvider(),
             ]
 
         self._bar_cache_store = bar_cache_store

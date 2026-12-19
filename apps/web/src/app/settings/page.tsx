@@ -83,6 +83,9 @@ export default function SettingsPage() {
   const [providers, setProviders] = useState<ProviderHealthItem[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(false);
   const [providerError, setProviderError] = useState<unknown>(null);
+  const [guideTab, setGuideTab] = useState<"ANGEL" | "UPSTOX" | "TWELVEDATA">(
+    "ANGEL"
+  );
 
   // Supabase Auth state
   const [email, setEmail] = useState("");
@@ -1075,10 +1078,10 @@ export default function SettingsPage() {
       <div className="panel p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ink-secondary">
-            Market Data Feed
+            Market Data Feed Priority
           </h2>
           <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
-            Only provider: Angel One SmartAPI
+            Priority: Live Broker → Twelve Data → NSE public feed (daily)
           </span>
         </div>
 
@@ -1117,35 +1120,102 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        {/* Angel One is the only configured quote/candle provider. */}
+        {/* Step-by-Step ₹0 Broker Feed Guide */}
         <div className="mt-3 rounded-lg border border-subtle bg-canvas p-3.5 text-xs space-y-2.5">
-          <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
-            <Shield className="h-4 w-4 text-bull" />
-            Angel One SmartAPI — only quote and candle provider
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
+              <Shield className="h-4 w-4 text-bull" />
+              ₹0 Personal Broker Live Feed Setup (Server-Side Only)
+            </div>
+            <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[10px]">
+              {(
+                [
+                  ["ANGEL", "Angel One SmartAPI"],
+                  ["UPSTOX", "Upstox v2"],
+                  ["TWELVEDATA", "Twelve Data"],
+                ] as const
+              ).map(([key, lbl]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setGuideTab(key)}
+                  className={cn(
+                    "rounded px-2.5 py-1 font-medium",
+                    guideTab === key
+                      ? "bg-brand text-slate-950"
+                      : "text-ink-secondary"
+                  )}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
-          <ol className="list-decimal space-y-1 pl-5 text-[11px] leading-relaxed text-ink-secondary">
-            <li>
-              Create a free SmartAPI app at{" "}
-              <span className="font-mono text-brand">smartapi.angelbroking.com</span>{" "}
-              using your personal Angel One demat account.
-            </li>
-            <li>
-              Enable TOTP in SmartAPI security settings and copy your TOTP secret
-              key.
-            </li>
-            <li>
-              Add{" "}
-              <span className="font-mono text-ink-primary">
-                ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PIN, ANGEL_TOTP_SECRET
-              </span>{" "}
-              to the backend <span className="font-mono">.env</span> (never{" "}
-              <span className="font-mono">NEXT_PUBLIC_*</span>).
-            </li>
-            <li>
-              Restart FastAPI and click Refresh Health. If Angel One is unavailable,
-              market requests fail instead of switching to another feed.
-            </li>
-          </ol>
+
+          {guideTab === "ANGEL" && (
+            <ol className="list-decimal space-y-1 pl-5 text-[11px] leading-relaxed text-ink-secondary">
+              <li>
+                Create a free SmartAPI app at{" "}
+                <span className="font-mono text-brand">smartapi.angelbroking.com</span>{" "}
+                using your personal Angel One demat account (₹0 API fee).
+              </li>
+              <li>
+                Enable TOTP in SmartAPI security settings and copy your TOTP secret
+                key.
+              </li>
+              <li>
+                Add{" "}
+                <span className="font-mono text-ink-primary">
+                  ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PIN, ANGEL_TOTP_SECRET
+                </span>{" "}
+                to your backend <span className="font-mono">.env</span> (never in{" "}
+                <span className="font-mono">NEXT_PUBLIC_*</span>).
+              </li>
+              <li>
+                Restart FastAPI and click Refresh Health above—quotes automatically
+                upgrade to <span className="text-bull font-semibold">LIVE</span>.
+              </li>
+            </ol>
+          )}
+
+          {guideTab === "UPSTOX" && (
+            <ol className="list-decimal space-y-1 pl-5 text-[11px] leading-relaxed text-ink-secondary">
+              <li>
+                Register a personal developer app on{" "}
+                <span className="font-mono text-brand">upstox.com/developer</span>{" "}
+                (₹0 API fee).
+              </li>
+              <li>
+                Generate your daily OAuth access token and set{" "}
+                <span className="font-mono text-ink-primary">
+                  UPSTOX_ACCESS_TOKEN=...
+                </span>{" "}
+                in your FastAPI environment.
+              </li>
+              <li>
+                Upstox v2 feeds NSE live LTP/OHLC directly. Without a broker or
+                Twelve Data key, the free NSE public feed supplies delayed quotes
+                and daily candles only.
+              </li>
+            </ol>
+          )}
+
+          {guideTab === "TWELVEDATA" && (
+            <ol className="list-decimal space-y-1 pl-5 text-[11px] leading-relaxed text-ink-secondary">
+              <li>
+                Claim a free tier key (800 req/day, 8 req/min) at{" "}
+                <span className="font-mono text-brand">twelvedata.com</span>.
+              </li>
+              <li>
+                Set{" "}
+                <span className="font-mono text-ink-primary">
+                  TWELVEDATA_API_KEY=...
+                </span>{" "}
+                in FastAPI <span className="font-mono">.env</span> for secondary delayed
+                quotes when broker live feeds are inactive.
+              </li>
+            </ol>
+          )}
         </div>
       </div>
 

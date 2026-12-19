@@ -8,7 +8,11 @@ This document defines the strict boundary and data contract shared across all sp
   - `CNC` (`NSE_CNC` Equity Delivery / Investing — 0 brokerage in standard discount model, 0.1% STT buy+sell, 0.015% buy stamp, NSE exchange + SEBI + 18% GST)
   - `MIS` (`NSE_MIS` Intraday Equity — `min(₹20, 0.03%)` brokerage per order, 0.025% STT sell only, 0.003% buy stamp, NSE exchange + SEBI + 18% GST)
   - `RAW` (Zero brokerage/fee pure mathematical strategy isolation mode)
-- **Market Data (Zero Fabricated Prices):** `AngelOneSmartAPIProvider` (`ANGEL_SMARTAPI`) is the only registered quote/candle provider. All four `ANGEL_*` credentials are required. If Angel One fails or is unconfigured, no alternate API is called; the API returns structured `503 SERVICE_UNAVAILABLE` (`MARKET_DATA_UNAVAILABLE`) when no usable cache exists and **never generates synthetic/random prices**.
+- **Market Data Hierarchy (Zero Fabricated Prices):**
+  1. **Live Broker Feeds (₹0 API with personal demat):** `AngelOneSmartAPIProvider` (`ANGEL_SMARTAPI`) or `UpstoxProvider` (`UPSTOX_V2`) -> returns freshness `LIVE` when configured & market open.
+  2. **Secondary Free API:** `TwelveDataProvider` (`TWELVE_DATA`) -> returns `DELAYED` when `TWELVEDATA_API_KEY` is configured.
+  3. **Zero-Key Free NSE Daily Fallback:** `NSEIndiaProvider` (`NSE_INDIA`) -> returns delayed quotes and daily historical candles using NSE's public endpoints; intraday history requires a configured broker or Twelve Data. Responses are cached as OHLCV bars.
+  - If all providers fail or rate-limit and no cached bar exists, the API returns structured `503 SERVICE_UNAVAILABLE` (`MARKET_DATA_UNAVAILABLE`) and **never generates synthetic/random prices**.
 
 ## 2. Authentication & Security Contract
 - Every `/api/v1/*` request requires `Authorization: Bearer <supabase_jwt>` in production.
@@ -21,9 +25,9 @@ This document defines the strict boundary and data contract shared across all sp
 | :--- | :--- | :--- |
 | `/health` | `GET` | Service status, DB mode (`POSTGRES` / `LOCAL_SQLITE`), active data providers, freshness capability |
 | `/market/quote/{symbol}` | `GET` | Latest quote with `price`, `prev_close`, `change_pct`, `day_high`, `day_low`, `volume`, `source`, `freshness_tier`, `quote_ts` |
-| `/market/candles/{symbol}` | `GET` | OHLCV array (`timeframe`: `5m`, `15m`, `1h`, `1d`; `bars`: `60..1000`), EMA20, RSI14, MACD summary, `source`, `freshness_tier`; fetched exclusively from Angel One SmartAPI. |
+| `/market/candles/{symbol}` | `GET` | OHLCV array (`timeframe`: `5m`, `15m`, `1h`, `1d`; `bars`: `60..1000`), EMA20, RSI14, MACD summary, `source`, `freshness_tier`. NSE-only free fallback provides daily bars; intraday requires an enabled broker or Twelve Data provider. |
 | `/market/search` | `GET` | Search NSE catalog symbols + sector tags (`q=`) |
-| `/market/provider-status` | `GET` | Shows Angel One SmartAPI configuration status |
+| `/market/provider-status` | `GET` | Shows configured vs unconfigured status of Angel One SmartAPI, Upstox, Twelve Data, and NSE's public feed |
 | `/portfolios` | `GET`, `POST` | List/create virtual portfolios (`name`, `initial_capital`, `charge_profile`, `max_trade_risk_pct`, `daily_loss_limit_pct`) |
 | `/portfolios/{id}/summary` | `GET` | Portfolio valuation: `cash_balance`, `invested_cost`, `market_value`, `unrealized_pnl`, `realized_pnl`, `equity`, `daily_pnl`, `positions[]`, `open_orders[]`, `risk_alerts[]` |
 | `/portfolios/{id}/funds` | `POST`, `GET` | Deposit/withdraw virtual cash + immutable `funds_ledger` |

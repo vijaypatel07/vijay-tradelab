@@ -1,30 +1,18 @@
-"""Angel One market data, NSE research helpers, and ECharts/Plotly chart specs."""
+"""Market data fetching from NSE's public feed and ECharts/Plotly chart specs."""
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
 import requests
 from plotly.subplots import make_subplots
-from dotenv import load_dotenv
 
 from core.db import IST
-
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-
-try:
-    import pyotp
-    from SmartApi import SmartConnect
-except ImportError:
-    pyotp = None
-    SmartConnect = None
 
 KEY_INDICES: dict[str, str] = {
     "NIFTY 50": "^NSEI",
@@ -104,25 +92,6 @@ _NSE_SESSION.headers.update(
 )
 _NSE_LOCK = threading.RLock()
 _NSE_SESSION_INITIALIZED = False
-_ANGEL_LOCK = threading.RLock()
-_ANGEL_CLIENT: Any = None
-_ANGEL_SESSION_CREATED_AT = 0.0
-_ANGEL_SESSION_TTL_SECONDS = 21600.0
-_ANGEL_TOKEN_CACHE: dict[tuple[str, str], tuple[str, str]] = {}
-_ANGEL_INTERVAL_MAP = {
-    "1m": "ONE_MINUTE",
-    "5m": "FIVE_MINUTE",
-    "15m": "FIFTEEN_MINUTE",
-    "30m": "THIRTY_MINUTE",
-    "1h": "ONE_HOUR",
-    "1d": "ONE_DAY",
-}
-_ANGEL_INDEX_SEARCH = {
-    "^NSEI": ("NSE", "Nifty 50"),
-    "^NSEBANK": ("NSE", "Nifty Bank"),
-    "^BSESN": ("BSE", "SENSEX"),
-    "^CNXIT": ("NSE", "Nifty IT"),
-}
 
 
 def _nse_get_json(path: str, params: dict[str, str]) -> dict[str, Any]:
@@ -168,13 +137,6 @@ def normalize_indian_symbol(raw_symbol: str) -> str:
 
 def coerce_period_for_interval(interval: str, requested_period: str | None) -> str:
     """Return a supported historical period for the requested interval."""
-    valid_periods = ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "max")
-    if (
-        interval in _ANGEL_INTERVAL_MAP
-        and interval != "1d"
-        and requested_period in valid_periods
-    ):
-        return requested_period
     allowed = INTERVAL_ALLOWED_PERIODS.get(interval, ("6mo", "1y"))
     if requested_period in allowed:
         return requested_period
@@ -260,309 +222,108 @@ def _fetch_nse_history(symbol: str, period: str) -> pd.DataFrame:
     return normalize_ohlcv_df(data)
 
 
-def _angel_credentials() -> tuple[str, str, str, str]:
-    credentials = (
-        os.getenv("ANGEL_API_KEY", "").strip(),
-        os.getenv("ANGEL_CLIENT_CODE", "").strip(),
-        os.getenv("ANGEL_PIN", "").strip(),
-        os.getenv("ANGEL_TOTP_SECRET", "").strip(),
-    )
-    if not all(credentials):
-        raise RuntimeError(
-            "Configure ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PIN, and "
-            "ANGEL_TOTP_SECRET in the root .env file."
-        )
-    return credentials
-
-
-def _safe_angel_error(error: Any) -> str:
-    message = str(error)
-    for key in ("ANGEL_API_KEY", "ANGEL_CLIENT_CODE", "ANGEL_PIN", "ANGEL_TOTP_SECRET"):
-        secret = os.getenv(key, "").strip()
-        if secret:
-            message = message.replace(secret, "[REDACTED]")
-    return message
-
-
-def _angel_session(*, refresh: bool = False) -> Any:
-    global _ANGEL_CLIENT, _ANGEL_SESSION_CREATED_AT
-    if SmartConnect is None or pyotp is None:
-        raise RuntimeError(
-            "Angel One support is missing. Install the project requirements, "
-            "including smartapi-python and pyotp."
-        )
-    api_key, client_code, pin, totp_secret = _angel_credentials()
-    with _ANGEL_LOCK:
-        now = time.monotonic()
-        if (
-            _ANGEL_CLIENT is not None
-            and not refresh
-            and now - _ANGEL_SESSION_CREATED_AT < _ANGEL_SESSION_TTL_SECONDS
-        ):
-            return _ANGEL_CLIENT
-
-        client = SmartConnect(api_key=api_key)
-        try:
-            response = client.generateSession(
-                client_code,
-                pin,
-                pyotp.TOTP(totp_secret.replace(" ", "")).now(),
-            )
-        except Exception as exc:
-            _ANGEL_CLIENT = None
-            raise RuntimeError(f"Angel One login failed: {exc}") from exc
-        if not isinstance(response, dict) or not response.get("status"):
-            _ANGEL_CLIENT = None
-            message = (
-                response.get("message", "Authentication rejected.")
-                if isinstance(response, dict)
-                else "Authentication rejected."
-            )
-            raise RuntimeError(f"Angel One login failed: {message}")
-
-        _ANGEL_CLIENT = client
-        _ANGEL_SESSION_CREATED_AT = now
-        return client
-
-
-def _angel_call(call: Any) -> Any:
-    try:
-        response = call(_angel_session())
-    except Exception as exc:
-        message = str(exc).lower()
-        if "token" not in message and "session" not in message:
-            raise
-        response = call(_angel_session(refresh=True))
-    if isinstance(response, dict) and not response.get("status"):
-        error_code = str(response.get("errorcode") or "").upper()
-        message = str(response.get("message") or "").lower()
-        if (
-            error_code in {"AG8001", "AG8002", "AG8003", "AB1010", "AB1007"}
-            or "token" in message
-            or "session" in message
-        ):
-            response = call(_angel_session(refresh=True))
-    return response
-
-
-def _resolve_angel_instrument(client: Any, symbol: str) -> tuple[str, str, str]:
-    clean = normalize_indian_symbol(symbol)
-    if clean in _ANGEL_INDEX_SEARCH:
-        exchange, search_name = _ANGEL_INDEX_SEARCH[clean]
-    else:
-        exchange = "BSE" if clean.endswith(".BO") else "NSE"
-        search_name = clean[:-3] if clean.endswith((".NS", ".BO")) else clean
-
-    cache_key = (exchange, clean)
-    cached = _ANGEL_TOKEN_CACHE.get(cache_key)
-    if cached:
-        return exchange, cached[0], cached[1]
-
-    response = client.searchScrip(exchange, search_name)
-    if not isinstance(response, dict) or not response.get("status"):
-        message = (
-            response.get("message", "Symbol lookup failed.")
-            if isinstance(response, dict)
-            else "Symbol lookup failed."
-        )
-        raise RuntimeError(f"Angel One symbol lookup failed for {clean}: {message}")
-
-    expected = search_name.upper()
-    candidates = response.get("data") or []
-    match = next(
-        (
-            item
-            for item in candidates
-            if isinstance(item, dict)
-            and str(item.get("tradingsymbol") or "").upper()
-            in {expected, f"{expected}-EQ"}
-            and str(item.get("symboltoken") or "").strip()
-        ),
-        None,
-    )
-    if match is None and clean in _ANGEL_INDEX_SEARCH:
-        match = next(
-            (
-                item
-                for item in candidates
-                if isinstance(item, dict) and str(item.get("symboltoken") or "").strip()
-            ),
-            None,
-        )
-    if match is None:
-        raise RuntimeError(f"Angel One did not find an instrument for {clean}.")
-
-    trading_symbol = str(match.get("tradingsymbol") or "").strip()
-    token = str(match.get("symboltoken") or "").strip()
-    _ANGEL_TOKEN_CACHE[cache_key] = (trading_symbol, token)
-    return exchange, trading_symbol, token
-
-
-def _angel_candle_frame(
-    symbol: str,
-    interval: str,
-    start_dt: datetime,
-    end_dt: datetime,
-) -> pd.DataFrame:
-    smart_interval = _ANGEL_INTERVAL_MAP.get(interval)
-    if smart_interval is None:
-        raise ValueError(f"Angel One does not support candle interval '{interval}'.")
-
-    def request(client: Any) -> Any:
-        exchange, _, token = _resolve_angel_instrument(client, symbol)
-        return client.getCandleData(
-            {
-                "exchange": exchange,
-                "symboltoken": token,
-                "interval": smart_interval,
-                "fromdate": start_dt.strftime("%Y-%m-%d %H:%M"),
-                "todate": end_dt.strftime("%Y-%m-%d %H:%M"),
-            }
-        )
-
-    response = _angel_call(request)
-    if not isinstance(response, dict) or not response.get("status"):
-        message = (
-            response.get("message", "Candle request failed.")
-            if isinstance(response, dict)
-            else "Candle request failed."
-        )
-        raise RuntimeError(f"Angel One candle request failed: {message}")
-    rows = response.get("data") or []
-    records: list[dict[str, Any]] = []
-    timestamps: list[Any] = []
-    for row in rows:
-        if not isinstance(row, (list, tuple)) or len(row) < 5:
-            continue
-        timestamps.append(row[0])
-        records.append(
-            {
-                "Open": row[1],
-                "High": row[2],
-                "Low": row[3],
-                "Close": row[4],
-                "Volume": row[5] if len(row) > 5 else 0,
-            }
-        )
-    if not records:
-        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
-    frame = pd.DataFrame.from_records(
-        records, index=pd.to_datetime(timestamps, errors="coerce")
-    )
-    frame = frame.loc[~frame.index.isna()]
-    return normalize_ohlcv_df(frame)
-
-
 def fetch_ohlcv(
     symbol: str,
     period: str = "5d",
     interval: str = "15m",
     max_retries: int = 2,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Fetch OHLCV candles exclusively from Angel One SmartAPI."""
+    """Fetch daily OHLCV candles from the free NSE public endpoint."""
     norm_symbol = normalize_indian_symbol(symbol)
     if not norm_symbol:
         return pd.DataFrame(), {
             "symbol": "",
             "latency_ms": 0.0,
-            "source": "ANGEL_SMARTAPI",
+            "source": "none",
             "error": "Empty symbol",
         }
 
     safe_period = coerce_period_for_interval(interval, period)
+    last_error = ""
     start = time.perf_counter()
-    _ = max_retries
-    period_days = {
-        "1d": 1,
-        "5d": 5,
-        "1mo": 31,
-        "3mo": 93,
-        "6mo": 186,
-        "1y": 366,
-        "2y": 732,
-        "5y": 1830,
-        "max": 3650,
-    }.get(safe_period, 31)
-    now = datetime.now(IST)
-    start_dt = now - timedelta(days=period_days)
-    request_interval = "1d" if interval in ("1wk", "1mo") else interval
-    try:
-        frame = _angel_candle_frame(norm_symbol, request_interval, start_dt, now)
-        if interval == "1wk" and not frame.empty:
-            frame = frame.resample("W-FRI").agg(
-                {
-                    "Open": "first",
-                    "High": "max",
-                    "Low": "min",
-                    "Close": "last",
-                    "Volume": "sum",
-                }
-            ).dropna(subset=["Close"])
-        if interval == "1mo" and not frame.empty:
-            frame = frame.resample("ME").agg(
-                {
-                    "Open": "first",
-                    "High": "max",
-                    "Low": "min",
-                    "Close": "last",
-                    "Volume": "sum",
-                }
-            ).dropna(subset=["Close"])
-        latency_ms = round((time.perf_counter() - start) * 1000.0, 1)
-        error = "" if not frame.empty else f"Angel One returned no candles for {norm_symbol}."
-        return frame, {
+
+    if interval not in ("1d", "1wk"):
+        return pd.DataFrame(), {
             "symbol": norm_symbol,
             "period": safe_period,
             "interval": interval,
-            "latency_ms": latency_ms,
-            "source": "ANGEL_SMARTAPI",
-            "error": error,
+            "latency_ms": 0.0,
+            "source": "NSE_INDIA",
+            "error": (
+                "NSE public history is daily only; configure a broker or Twelve Data "
+                "for intraday candles."
+            ),
         }
-    except Exception as exc:
-        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"]), {
-            "symbol": norm_symbol,
-            "period": safe_period,
-            "interval": interval,
-            "latency_ms": round((time.perf_counter() - start) * 1000.0, 1),
-            "source": "ANGEL_SMARTAPI",
-            "error": _safe_angel_error(exc),
-        }
+
+    for attempt in range(max_retries + 1):
+        try:
+            df = _fetch_nse_history(norm_symbol, safe_period)
+            if interval == "1wk" and not df.empty:
+                df = df.resample("W-FRI").agg(
+                    {
+                        "Open": "first",
+                        "High": "max",
+                        "Low": "min",
+                        "Close": "last",
+                        "Volume": "sum",
+                    }
+                ).dropna(subset=["Close"])
+            if not df.empty:
+                latency_ms = round((time.perf_counter() - start) * 1000.0, 1)
+                return df, {
+                    "symbol": norm_symbol,
+                    "period": safe_period,
+                    "interval": interval,
+                    "latency_ms": latency_ms,
+                    "source": "NSE_INDIA",
+                    "error": "",
+                }
+            last_error = f"No candle data returned for {norm_symbol}."
+        except Exception as exc:
+            last_error = str(exc)
+
+        if attempt < max_retries:
+            time.sleep(0.3 * (2**attempt))
+
+    latency_ms = round((time.perf_counter() - start) * 1000.0, 1)
+    return pd.DataFrame(), {
+        "symbol": norm_symbol,
+        "period": safe_period,
+        "interval": interval,
+        "latency_ms": latency_ms,
+        "source": "NSE_INDIA",
+        "error": last_error or "Data fetch failed.",
+    }
 
 
 def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
-    """Fetch a quote exclusively from Angel One SmartAPI."""
+    """Fetch latest price, daily change, day high/low, volume, and 20-EMA trend."""
     norm_symbol = normalize_indian_symbol(symbol)
-    daily_df, daily_meta = fetch_ohlcv(
-        norm_symbol, period="1mo", interval="1d", max_retries=1
-    )
+    daily_df, daily_meta = fetch_ohlcv(norm_symbol, period="1mo", interval="1d", max_retries=1)
+    nse_quote: dict[str, Any] = {}
+    quote_error = ""
     try:
-        def request(client: Any) -> Any:
-            exchange, trading_symbol, token = _resolve_angel_instrument(client, norm_symbol)
-            if hasattr(client, "getMarketData"):
-                full_response = client.getMarketData("FULL", {exchange: [token]})
-                if isinstance(full_response, dict) and full_response.get("status"):
-                    fetched = (full_response.get("data") or {}).get("fetched") or []
-                    if fetched:
-                        return {"status": True, "data": fetched[0]}
-            return client.ltpData(exchange, trading_symbol, token)
-
-        quote_response = _angel_call(request)
-        if not isinstance(quote_response, dict) or not quote_response.get("status"):
-            message = (
-                quote_response.get("message", "Quote request failed.")
-                if isinstance(quote_response, dict)
-                else "Quote request failed."
-            )
-            raise RuntimeError(f"Angel One quote request failed: {message}")
-        quote_payload = quote_response.get("data") or {}
+        if not norm_symbol.endswith(".NS"):
+            raise ValueError("NSE public quote endpoint supports NSE-listed equities only.")
+        nse_quote = _nse_get_json(
+            "/api/quote-equity",
+            {"symbol": norm_symbol[:-3]},
+        )
     except Exception as exc:
-        quote_payload = {}
-        quote_error = _safe_angel_error(exc)
-    else:
-        quote_error = ""
+        quote_error = str(exc)
 
+    price_info = nse_quote.get("priceInfo") or {}
+    day_range = price_info.get("intraDayHighLow") or {}
+    market_book = nse_quote.get("marketDeptOrderBook") or {}
+    trade_info = market_book.get("tradeInfo") or {}
+    if not isinstance(day_range, dict):
+        day_range = {}
+    if not isinstance(trade_info, dict):
+        trade_info = {}
     latest = daily_df.iloc[-1] if not daily_df.empty else None
-    ltp_value = _as_float(quote_payload.get("ltp"))
+    ltp_value = price_info.get("lastPrice")
+    if ltp_value is None and latest is not None:
+        ltp_value = latest["Close"]
     if ltp_value is None:
         return {
             "symbol": norm_symbol,
@@ -576,33 +337,44 @@ def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
             "ema20": None,
             "above_ema20": None,
             "latency_ms": daily_meta.get("latency_ms", 0.0),
-            "source": "ANGEL_SMARTAPI",
-            "error": quote_error or "Angel One returned no quote.",
+            "source": "NSE_INDIA",
+            "error": quote_error or daily_meta.get("error") or "No quote available.",
         }
 
-    ltp = ltp_value
-    prev_close = _as_float(quote_payload.get("close"))
+    ltp = _as_float(ltp_value)
+    if ltp is None:
+        return {
+            "symbol": norm_symbol,
+            "ltp": None,
+            "prev_close": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "day_high": None,
+            "day_low": None,
+            "volume": 0,
+            "ema20": None,
+            "above_ema20": None,
+            "latency_ms": daily_meta.get("latency_ms", 0.0),
+            "source": "NSE_INDIA",
+            "error": "NSE public feed returned an invalid price.",
+        }
+    prev_close = _as_float(price_info.get("previousClose"))
     if prev_close is None:
         prev_close = (
             daily_df["Close"].iloc[-2]
             if len(daily_df) >= 2
             else latest["Open"] if latest is not None else ltp
         )
-    day_high = _as_float(quote_payload.get("high")) or (
+    day_high = _as_float(day_range.get("max")) or (
         float(latest["High"]) if latest is not None else ltp
     )
-    day_low = _as_float(quote_payload.get("low")) or (
+    day_low = _as_float(day_range.get("min")) or (
         float(latest["Low"]) if latest is not None else ltp
     )
-    volume_value = (
-        quote_payload.get("tradeVolume")
-        or quote_payload.get("volume")
-        or (latest["Volume"] if latest is not None else 0)
-    )
     try:
-        volume = max(0, int(float(volume_value or 0)))
+        volume = int(float(trade_info.get("totalTradedVolume") or latest["Volume"]))
     except (TypeError, ValueError):
-        volume = 0
+        volume = int(latest["Volume"]) if latest is not None else 0
     latency_ms = daily_meta.get("latency_ms", 0.0)
 
     change = round(ltp - prev_close, 2)
@@ -639,7 +411,7 @@ def fetch_quote_snapshot(symbol: str) -> dict[str, Any]:
         "ema20": ema20,
         "above_ema20": above_ema20,
         "latency_ms": latency_ms,
-        "source": "ANGEL_SMARTAPI",
+        "source": "NSE_INDIA",
         "error": "",
     }
 

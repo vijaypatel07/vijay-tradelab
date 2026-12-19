@@ -443,9 +443,9 @@ export const CONTEXTUAL_HELP_LIBRARY = {
       "Health of the FastAPI quant backend: ok or degraded, database mode (PostgreSQL or local SQLite), auth mode, and active quote feed. Refresh Health re-checks it.",
   },
   settings_feed_priority: {
-    title: "Market Data Provider",
+    title: "Market Data Priority",
     summary:
-      "Quotes and candles use Angel One SmartAPI only. If Angel One is unconfigured or unavailable, the market-data request fails rather than falling back to another provider. CONFIGURED means all server credentials are present.",
+      "Quotes are fetched in order from configured feeds: Angel One → Upstox → Twelve Data → NSE India → Yahoo Finance. First success wins and is cached for 15 seconds. CONFIGURED means server keys are present.",
   },
   settings_freshness_tiers: {
     title: "Freshness Tiers",

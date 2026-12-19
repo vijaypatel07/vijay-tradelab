@@ -65,7 +65,7 @@ else:
         st.markdown(f"### :material/person: {user['username']}")
         st.caption(
             f"Capital: {format_inr(user['starting_capital'])} · "
-            "Angel One SmartAPI quotes and candles"
+            "NSE public daily feed"
         )
 
         new_mode = st.selectbox(
