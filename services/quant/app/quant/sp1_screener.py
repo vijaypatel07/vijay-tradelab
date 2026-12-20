@@ -608,7 +608,61 @@ def run_sp1_screener(
     data_source = "LOCAL_OHLCV_CACHE"
     universe_size = len(symbols)
 
-    if not db_path.is_file():
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro&immutable=1", uri=True)
+            try:
+                nf_rows = conn.execute(
+                    "SELECT date, close FROM bars WHERE ticker='^NSEI' ORDER BY date ASC"
+                ).fetchall()
+                nifty_ret50 = None
+                if len(nf_rows) >= 51:
+                    latest_as_of = str(nf_rows[-1][0])
+                    c_now = float(nf_rows[-1][1])
+                    c_prev = float(nf_rows[-51][1])
+                    if c_prev > 0:
+                        nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
+
+                for sym in symbols:
+                    rows = conn.execute(
+                        "SELECT date, open, high, low, close, volume FROM bars "
+                        "WHERE ticker=? ORDER BY date DESC LIMIT 420",
+                        (f"{sym}.NS",),
+                    ).fetchall()
+                    if len(rows) < 60:
+                        continue
+                    rows.reverse()
+                    df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
+                    df = df.set_index("date").astype(float)
+                    scanned += 1
+                    res = _score_latest(df, nifty_ret50)
+                    if res is None:
+                        continue
+                    if latest_as_of is None:
+                        latest_as_of = res["as_of_session"]
+                    hit, is_sw, is_po = _build_hit_from_score(
+                        sym, res, mode=mode, min_score=min_score,
+                        company_map=company_map, industry_map=industry_map,
+                    )
+                    if is_sw:
+                        swing_cnt += 1
+                    if is_po:
+                        pos_cnt += 1
+                    if is_sw and is_po:
+                        both_cnt += 1
+                    if hit is not None:
+                        hits.append(hit)
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001 - fall back to live Yahoo scan if SQLite fails (e.g. Vercel read-only FS)
+            hits.clear()
+            scanned = 0
+            swing_cnt = 0
+            pos_cnt = 0
+            both_cnt = 0
+            latest_as_of = None
+
+    if scanned == 0:
         # Serverless / Vercel path: batch-fetch live Nifty 50 daily bars via yfinance.
         data_source = "YAHOO_LIVE_NIFTY50"
         universe_size = len(_VERCEL_FALLBACK_SYMBOLS)
@@ -647,51 +701,6 @@ def run_sp1_screener(
                 both_cnt += 1
             if hit is not None:
                 hits.append(hit)
-    else:
-        conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
-        try:
-            nf_rows = conn.execute(
-                "SELECT date, close FROM bars WHERE ticker='^NSEI' ORDER BY date ASC"
-            ).fetchall()
-            nifty_ret50 = None
-            if len(nf_rows) >= 51:
-                latest_as_of = str(nf_rows[-1][0])
-                c_now = float(nf_rows[-1][1])
-                c_prev = float(nf_rows[-51][1])
-                if c_prev > 0:
-                    nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
-
-            for sym in symbols:
-                rows = conn.execute(
-                    "SELECT date, open, high, low, close, volume FROM bars "
-                    "WHERE ticker=? ORDER BY date DESC LIMIT 420",
-                    (f"{sym}.NS",),
-                ).fetchall()
-                if len(rows) < 60:
-                    continue
-                rows.reverse()
-                df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
-                df = df.set_index("date").astype(float)
-                scanned += 1
-                res = _score_latest(df, nifty_ret50)
-                if res is None:
-                    continue
-                if latest_as_of is None:
-                    latest_as_of = res["as_of_session"]
-                hit, is_sw, is_po = _build_hit_from_score(
-                    sym, res, mode=mode, min_score=min_score,
-                    company_map=company_map, industry_map=industry_map,
-                )
-                if is_sw:
-                    swing_cnt += 1
-                if is_po:
-                    pos_cnt += 1
-                if is_sw and is_po:
-                    both_cnt += 1
-                if hit is not None:
-                    hits.append(hit)
-        finally:
-            conn.close()
 
     if mode == "swing":
         hits.sort(key=lambda h: (-h.swing_score, h.symbol))
