@@ -48,6 +48,8 @@ import type {
   ResetPasswordRequest,
   ScannerHit,
   ScannerRequest,
+  SignalMode,
+  SignalResponse,
   StockAnalysisRequest,
   StockAnalysisResponse,
   StrategyCreateRequest,
@@ -94,6 +96,8 @@ export function getApiBaseUrl(): string {
 export type ApiErrorCode =
   | "MARKET_DATA_UNAVAILABLE"
   | "QUANT_ENGINE_COLD_START"
+  | "INDEX_NOT_SUPPORTED"
+  | "SYMBOL_NOT_FOUND"
   | "UNAUTHORIZED"
   | "VALIDATION_ERROR"
   | "NETWORK_ERROR"
@@ -315,9 +319,13 @@ export async function apiFetch<T>(
         });
       }
       if (response.status === 422 || response.status === 400) {
+        const typedCode: ApiErrorCode =
+          code === "INDEX_NOT_SUPPORTED" || code === "SYMBOL_NOT_FOUND"
+            ? code
+            : "VALIDATION_ERROR";
         throw new ApiError(detail, {
           status: response.status,
-          code: "VALIDATION_ERROR",
+          code: typedCode,
           detail,
           retryable: false,
         });
@@ -854,13 +862,37 @@ export const quantApi = {
     });
   },
 
-  // --- AI Stock Analyst (Swing + Positional suggestions) ---
+  // --- AI Stock Analyst (legacy endpoint kept for compatibility) ---
   analyzeStock(payload: StockAnalysisRequest): Promise<StockAnalysisResponse> {
     return apiFetch<StockAnalysisResponse>("/api/v1/ai/stock-analysis", {
       method: "POST",
       body: payload,
       timeoutMs: 60000,
     });
+  },
+
+  // --- Deterministic Swing & Positional Signals ---
+  getSignal(
+    symbol: string,
+    mode: SignalMode = "swing",
+    options: {
+      exchange?: Exchange;
+      refresh?: boolean;
+      signal?: AbortSignal;
+    } = {}
+  ): Promise<SignalResponse> {
+    const params = new URLSearchParams();
+    params.set("mode", mode);
+    if (options.exchange) params.set("exchange", options.exchange);
+    if (options.refresh) params.set("refresh", "true");
+    return apiFetch<SignalResponse>(
+      `/api/v1/signal/${encodeURIComponent(symbol)}?${params.toString()}`,
+      {
+        method: "GET",
+        timeoutMs: 60000,
+        signal: options.signal,
+      }
+    );
   },
 
   // --- Dedicated Multi-User Accounts & Per-User Saved Preferences ---

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from pydantic import Field
@@ -76,6 +76,7 @@ from app.schemas.market import (
     ScannerRequest,
     SymbolSearchItem,
 )
+from app.schemas.signal import SignalResponse
 from app.schemas.telemetry import SystemTelemetryResponse
 from app.schemas.profile import (
     AccountAuthResponse,
@@ -108,9 +109,11 @@ from app.schemas.trading import (
 )
 from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
+from app.services.signal_service import SignalService
 from app.services.stock_analyst import StockAnalysisService
 
 router = APIRouter(prefix="/api/v1")
+signal_alias_router = APIRouter(prefix="/api")
 
 _DEFAULT_SCANNER_SYMBOLS: tuple[str, ...] = tuple(list(NSE_STOCK_CATALOG.keys())[:15])
 
@@ -182,6 +185,10 @@ def get_assistant(request: Request) -> GroundedAIAssistant:
 
 def get_stock_analyst(request: Request) -> StockAnalysisService:
     return request.app.state.stock_analyst
+
+
+def get_signal_service(request: Request) -> SignalService:
+    return request.app.state.signal_service
 
 
 # ------------------------------------------------------------------
@@ -1154,6 +1161,75 @@ def analyze_stock_with_ai(
         f"ai-stock:{user.id}:{get_client_ip(request)}", limit=10, window_seconds=60
     )
     return analyst.analyze(req)
+
+
+# ------------------------------------------------------------------
+# Deterministic Swing & Positional Signals (core + downgrade-only context)
+# ------------------------------------------------------------------
+_SIGNAL_ENDPOINT_DOC = (
+    "Deterministic swing (2-15 sessions) or positional (weeks-months) BUY/WAIT/AVOID "
+    "signal with rule-based checklist confidence, regime gate, optional backtest stats and "
+    "a downgrade-only context layer. Trade-plan levels are returned only for BUY."
+)
+
+
+def _evaluate_signal(
+    symbol: str,
+    mode: str,
+    exchange: Optional[Exchange],
+    refresh: bool,
+    request: Request,
+    user: AuthenticatedUser,
+    service: SignalService,
+) -> SignalResponse:
+    rate_limiter.check(
+        f"signal:{user.id}:{get_client_ip(request)}", limit=30, window_seconds=60
+    )
+    evaluation = service.evaluate(
+        symbol,
+        mode=mode,
+        exchange=exchange,
+        refresh=bool(refresh),
+    )
+    return evaluation.response
+
+
+@router.get(
+    "/signal/{symbol}",
+    response_model=SignalResponse,
+    tags=["Signals"],
+    summary="Deterministic swing/positional signal",
+    description=_SIGNAL_ENDPOINT_DOC,
+)
+def get_signal(
+    symbol: str,
+    request: Request,
+    mode: Literal["swing", "positional"] = Query(default="swing"),
+    exchange: Optional[Exchange] = Query(default=None),
+    refresh: bool = Query(default=False),
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: SignalService = Depends(get_signal_service),
+) -> SignalResponse:
+    return _evaluate_signal(symbol, mode, exchange, refresh, request, user, service)
+
+
+@signal_alias_router.get(
+    "/signal/{symbol}",
+    response_model=SignalResponse,
+    tags=["Signals"],
+    summary="Deterministic swing/positional signal (alias)",
+    description=_SIGNAL_ENDPOINT_DOC,
+)
+def get_signal_alias(
+    symbol: str,
+    request: Request,
+    mode: Literal["swing", "positional"] = Query(default="swing"),
+    exchange: Optional[Exchange] = Query(default=None),
+    refresh: bool = Query(default=False),
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: SignalService = Depends(get_signal_service),
+) -> SignalResponse:
+    return _evaluate_signal(symbol, mode, exchange, refresh, request, user, service)
 
 
 # ------------------------------------------------------------------

@@ -165,3 +165,66 @@ positional_weekly_fast_ema = [8, 12]
 positional_weekly_slow_ema = [25, 35]
 positional_stop_atr_buffer = [0.75]
 positional_max_risk_atr = [3.0, 4.0]
+
+# ============================================================================
+# Phase 3 context layer (separate `context/` package, downgrade-only).
+# Every provider toggle and rule threshold lives here.
+# ============================================================================
+[context]
+enabled = true
+provider_timeout_seconds = 6.0
+provider_cache_ttl_seconds = 900
+response_cache_ttl_seconds = 120
+classification_cache_ttl_seconds = 86400
+price_mismatch_tolerance_pct = 5.0
+
+[context.news]
+enabled = true
+bse_announcements_enabled = true
+nse_announcements_enabled = true
+google_news_enabled = true
+lookback_days = 7
+max_items = 40
+llm_enabled = true
+keyword_fallback_enabled = true
+severe_negative_action = "AVOID"
+other_negative_action = "WAIT"
+severe_event_types = ["FRAUD", "SEBI_ACTION", "AUDITOR_RESIGNATION", "DEFAULT", "MAJOR_DOWNGRADE"]
+
+[context.institutions]
+enabled = true
+bulk_block_deals_enabled = true
+shareholding_enabled = true
+delivery_enabled = true
+fno_enabled = true
+flows_enabled = true
+shareholding_quarters = 4
+shareholding_decline_quarters = 2
+delivery_avg_days = 20
+bulk_deal_lookback_days = 7
+delivery_missing_policy = "downgrade_wait"
+shareholding_missing_policy = "flag_only"
+partial_shareholding_policy = "flag_only"
+deals_missing_policy = "flag_only"
+fno_missing_policy = "flag_only"
+flows_missing_policy = "flag_only"
+
+[context.social]
+enabled = true
+trends_enabled = true
+reddit_enabled = true
+baseline_days = 30
+min_baseline_samples = 10
+spike_ratio = 2.0
+spike_zscore = 2.0
+spike_mode = "ratio_or_zscore"
+trends_missing_policy = "flag_only"
+reddit_missing_policy = "flag_only"
+negative_buzz_ratio = 1.5
+negative_buzz_score = -0.3
+euphoria_ema_length = 20
+euphoria_atr_period = 14
+euphoria_atr_mult = 2.5
+euphoria_rsi_period = 14
+euphoria_rsi_level = 75.0
+reddit_subreddits = ["IndiaInvestments", "IndianStockMarket"]

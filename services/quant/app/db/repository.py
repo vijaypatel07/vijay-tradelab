@@ -405,6 +405,39 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS signal_snapshots (
+    id TEXT PRIMARY KEY,
+    snapshot_date TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    exchange TEXT NOT NULL DEFAULT 'NSE',
+    mode TEXT NOT NULL CHECK (mode IN ('swing', 'positional')),
+    core_status TEXT NOT NULL,
+    core_confidence INTEGER NOT NULL,
+    final_status TEXT NOT NULL,
+    plan_json TEXT NOT NULL DEFAULT '{}',
+    regime_json TEXT NOT NULL DEFAULT '{}',
+    events_json TEXT NOT NULL DEFAULT '{}',
+    institution_json TEXT NOT NULL DEFAULT '{}',
+    mention_counts_json TEXT NOT NULL DEFAULT '{}',
+    context_decision_json TEXT NOT NULL DEFAULT '{}',
+    context_veto TEXT,
+    flags_json TEXT NOT NULL DEFAULT '[]',
+    data_timestamp TEXT NOT NULL DEFAULT '',
+    config_hash TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (snapshot_date, symbol, exchange, mode)
+);
+CREATE INDEX IF NOT EXISTS idx_signal_snapshots_symbol ON signal_snapshots(symbol, mode, snapshot_date DESC);
+CREATE INDEX IF NOT EXISTS idx_signal_snapshots_date ON signal_snapshots(snapshot_date DESC);
+
+CREATE TABLE IF NOT EXISTS signal_universe_snapshots (
+    as_of_session TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    generated_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_signal_universe_snapshots_created ON signal_universe_snapshots(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS app_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -765,9 +798,46 @@ _POSTGRES_SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS signal_snapshots (
+        id UUID PRIMARY KEY,
+        snapshot_date DATE NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE',
+        mode TEXT NOT NULL CHECK (mode IN ('swing', 'positional')),
+        core_status TEXT NOT NULL,
+        core_confidence INTEGER NOT NULL,
+        final_status TEXT NOT NULL,
+        plan_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        regime_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        events_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        institution_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        mention_counts_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        context_decision_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        context_veto TEXT,
+        flags_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        data_timestamp TEXT NOT NULL DEFAULT '',
+        config_hash TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (snapshot_date, symbol, exchange, mode)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_signal_snapshots_symbol ON signal_snapshots(symbol, mode, snapshot_date DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_signal_snapshots_date ON signal_snapshots(snapshot_date DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS signal_universe_snapshots (
+        as_of_session DATE PRIMARY KEY,
+        payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        generated_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_signal_universe_snapshots_created ON signal_universe_snapshots(created_at DESC)",
     "ALTER TABLE app_meta ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE local_accounts ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE signal_snapshots ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE signal_universe_snapshots ENABLE ROW LEVEL SECURITY",
 )
 
 
@@ -4703,3 +4773,250 @@ class TradingRepository:
             "recent_audit_events": self.list_audit_logs(user_id, limit=25),
             "leaderboard": leaderboard,
         }
+
+    # ------------------------------------------------------------------
+    # Forward log: signal_snapshots
+    # ------------------------------------------------------------------
+    def upsert_signal_snapshot(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Insert or update a forward-log signal snapshot (date+symbol+exchange+mode unique)."""
+        snapshot_date = _parse_date(record["snapshot_date"])
+        symbol = str(record.get("symbol") or "").strip().upper()
+        exchange = str(record.get("exchange") or "NSE").strip().upper()
+        mode = str(record.get("mode") or "").strip().lower()
+        if not symbol:
+            raise ValueError("symbol is required")
+        if exchange not in {"NSE", "BSE"}:
+            raise ValueError("exchange must be NSE or BSE")
+        if mode not in {"swing", "positional"}:
+            raise ValueError("mode must be swing or positional")
+        statuses = {"BUY", "WAIT", "AVOID"}
+        core_status = str(record.get("core_status") or "").strip().upper()
+        final_status = str(record.get("final_status") or "").strip().upper()
+        if core_status not in statuses or final_status not in statuses:
+            raise ValueError("core_status and final_status must be BUY, WAIT or AVOID")
+        core_confidence = int(record.get("core_confidence") or 0)
+        if not 0 <= core_confidence <= 100:
+            raise ValueError("core_confidence must be between 0 and 100")
+        now = record.get("created_at") or datetime.now(timezone.utc)
+        if not isinstance(now, datetime):
+            now = datetime.now(timezone.utc)
+        flags = record.get("flags") or record.get("flags_json") or []
+        if not isinstance(flags, list):
+            flags = _str_list(flags)
+        payload = {
+            "id": str(uuid.uuid4()),
+            "snapshot_date": snapshot_date,
+            "symbol": symbol,
+            "exchange": exchange,
+            "mode": mode,
+            "core_status": core_status,
+            "core_confidence": core_confidence,
+            "final_status": final_status,
+            "plan_json": record.get("plan_json", record.get("plan")) or {},
+            "regime_json": record.get("regime_json", record.get("regime")) or {},
+            "events_json": record.get("events_json", record.get("events")) or {},
+            "institution_json": record.get("institution_json", record.get("institutions")) or {},
+            "mention_counts_json": record.get("mention_counts_json", record.get("mention_counts")) or {},
+            "context_decision_json": record.get("context_decision_json", record.get("context_decision")) or {},
+            "context_veto": record.get("context_veto"),
+            "flags_json": flags,
+            "data_timestamp": str(record.get("data_timestamp") or ""),
+            "config_hash": str(record.get("config_hash") or ""),
+            "created_at": now,
+        }
+        with self.transaction() as tx:
+            tx.execute(
+                """
+                INSERT INTO signal_snapshots (
+                    id, snapshot_date, symbol, exchange, mode,
+                    core_status, core_confidence, final_status,
+                    plan_json, regime_json, events_json, institution_json,
+                    mention_counts_json, context_decision_json, context_veto,
+                    flags_json, data_timestamp, config_hash, created_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s, %s, %s
+                )
+                ON CONFLICT (snapshot_date, symbol, exchange, mode) DO UPDATE SET
+                    core_status = EXCLUDED.core_status,
+                    core_confidence = EXCLUDED.core_confidence,
+                    final_status = EXCLUDED.final_status,
+                    plan_json = EXCLUDED.plan_json,
+                    regime_json = EXCLUDED.regime_json,
+                    events_json = EXCLUDED.events_json,
+                    institution_json = EXCLUDED.institution_json,
+                    mention_counts_json = EXCLUDED.mention_counts_json,
+                    context_decision_json = EXCLUDED.context_decision_json,
+                    context_veto = EXCLUDED.context_veto,
+                    flags_json = EXCLUDED.flags_json,
+                    data_timestamp = EXCLUDED.data_timestamp,
+                    config_hash = EXCLUDED.config_hash,
+                    created_at = EXCLUDED.created_at
+                """,
+                (
+                    payload["id"],
+                    tx.d(payload["snapshot_date"]),
+                    payload["symbol"],
+                    payload["exchange"],
+                    payload["mode"],
+                    payload["core_status"],
+                    payload["core_confidence"],
+                    payload["final_status"],
+                    tx.jsonb(payload["plan_json"]),
+                    tx.jsonb(payload["regime_json"]),
+                    tx.jsonb(payload["events_json"]),
+                    tx.jsonb(payload["institution_json"]),
+                    tx.jsonb(payload["mention_counts_json"]),
+                    tx.jsonb(payload["context_decision_json"]),
+                    payload["context_veto"],
+                    tx.jsonb(payload["flags_json"]),
+                    payload["data_timestamp"],
+                    payload["config_hash"],
+                    tx.dt(payload["created_at"]),
+                ),
+            )
+        with self.read() as tx:
+            row = tx.fetchone(
+                """
+                SELECT * FROM signal_snapshots
+                WHERE snapshot_date = %s AND symbol = %s AND exchange = %s AND mode = %s
+                """,
+                (tx.d(snapshot_date), symbol, exchange, mode),
+            )
+        return _signal_snapshot_row(row) if row else {}
+
+    def get_signal_snapshot(
+        self,
+        snapshot_date: date | str,
+        symbol: str,
+        mode: str,
+        exchange: str = "NSE",
+    ) -> Optional[dict[str, Any]]:
+        sd = _parse_date(snapshot_date)
+        with self.read() as tx:
+            row = tx.fetchone(
+                """
+                SELECT * FROM signal_snapshots
+                WHERE snapshot_date = %s AND symbol = %s AND exchange = %s AND mode = %s
+                """,
+                (tx.d(sd), symbol.strip().upper(), exchange.strip().upper(), mode.strip().lower()),
+            )
+        return _signal_snapshot_row(row) if row else None
+
+    def list_signal_snapshots(
+        self,
+        *,
+        symbol: Optional[str] = None,
+        mode: Optional[str] = None,
+        exchange: Optional[str] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if symbol:
+            clauses.append("symbol = %s")
+            params.append(symbol.strip().upper())
+        if mode:
+            clauses.append("mode = %s")
+            params.append(mode.strip().lower())
+        if exchange:
+            clauses.append("exchange = %s")
+            params.append(exchange.strip().upper())
+        if start_date:
+            clauses.append("snapshot_date >= %s")
+            params.append(start_date)
+        if end_date:
+            clauses.append("snapshot_date <= %s")
+            params.append(end_date)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        capped = max(1, min(int(limit), 1000))
+        with self.read() as tx:
+            rows = tx.fetchall(
+                f"SELECT * FROM signal_snapshots {where} ORDER BY snapshot_date DESC, symbol ASC, mode ASC LIMIT %s",
+                (*params, capped),
+            )
+        return [_signal_snapshot_row(r) for r in rows]
+
+
+    # ------------------------------------------------------------------
+    # Nightly precompute snapshot (signal_universe_snapshots)
+    # ------------------------------------------------------------------
+    def upsert_universe_snapshot(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist the latest precompute snapshot keyed by its as-of session."""
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be an object")
+        raw_as_of = payload.get("as_of_session")
+        if not raw_as_of:
+            raise ValueError("as_of_session is required")
+        as_of_session = _parse_date(raw_as_of)
+        generated_raw = payload.get("generated_at")
+        try:
+            generated_at = _dt(generated_raw) if generated_raw else None
+        except ValueError:
+            generated_at = None
+        now = datetime.now(timezone.utc)
+        with self.transaction() as tx:
+            tx.execute(
+                """
+                INSERT INTO signal_universe_snapshots (
+                    as_of_session, payload_json, generated_at, created_at
+                ) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (as_of_session) DO UPDATE SET
+                    payload_json = EXCLUDED.payload_json,
+                    generated_at = EXCLUDED.generated_at,
+                    created_at = EXCLUDED.created_at
+                """,
+                (
+                    tx.d(as_of_session),
+                    tx.jsonb(payload),
+                    tx.opt_dt(generated_at or now),
+                    tx.dt(now),
+                ),
+            )
+        return payload
+
+    def get_universe_snapshot(
+        self, as_of_session: Optional[date | str] = None
+    ) -> Optional[dict[str, Any]]:
+        """Return one snapshot payload (exact session or latest by as_of_session)."""
+        with self.read() as tx:
+            if as_of_session is not None:
+                row = tx.fetchone(
+                    "SELECT payload_json FROM signal_universe_snapshots WHERE as_of_session = %s",
+                    (tx.d(_parse_date(as_of_session)),),
+                )
+            else:
+                row = tx.fetchone(
+                    "SELECT payload_json FROM signal_universe_snapshots ORDER BY as_of_session DESC LIMIT 1"
+                )
+        if not row:
+            return None
+        payload = _json_obj(row.get("payload_json"), None)
+        return payload if isinstance(payload, dict) else None
+
+    def get_latest_universe_snapshot(self) -> Optional[dict[str, Any]]:
+        return self.get_universe_snapshot(None)
+
+def _signal_snapshot_row(row: dict[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    out["snapshot_date"] = _parse_date(out.get("snapshot_date")) if out.get("snapshot_date") else None
+    out["plan_json"] = _json_obj(out.get("plan_json"), {})
+    out["regime_json"] = _json_obj(out.get("regime_json"), {})
+    out["events_json"] = _json_obj(out.get("events_json"), {})
+    out["institution_json"] = _json_obj(out.get("institution_json"), {})
+    out["mention_counts_json"] = _json_obj(out.get("mention_counts_json"), {})
+    out["context_decision_json"] = _json_obj(out.get("context_decision_json"), {})
+    flags = _json_obj(out.get("flags_json"), [])
+    out["flags_json"] = flags if isinstance(flags, list) else []
+    created = out.get("created_at")
+    if isinstance(created, datetime):
+        out["created_at"] = created.astimezone(timezone.utc).isoformat() if created.tzinfo else created.replace(tzinfo=timezone.utc).isoformat()
+    elif created is not None:
+        out["created_at"] = str(created)
+    out["core_confidence"] = int(out.get("core_confidence") or 0)
+    return out

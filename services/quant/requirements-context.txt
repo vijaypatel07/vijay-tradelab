@@ -1,0 +1,5 @@
+# Optional dependencies for the Phase 3 context layer (social providers).
+# Install with: pip install -r requirements-context.txt
+# The service imports these lazily; missing libraries degrade to "No data".
+pytrends>=4.9.2
+praw>=7.8.1

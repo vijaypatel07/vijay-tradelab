@@ -195,6 +195,82 @@ class DataConfig:
 
 
 @dataclass(frozen=True)
+class NewsContextConfig:
+    enabled: bool = True
+    bse_announcements_enabled: bool = True
+    nse_announcements_enabled: bool = True
+    google_news_enabled: bool = True
+    lookback_days: int = 7
+    max_items: int = 40
+    llm_enabled: bool = True
+    keyword_fallback_enabled: bool = True
+    severe_negative_action: str = "AVOID"
+    other_negative_action: str = "WAIT"
+    severe_event_types: tuple[str, ...] = (
+        "FRAUD",
+        "SEBI_ACTION",
+        "AUDITOR_RESIGNATION",
+        "DEFAULT",
+        "MAJOR_DOWNGRADE",
+    )
+
+
+@dataclass(frozen=True)
+class InstitutionsContextConfig:
+    enabled: bool = True
+    bulk_block_deals_enabled: bool = True
+    shareholding_enabled: bool = True
+    delivery_enabled: bool = True
+    fno_enabled: bool = True
+    flows_enabled: bool = True
+    shareholding_quarters: int = 4
+    shareholding_decline_quarters: int = 2
+    delivery_avg_days: int = 20
+    bulk_deal_lookback_days: int = 7
+    delivery_missing_policy: str = "downgrade_wait"
+    shareholding_missing_policy: str = "flag_only"
+    partial_shareholding_policy: str = "flag_only"
+    deals_missing_policy: str = "flag_only"
+    fno_missing_policy: str = "flag_only"
+    flows_missing_policy: str = "flag_only"
+
+
+@dataclass(frozen=True)
+class SocialContextConfig:
+    enabled: bool = True
+    trends_enabled: bool = True
+    reddit_enabled: bool = True
+    baseline_days: int = 30
+    min_baseline_samples: int = 10
+    spike_ratio: float = 2.0
+    spike_zscore: float = 2.0
+    spike_mode: str = "ratio_or_zscore"
+    trends_missing_policy: str = "flag_only"
+    reddit_missing_policy: str = "flag_only"
+    negative_buzz_ratio: float = 1.5
+    negative_buzz_score: float = -0.3
+    euphoria_ema_length: int = 20
+    euphoria_atr_period: int = 14
+    euphoria_atr_mult: float = 2.5
+    euphoria_rsi_period: int = 14
+    euphoria_rsi_level: float = 75.0
+    reddit_subreddits: tuple[str, ...] = ("IndiaInvestments", "IndianStockMarket")
+
+
+@dataclass(frozen=True)
+class ContextConfig:
+    enabled: bool = True
+    provider_timeout_seconds: float = 6.0
+    provider_cache_ttl_seconds: int = 900
+    response_cache_ttl_seconds: int = 120
+    classification_cache_ttl_seconds: int = 86400
+    price_mismatch_tolerance_pct: float = 5.0
+    news: NewsContextConfig = field(default_factory=NewsContextConfig)
+    institutions: InstitutionsContextConfig = field(default_factory=InstitutionsContextConfig)
+    social: SocialContextConfig = field(default_factory=SocialContextConfig)
+
+
+@dataclass(frozen=True)
 class SignalConfig:
     general: GeneralConfig = field(default_factory=GeneralConfig)
     regime: RegimeConfig = field(default_factory=RegimeConfig)
@@ -204,6 +280,7 @@ class SignalConfig:
     confidence: ConfidenceConfig = field(default_factory=ConfidenceConfig)
     backtest: BacktestConfig = field(default_factory=BacktestConfig)
     data: DataConfig = field(default_factory=DataConfig)
+    context: ContextConfig = field(default_factory=ContextConfig)
 
     def replace_section(self, name: str, **changes: Any) -> "SignalConfig":
         section = getattr(self, name)
@@ -301,6 +378,26 @@ def load_config(path: str | os.PathLike[str] | None = None) -> SignalConfig:
         "backtest", {**backtest_raw, "costs": costs, "sensitivity": sensitivity}, BacktestConfig
     )
     data = _to_dataclass("data", _section(raw, "data"), DataConfig)
+    context_raw = dict(_section(raw, "context")) if "context" in raw else {}
+    news_raw = context_raw.pop("news", {}) or {}
+    inst_raw = context_raw.pop("institutions", {}) or {}
+    social_raw = context_raw.pop("social", {}) or {}
+    news = _to_dataclass(
+        "context.news",
+        _tuple_fields(news_raw, ["severe_event_types"]),
+        NewsContextConfig,
+    )
+    institutions = _to_dataclass("context.institutions", inst_raw, InstitutionsContextConfig)
+    social = _to_dataclass(
+        "context.social",
+        _tuple_fields(social_raw, ["reddit_subreddits"]),
+        SocialContextConfig,
+    )
+    context = _to_dataclass(
+        "context",
+        {**context_raw, "news": news, "institutions": institutions, "social": social},
+        ContextConfig,
+    )
 
     cfg = SignalConfig(
         general=general,
@@ -311,6 +408,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> SignalConfig:
         confidence=confidence,
         backtest=backtest,
         data=data,
+        context=context,
     )
     validate_config(cfg)
     return cfg
@@ -440,6 +538,69 @@ def validate_config(cfg: SignalConfig) -> None:
         raise ConfigError("Only data.provider='yfinance' is implemented.")
     if cfg.data.results_calendar not in {"unknown", "yfinance"}:
         raise ConfigError("data.results_calendar must be 'unknown' or 'yfinance'.")
+
+    ctx = cfg.context
+    _positive("context.provider_timeout_seconds", ctx.provider_timeout_seconds)
+    _positive("context.provider_cache_ttl_seconds", ctx.provider_cache_ttl_seconds)
+    _positive("context.response_cache_ttl_seconds", ctx.response_cache_ttl_seconds)
+    _positive("context.classification_cache_ttl_seconds", ctx.classification_cache_ttl_seconds)
+    if ctx.price_mismatch_tolerance_pct < 0:
+        raise ConfigError("context.price_mismatch_tolerance_pct must be >= 0.")
+    n = ctx.news
+    for name in ("lookback_days", "max_items"):
+        _positive(f"context.news.{name}", getattr(n, name))
+    for name in ("severe_negative_action", "other_negative_action"):
+        value = getattr(n, name)
+        if value not in {"WAIT", "AVOID"}:
+            raise ConfigError(f"context.news.{name} must be 'WAIT' or 'AVOID'.")
+    if not n.severe_event_types:
+        raise ConfigError("context.news.severe_event_types must not be empty.")
+    ins = ctx.institutions
+    for name in (
+        "shareholding_quarters",
+        "shareholding_decline_quarters",
+        "delivery_avg_days",
+        "bulk_deal_lookback_days",
+    ):
+        _positive(f"context.institutions.{name}", getattr(ins, name))
+    if ins.shareholding_decline_quarters < 2:
+        raise ConfigError("context.institutions.shareholding_decline_quarters must be >= 2.")
+    for name in (
+        "delivery_missing_policy",
+        "shareholding_missing_policy",
+        "partial_shareholding_policy",
+        "deals_missing_policy",
+        "fno_missing_policy",
+        "flows_missing_policy",
+    ):
+        if getattr(ins, name) not in {"flag_only", "downgrade_wait"}:
+            raise ConfigError(
+                f"context.institutions.{name} must be 'flag_only' or 'downgrade_wait'."
+            )
+    soc = ctx.social
+    for name in (
+        "baseline_days",
+        "min_baseline_samples",
+        "euphoria_ema_length",
+        "euphoria_atr_period",
+        "euphoria_rsi_period",
+    ):
+        _positive(f"context.social.{name}", getattr(soc, name))
+    for name in (
+        "spike_ratio",
+        "spike_zscore",
+        "negative_buzz_ratio",
+        "euphoria_atr_mult",
+        "euphoria_rsi_level",
+    ):
+        _positive(f"context.social.{name}", getattr(soc, name))
+    if soc.spike_mode not in {"ratio_or_zscore", "ratio_and_zscore"}:
+        raise ConfigError("context.social.spike_mode must be 'ratio_or_zscore' or 'ratio_and_zscore'.")
+    for name in ("trends_missing_policy", "reddit_missing_policy"):
+        if getattr(soc, name) not in {"flag_only", "downgrade_wait"}:
+            raise ConfigError(
+                f"context.social.{name} must be 'flag_only' or 'downgrade_wait'."
+            )
 
 
 # ---------------------------------------------------------------------------

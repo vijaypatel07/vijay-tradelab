@@ -42,27 +42,33 @@ nse_cloud_paper_trader/
 
 ## Deterministic Swing & Positional Signals (`services/quant/signals/`)
 
-A standalone, rule-based research package for NSE equities (Phase 1–2: engine + backtester). It returns **BUY / WAIT / AVOID** with a deterministic, uncalibrated **rule-confidence %** for two horizons:
+A standalone, rule-based research platform for NSE equities (Phases 1–3: engine + backtester + live API/UI + downgrade-only context layer). It returns **BUY / WAIT / AVOID** with a deterministic, uncalibrated **rule-confidence %** for two horizons:
 
 - **Swing (2–15 sessions)** and **Positional (weeks–months)**, using adjusted daily/weekly price, volume, relative strength vs Nifty and a Nifty-200-DMA + breadth market-regime gate.
 - **Price levels (entry, stop, T1, T2, quantity, risk) appear only for BUY.** WAIT/AVOID return status and reasons only.
-- All thresholds, costs, weights and capital live in one file: `services/quant/signals/config.toml`.
-- No LLM makes or changes a signal decision. The separate news/institution/social context layer is Phase 3 (deferred).
+- All thresholds, costs, weights, capital and context toggles live in one file: `services/quant/signals/config.toml`.
+- No LLM makes or changes a signal decision. The separate `services/quant/context/` package is **downgrade-only** (BUY > WAIT > AVOID): severe negative news/events can force AVOID, other negative events or institutional/social rules can lower to WAIT, and missing/disabled sources show explicit "No data"/disabled statuses. Optional social libraries (`pytrends`, `praw`) live in `services/quant/requirements-context.txt`; Reddit credentials are optional env settings (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT`).
+- **Live API:** `GET /api/v1/signal/{symbol}?mode=swing|positional&exchange=NSE|BSE&refresh=false` (alias `GET /api/signal/{symbol}` via `vercel.json`), auth + rate-limited, wired into `create_app(..., signal_service=...)`. Indices return `INDEX_NOT_SUPPORTED`; unknown NSE symbols `SYMBOL_NOT_FOUND`; provider failures `503 MARKET_DATA_UNAVAILABLE`. Responses include the checklist, regime, `backtest_stats`, adjusted reference close, flags, context and exact disclaimer.
+- **UI:** `/chart` mounts `StockSignalCard` with auto-loading Swing/Positional tabs, stale-request abort, per-tab cache, refresh, BUY-only trade plan, regime banner, backtest stats, context sources/links and the deterministic-confidence caption. Index symbols hide the card.
 
 Run from `services/quant`:
 
 ```powershell
 cd services\quant
 .\.venv_quant\Scripts\python.exe -m pytest tests\test_signals -v
+.\.venv_quant\Scripts\python.exe -m pytest tests\test_context -v
 .\.venv_quant\Scripts\python.exe -m signals.precompute --universe nifty500
 .\.venv_quant\Scripts\python.exe -m signals.backtest --mode swing --universe nifty500 --start 2016
 .\.venv_quant\Scripts\python.exe -m signals.backtest --mode positional --universe nifty500 --start 2016
+.\.venv_quant\Scripts\python.exe -m context.snapshot_store
+.\.venv_quant\Scripts\python.exe -m context.forward_log --universe nifty500
 ```
 
-- **Precompute** writes the latest-session breadth and percentile-rank snapshot to `services/quant/data/signals/precomputed_universe.json` (schedule after the 15:45 IST close; cache is SQLite under the git-ignored `services/quant/data/signals/`).
-- **Backtests** enter at the next session open after a completed-close signal, apply modeled NSE delivery costs + slippage, hold out the last 30% of sessions as untouched out-of-sample, run sensitivity only on in-sample data, and write `services/quant/signals/reports/backtest_{swing,positional}_latest.{json,md}`.
-- **Caveats:** results carry survivorship bias (today's Nifty 500 list applied to history), partial results-calendar coverage (blackout flagged, not enforced for unknown dates), modeled costs and retroactively adjusted prices. Historical performance is not a forecast.
-- Full details, formulas, exit rules, config keys, data/calendar refresh notes and test map: [`services/quant/signals/README.md`](services/quant/signals/README.md).
+- **Precompute** writes the latest-session breadth and percentile-rank snapshot (including `universe_symbols`) to `services/quant/data/signals/precomputed_universe.json` (schedule after the 15:45 IST close; cache is SQLite under the git-ignored `services/quant/data/signals/`). Run it nightly, then `context.snapshot_store` (persists the snapshot into `signal_universe_snapshots` when a database is configured) and `context.forward_log`; these are safe cron/Task Scheduler jobs after the close (e.g. weekdays 16:30 IST).
+- **Backtests** enter at the next session open after a completed-close signal, apply modeled NSE delivery costs + slippage, hold out the last 30% of sessions as untouched out-of-sample, run sensitivity only on in-sample data, and write `services/quant/signals/reports/backtest_{swing,positional}_latest.{json,md}` (tracked so the API can serve `backtest_stats`).
+- **Forward log** snapshots core + final decisions into `signal_snapshots` (SQLite locally, PostgreSQL when `DATABASE_URL` is set; migration `supabase/migrations/005_signal_forward_log.sql` with RLS). API requests for a symbol also upsert its snapshot; writes are non-fatal. On serverless hosts local SQLite is ephemeral, so durable logs need `DATABASE_URL`.
+- **Caveats:** results carry survivorship bias (today's Nifty 500 list applied to history), partial results-calendar coverage (blackout flagged, not enforced for unknown dates), modeled costs and retroactively adjusted prices. Context sources are best-effort public endpoints and may return "No data". Historical performance is not a forecast. **Personal use, not investment advice.**
+- Full details, formulas, exit rules, config keys, context setup, forward-log queries and test map: [`services/quant/signals/README.md`](services/quant/signals/README.md).
 
 *Personal use, not investment advice.*
 

@@ -1048,3 +1048,248 @@ export interface StockAnalysisResponse {
   sources: AnalysisSourceStatus[];
   disclaimer: string;
 }
+
+// --- Deterministic Swing & Positional Signals (`app/schemas/signal.py`) ---
+
+export type SignalStatus = "BUY" | "WAIT" | "AVOID";
+export type SignalMode = "swing" | "positional";
+
+export interface SignalChecklistItem {
+  key: string;
+  category: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+  mandatory: boolean;
+  weight: number;
+}
+
+export interface SignalRegime {
+  as_of?: string | null;
+  allow_new_buy: boolean;
+  nifty_close?: number | null;
+  nifty_sma?: number | null;
+  nifty_ma_length: number;
+  nifty_above_sma?: boolean | null;
+  breadth_pct?: number | null;
+  breadth_min_pct: number;
+  breadth_available: boolean;
+  breadth_coverage_pct?: number | null;
+  breadth_ma_length: number;
+  flags: string[];
+  explanation: string;
+}
+
+export interface SignalTradePlan {
+  mode: string;
+  setup?: string | null;
+  entry: DecimalValue;
+  stop_loss: DecimalValue;
+  target_1: DecimalValue;
+  target_2: DecimalValue;
+  quantity: number;
+  risk_per_share: DecimalValue;
+  risk_amount: DecimalValue;
+  position_value: DecimalValue;
+  reward_risk_t1: DecimalValue;
+  reward_risk_t2: DecimalValue;
+  capital: DecimalValue;
+  tick_size: DecimalValue;
+  resistance?: DecimalValue | null;
+  atr: DecimalValue;
+  binding_cap: string;
+  entry_type: string;
+}
+
+export interface BacktestHeadline {
+  sample_size: number;
+  trade_count: number;
+  win_rate_pct: number;
+  avg_r: number;
+  expectancy_r: number;
+  profit_factor?: number | null;
+  max_drawdown_r: number;
+  total_r: number;
+  total_net_pnl: number;
+  avg_holding_days: number;
+  top5_profit_share_pct?: number | null;
+}
+
+export interface BacktestPeriod {
+  start: string;
+  end: string;
+  split_date: string;
+  split_fraction: number;
+}
+
+export interface SignedBacktestStats {
+  sample_size: number;
+  period: BacktestPeriod;
+  all: BacktestHeadline;
+  in_sample: BacktestHeadline;
+  out_of_sample: BacktestHeadline;
+  caveats: string[];
+  generated_at?: string | null;
+  config_hash: string;
+}
+
+export interface ContextSourceStatus {
+  name: string;
+  status: "OK" | "NO_DATA" | "ERROR" | "DISABLED" | string;
+  detail: string;
+  as_of?: string | null;
+  url?: string | null;
+}
+
+export interface ContextRule {
+  rule_id: string;
+  action: "WAIT" | "AVOID";
+  reason: string;
+  detail: string;
+  source: string;
+}
+
+export interface ContextDecision {
+  core_status: SignalStatus;
+  final_status: SignalStatus;
+  downgraded: boolean;
+  downgrade_reason?: string | null;
+  reasons: string[];
+  rules: ContextRule[];
+  flags: string[];
+}
+
+export interface ContextNewsItem {
+  title: string;
+  url: string;
+  published_at?: string | null;
+  source: string;
+  publisher: string;
+  raw_text: string;
+  event_type: string;
+  direction: string;
+  severity: string;
+  summary: string;
+  classification: string;
+  severe: boolean;
+}
+
+export interface ContextNewsSection {
+  enabled: boolean;
+  status: string;
+  items: ContextNewsItem[];
+  severe_count: number;
+  sources: ContextSourceStatus[];
+}
+
+export interface ShareholdingRow {
+  quarter_end: string;
+  as_of?: string | null;
+  fii_pct?: number | null;
+  dii_pct?: number | null;
+  mf_pct?: number | null;
+  promoter_pct?: number | null;
+  promoter_pledged_pct?: number | null;
+  institutional_total_pct?: number | null;
+  source: string;
+}
+
+export interface DealRow {
+  date: string;
+  deal_type: string;
+  side: string;
+  quantity?: number | null;
+  price?: number | null;
+  client: string;
+}
+
+export interface FnoRow {
+  as_of: string;
+  pcr?: number | null;
+  oi_change_pct?: number | null;
+  price_change_pct?: number | null;
+  build_up: string;
+}
+
+export interface FlowRow {
+  as_of: string;
+  fii_net?: number | null;
+  dii_net?: number | null;
+}
+
+export interface ContextInstitutionsSection {
+  enabled: boolean;
+  status: string;
+  as_of?: string | null;
+  shareholding_lag_days?: number | null;
+  shareholding: ShareholdingRow[];
+  delivery_latest_pct?: number | null;
+  delivery_avg_pct?: number | null;
+  deals: DealRow[];
+  fno?: FnoRow | null;
+  flows?: FlowRow | null;
+  sources: ContextSourceStatus[];
+}
+
+export interface MentionMetricsSchema {
+  source: string;
+  as_of?: string | null;
+  latest_date?: string | null;
+  latest_value?: number | null;
+  baseline_mean?: number | null;
+  spike_ratio?: number | null;
+  zscore?: number | null;
+  spike: boolean;
+  samples: number;
+  negative_score?: number | null;
+  negative_spike: boolean;
+  cadence_limited: boolean;
+}
+
+export interface ContextSocialSection {
+  enabled: boolean;
+  status: string;
+  spike: boolean;
+  euphoria: boolean;
+  euphoria_detail: string;
+  trends?: MentionMetricsSchema | null;
+  reddit?: MentionMetricsSchema | null;
+  sources: ContextSourceStatus[];
+}
+
+export interface SignalContext {
+  enabled: boolean;
+  decision: ContextDecision;
+  flags: string[];
+  downgrade_reason?: string | null;
+  rules: ContextRule[];
+  sources: ContextSourceStatus[];
+  news: ContextNewsSection;
+  institutions: ContextInstitutionsSection;
+  social: ContextSocialSection;
+}
+
+export interface SignalResponse {
+  symbol: string;
+  exchange: Exchange;
+  company_name: string;
+  mode: SignalMode;
+  status: SignalStatus;
+  confidence: number;
+  confidence_note: string;
+  summary: string;
+  reasons_passed: SignalChecklistItem[];
+  reasons_failed: SignalChecklistItem[];
+  regime: SignalRegime;
+  setup?: string | null;
+  plan?: SignalTradePlan | null;
+  backtest_stats?: SignedBacktestStats | null;
+  reference_close?: number | null;
+  price_basis: string;
+  data_source: string;
+  data_timestamp: string;
+  weekly_completed_through?: string | null;
+  flags: string[];
+  context: SignalContext;
+  disclaimer: string;
+}

@@ -311,6 +311,7 @@ def snapshot_payload(
         "universe_path": str(universe_path),
         "universe_size": int(universe_size),
         "symbols_loaded": int(symbols_loaded if symbols_loaded is not None else loaded_default),
+        "universe_symbols": list(cross_section.symbols),
         "breadth_pct": breadth,
         "breadth_coverage_pct": coverage,
         "breadth_available": bool(breadth_ok),

@@ -1,4 +1,4 @@
-# `signals` — Deterministic Swing & Positional Signals (Phases 1–2)
+# `signals` — Deterministic Swing & Positional Signals (Phases 1–3)
 
 A standalone, pure-Python research package that evaluates NSE equities with a fixed
 rule checklist and produces **BUY / WAIT / AVOID** plus a deterministic **rule
@@ -20,7 +20,7 @@ not import the FastAPI `app`, `context`, `fastapi`, `pydantic` or `streamlit`.
 - **AVOID** = primary trend broken:
   - Swing: weekly close < 30w EMA **and** daily close < EMA50.
   - Positional: weekly close < 30w EMA **and** 10w EMA < 30w EMA.
-  - (In the deferred Phase 3 context layer, a severe negative event may also force AVOID.)
+  - (In the downgrade-only `context/` layer, a severe negative event may also force AVOID.)
 - **BUY** = all mandatory checklist items pass, including a valid trade plan, the market-regime gate, and (when enabled/near a known result) the results blackout.
 - **WAIT** otherwise (setup not ready, trigger not confirmed, regime veto, results blackout, invalid plan, insufficient data).
 - **Price levels are emitted only for BUY.** `simulate_symbol` and the report never expose a plan for WAIT/AVOID (`CoreSignal.to_dict()` hides it defensively too).
@@ -78,13 +78,50 @@ signals/
 
 All package/asset/report paths resolve relative to the `signals` directory, so commands
 work from `services/quant` regardless of the caller's current directory. Tests live in
-`services/quant/tests/test_signals/` and are fully offline.
+`services/quant/tests/test_signals/` (pure engine/backtest) and
+`services/quant/tests/test_context/` (context layer, live service, API contract); both are
+fully offline.
+
+### Phase 3 sibling packages and live wiring
+
+- `services/quant/context/` — separate downgrade-only layer (`service.py`, `apply.py`,
+  `news.py`, `institutions.py`, `social.py`, `models.py`, `forward_log.py`). `signals/`
+  never imports `context/`. Rules: severe/negative news classification (Gemini strict JSON
+  at temperature 0 with deterministic keyword fallback, source items treated as untrusted),
+  positional 2-quarter aggregate FII+DII+MF decline, swing Setup B delivery confirmation,
+  social spike + completed-daily euphoria → WAIT, negative buzz flag only. Missing/disabled
+  sources are explicit `NO_DATA`/`DISABLED` and never fabricated.
+- Optional social dependencies: `pip install -r requirements-context.txt` (adds `pytrends`
+  and `praw`; lazily imported). Reddit credentials: `REDDIT_CLIENT_ID`,
+  `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` in `.env` (see `.env.example`). Without
+  them Reddit reports "No data".
+- API: `GET /api/v1/signal/{symbol}?mode=swing|positional&exchange=NSE|BSE&refresh=false`
+  plus alias `GET /api/signal/{symbol}` (`vercel.json` rewrite). Service:
+  `app/services/signal_service.py`; schema: `app/schemas/signal.py`; DI:
+  `create_app(..., signal_service=...)`. Response cache is keyed by
+  symbol/exchange/mode/session (short TTL from `[context].response_cache_ttl_seconds`);
+  `refresh=true` bypasses. Structured logs record status, duration, flags and cache hit.
+- UI: `apps/web/src/components/StockSignalCard.tsx` on `/chart` (retired old
+  `StockAIReport`; legacy `/api/v1/ai/stock-analysis` remains).
+- Forward log: `python -m context.forward_log --universe nifty500` snapshots both modes
+  after the close (use `--mode swing|positional`, `--symbols`, `--max-symbols`; truncation
+  is logged). Rows live in `signal_snapshots` (SQLite locally / PostgreSQL when
+  `DATABASE_URL` set; `supabase/migrations/005_signal_forward_log.sql` with RLS). Store
+  both core and final decisions; sample comparison queries:
+  `SELECT snapshot_date, symbol, mode, core_status, final_status, context_veto, flags_json FROM signal_snapshots WHERE snapshot_date >= CURRENT_DATE - INTERVAL '30 days' ORDER BY snapshot_date DESC;`
+  and join later price action by symbol/date externally. API requests upsert the requested
+  symbol's row; write failures are non-fatal. On Vercel/serverless local SQLite is
+  ephemeral, so durable snapshots require `DATABASE_URL`.
+- Nightly schedule: after the 15:45 IST close, run `signals.precompute`, then
+  `context.snapshot_store`, then `context.forward_log` (cron/Task Scheduler example weekdays 16:30 IST:
+  `30 11 * * 1-5` UTC). Precompute snapshot includes `universe_symbols` for live membership.
 
 ## Quick start (from `services/quant`)
 
 ```powershell
 cd services\quant
 .\.venv_quant\Scripts\python.exe -m pytest tests/test_signals -v
+.\.venv_quant\Scripts\python.exe -m pytest tests/test_context -v
 .\.venv_quant\Scripts\python.exe -m pytest tests -q
 ```
 
@@ -100,9 +137,13 @@ strength) and average 6m/12m excess-return percentiles (positional strength), an
 an atomic JSON snapshot to `data/signals/precomputed_universe.json` (path configurable,
 git-ignored). Logs structured counts/flags; no silent caps. Schedule it after the
 15:30 IST close + grace window (e.g., 16:00 IST on trading days) on a machine with
-network access; `--offline` uses only the cache. The snapshot is used by the Phase 3
-API; until then it is a standalone artifact. Production Postgres persistence of the
-snapshot is planned for Phase 3.
+network access; `--offline` uses only the cache. The live API reads this snapshot
+(including `universe_symbols`) for membership/breadth/ranks; when missing or stale it
+flags `universe_missing`/`precompute_stale` and uses the Nifty-relative fallback. Run it
+before `context.forward_log` in the nightly job; `python -m context.snapshot_store`
+(safe-upserts on conflict) writes it into `signal_universe_snapshots` when a database is
+configured, and the live API falls back to the latest persisted snapshot when the JSON
+file is missing or older.
 
 ### Backtests
 
@@ -211,17 +252,18 @@ coverage, warnings, caveats and run metadata.
   exchange session after a signal, the pending entry is skipped
   (`no_next_session_bar`).
 - **No intraday, F&O, short-selling or order routing** is implemented here.
-- **Phase 3 (not started):** API routes, the `/chart` UI card, the separate downgrade-only
-  `context/` layer (news/institutions/social), forward-log persistence and Postgres
-  snapshot storage are deferred until Phase 2 is reviewed and approved.
+- **Phase 3 (implemented):** API routes, the `/chart` UI card, the separate downgrade-only
+  `context/` layer (news/institutions/social), forward-log persistence (`signal_snapshots`)
+  and persisted precompute snapshots (`signal_universe_snapshots`). See the Phase 3
+  section above for commands, credentials and caveats.
 
 ## Configuration
 
 `signals/config.toml` is the single source of numbers: capital, tick size, every
 indicator/threshold, confidence weights, costs, split fraction, sensitivity grid,
-universe/holiday paths and cache settings. `[context]` is reserved for Phase 3 and
-ignored by Phases 1–2. Environment overrides: `SIGNALS_CONFIG` (config path) and
-`SIGNALS_CACHE_PATH` (SQLite cache path). Invalid/missing keys raise `ConfigError`.
+universe/holiday paths and cache settings, plus every Phase 3 `[context]` toggle,
+threshold and missing-data policy. Environment overrides: `SIGNALS_CONFIG` (config path)
+and `SIGNALS_CACHE_PATH` (SQLite cache path). Invalid/missing keys raise `ConfigError`.
 
 ## Refreshing the universe and holiday CSVs
 

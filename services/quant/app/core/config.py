@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # Optional LLM Key (deterministic DB analyzer works without any key)
     gemini_api_key: str = ""
 
+    # Optional social-context providers (context layer degrades to "No data" when absent)
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    reddit_user_agent: str = "VijayTradeLab/1.0 (personal market research)"
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip() and o.strip() != "*"]

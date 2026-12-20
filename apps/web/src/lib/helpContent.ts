@@ -860,41 +860,41 @@ export const CONTEXTUAL_HELP_LIBRARY = {
       "Local account passwords are salted and hashed with PBKDF2 before storage. Each account's portfolios, journal, and saved settings stay isolated from other users.",
   },
 
-  // ── AI Stock Analyst (Chart page) ──────────────────────────────────────
-  ai_analyst_panel: {
-    title: "AI Stock Analyst",
+  // ── Deterministic Signal Card (Chart page) ─────────────────────────────
+  signal_card_panel: {
+    title: "Swing & Positional Signals",
     summary:
-      "Analyses the charted stock's daily technicals, Yahoo Finance fundamentals, free news headlines and mood proxies, then gives two separate suggestions: Swing (3–15 trading days) and Positional (3–12 months). Educational research only.",
+      "Deterministic BUY / WAIT / AVOID signal for the charted stock using daily and completed-weekly price, volume, relative strength and Nifty market regime. No LLM makes the decision.",
   },
-  ai_analyst_run: {
-    title: "Run AI Analysis",
+  signal_card_tabs: {
+    title: "Swing and Positional Tabs",
     summary:
-      "Fetches 300 daily candles, fundamentals and recent news for the selected stock. The first run can take 5–15 seconds; results are cached briefly. Switch symbol or exchange to clear the report.",
+      "Swing covers 2-15 sessions with EMA20/50, ADX and a 5-day pullback or 20-day breakout. Positional covers weeks-months with weekly EMA10/30, 6m/12m relative strength and a 55-day breakout.",
   },
-  ai_verdict_scale: {
-    title: "Buy / Wait / Avoid Verdicts",
+  signal_confidence: {
+    title: "Rule Confidence",
     summary:
-      "Each horizon is scored 0–100 from available factors. 70+ = Favorable to BUY; 40–69 = WAIT (not a clean buy yet); below 40 = NOT favorable. Overbought RSI, severe negative news or a bearish long-term trend can cap the verdict.",
+      "A deterministic weighted checklist score from 0 to 100, labelled not calibrated. Missing data counts as not passed; confidence never decides whether a BUY is allowed.",
   },
-  ai_mood_proxies: {
-    title: "News & Internet Mood Proxy",
+  signal_trade_plan: {
+    title: "Trade Plan Levels",
     summary:
-      "Internet Mood = recency-weighted free headline sentiment (60%) + a retail participation proxy from volume and momentum (40%). Social media is not scraped. Stock Mood = price/volume behaviour (momentum, up-day breadth, drawdown).",
+      "Entry, stop-loss, Target 1, Target 2, quantity and risk appear only for BUY. Entry is a next-open reference from the completed signal-day close; actual fills can differ and invalid gaps skip the trade.",
   },
-  ai_news_sentiment: {
-    title: "Headline Sentiment",
+  signal_regime: {
+    title: "Market Regime Gate",
     summary:
-      "Headlines come from Yahoo Finance news and Google News RSS for Indian stocks. A deterministic finance lexicon labels each headline BULLISH, BEARISH or NEUTRAL; recent headlines carry more weight. Links open the original article.",
+      "New BUY needs Nifty above its 200-day average and at least 40% of the Nifty 500 universe above their own 50-day averages. Missing breadth falls back to the Nifty rule and is flagged.",
   },
-  ai_fundamentals: {
-    title: "Fundamentals Snapshot",
+  signal_backtest: {
+    title: "Backtest Research Block",
     summary:
-      "Valuation (P/E, P/B), profitability (ROE, margins), growth, leverage and analyst consensus from Yahoo Finance. Missing metrics show a dash and lower confidence — values are never estimated or invented.",
+      "Shows sample size, 70/30 in-sample vs out-of-sample trades, win rate, average R, profit factor and max drawdown in R. Historical research with survivorship and cost-model caveats, not a promise.",
   },
-  ai_analysis_mode: {
-    title: "Deterministic vs Gemini Mode",
+  signal_context: {
+    title: "Downgrade-Only Context Filter",
     summary:
-      "Scores, verdicts and entry/stop/target levels are always computed by the deterministic rule engine. If GEMINI_API_KEY is configured, Gemini only rewrites the short narrative from those verified numbers; failures fall back automatically.",
+      "Optional news, institution and social context can keep or lower the core status only. Severe negative events can force AVOID, other triggered rules WAIT; missing sources are shown as No data.",
   },
 } as const satisfies Record<string, HelpEntry>;
 

@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import router
+from app.api.routes import router, signal_alias_router
 from app.core.auth import redact_secrets
 from app.core.config import Settings, get_settings
 from app.db.repository import (
@@ -29,6 +29,7 @@ from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.services.assistant import GroundedAIAssistant
 from app.services.execution import PaperExecutionService
+from app.services.signal_service import SignalService, SignalServiceError
 from app.services.stock_analyst import StockAnalysisService
 
 
@@ -45,6 +46,7 @@ def create_app(
     repo: Optional[TradingRepository] = None,
     market_service: Optional[MarketDataService] = None,
     stock_analyst: Optional[StockAnalysisService] = None,
+    signal_service: Optional[SignalService] = None,
 ) -> FastAPI:
     """Create and configure a FastAPI app instance with isolated dependencies."""
     effective_settings = settings or get_settings()
@@ -59,6 +61,11 @@ def create_app(
     assistant = GroundedAIAssistant(effective_repo, effective_settings)
     effective_stock_analyst = stock_analyst or StockAnalysisService(
         effective_market, effective_settings
+    )
+    effective_signal_service = signal_service or SignalService(
+        settings=effective_settings,
+        repo=effective_repo,
+        market_service=effective_market,
     )
 
     @asynccontextmanager
@@ -85,6 +92,7 @@ def create_app(
     fastapi_app.state.execution_service = execution_service
     fastapi_app.state.assistant = assistant
     fastapi_app.state.stock_analyst = effective_stock_analyst
+    fastapi_app.state.signal_service = effective_signal_service
 
     if settings is not None:
         fastapi_app.dependency_overrides[get_settings] = lambda: effective_settings
@@ -153,7 +161,17 @@ def create_app(
     ) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": redact_secrets(str(exc))})
 
+    @fastapi_app.exception_handler(SignalServiceError)
+    async def _handle_signal_error(
+        _request: Request, exc: SignalServiceError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": redact_secrets(exc.detail), "code": exc.code},
+        )
+
     fastapi_app.include_router(router)
+    fastapi_app.include_router(signal_alias_router)
     return fastapi_app
 
 
