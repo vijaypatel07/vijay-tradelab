@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import math
 import sqlite3
+import threading
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -416,6 +418,163 @@ def _score_latest(
     }
 
 
+# In-memory cache for Vercel / serverless live fallback (no local SQLite cache).
+_LIVE_CACHE_LOCK = threading.Lock()
+_LIVE_CACHE_TS: float = 0.0
+_LIVE_CACHE_TTL_SECONDS = 900.0  # 15 minutes
+_LIVE_CACHE_FRAMES: dict[str, pd.DataFrame] = {}
+_LIVE_CACHE_NIFTY_RET50: Optional[float] = None
+_LIVE_CACHE_AS_OF: Optional[str] = None
+
+# Liquid Nifty 50 fallback list used on serverless environments without the
+# 130 MB local signals_cache.sqlite file (fast single yf.download batch).
+_VERCEL_FALLBACK_SYMBOLS: tuple[str, ...] = (
+    "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
+    "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL", "BHARTIARTL",
+    "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL",
+    "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE", "HEROMOTOCO",
+    "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDUSINDBK", "INFY",
+    "ITC", "JIOFIN", "JSWSTEEL", "KOTAKBANK", "LT",
+    "M&M", "MARUTI", "NESTLEIND", "NTPC", "ONGC",
+    "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN",
+    "SUNPHARMA", "TATACONSUM", "TATASTEEL", "TCS", "TECHM",
+    "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
+)
+
+
+def _fetch_live_fallback_frames() -> tuple[dict[str, pd.DataFrame], Optional[float], Optional[str]]:
+    """Batch-fetch ~1y daily bars via yfinance for serverless environments."""
+    global _LIVE_CACHE_TS, _LIVE_CACHE_FRAMES, _LIVE_CACHE_NIFTY_RET50, _LIVE_CACHE_AS_OF
+    now = time.monotonic()
+    with _LIVE_CACHE_LOCK:
+        if _LIVE_CACHE_FRAMES and (now - _LIVE_CACHE_TS) < _LIVE_CACHE_TTL_SECONDS:
+            return dict(_LIVE_CACHE_FRAMES), _LIVE_CACHE_NIFTY_RET50, _LIVE_CACHE_AS_OF
+
+    import yfinance as yf
+
+    tickers = [f"{s}.NS" for s in _VERCEL_FALLBACK_SYMBOLS] + ["^NSEI"]
+    raw = yf.download(
+        tickers=tickers,
+        period="1y",
+        interval="1d",
+        auto_adjust=True,
+        group_by="ticker",
+        threads=True,
+        progress=False,
+    )
+    frames: dict[str, pd.DataFrame] = {}
+    nifty_ret50: Optional[float] = None
+    as_of: Optional[str] = None
+
+    def _norm(sub: pd.DataFrame) -> pd.DataFrame:
+        sub = sub.copy()
+        sub.columns = [str(c).strip().lower() for c in sub.columns]
+        req = ["open", "high", "low", "close", "volume"]
+        if any(c not in sub.columns for c in req):
+            return pd.DataFrame()
+        out = sub[req].apply(pd.to_numeric, errors="coerce").dropna(subset=["open", "high", "low", "close"])
+        out["volume"] = out["volume"].fillna(0.0)
+        return out
+
+    if raw is not None and not raw.empty:
+        level0 = set(raw.columns.get_level_values(0)) if isinstance(raw.columns, pd.MultiIndex) else set()
+        if "^NSEI" in level0:
+            nf = _norm(raw["^NSEI"])
+            if len(nf) >= 51:
+                as_of = str(nf.index[-1])[:10]
+                c_now = float(nf["close"].iloc[-1])
+                c_prev = float(nf["close"].iloc[-51])
+                if c_prev > 0:
+                    nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
+        for sym in _VERCEL_FALLBACK_SYMBOLS:
+            t = f"{sym}.NS"
+            if t not in level0:
+                continue
+            df = _norm(raw[t])
+            if len(df) >= 60:
+                df.index = [str(x)[:10] for x in df.index]
+                frames[sym] = df
+                if as_of is None:
+                    as_of = str(df.index[-1])[:10]
+
+    if frames:
+        with _LIVE_CACHE_LOCK:
+            _LIVE_CACHE_TS = now
+            _LIVE_CACHE_FRAMES = dict(frames)
+            _LIVE_CACHE_NIFTY_RET50 = nifty_ret50
+            _LIVE_CACHE_AS_OF = as_of
+    return frames, nifty_ret50, as_of
+
+
+def _build_hit_from_score(
+    sym: str,
+    res: dict[str, Any],
+    *,
+    mode: Sp1ScreenerMode,
+    min_score: float,
+    company_map: dict[str, str],
+    industry_map: dict[str, str],
+) -> tuple[Optional[Sp1ScreenerHit], bool, bool]:
+    is_sw = res["swing_score"] >= min_score
+    is_po = res["positional_score"] >= min_score
+    include = (
+        (mode == "swing" and is_sw)
+        or (mode == "positional" and is_po)
+        or (mode == "both" and (is_sw or is_po))
+    )
+    if not include:
+        return None, is_sw, is_po
+
+    if is_sw and is_po:
+        primary: Any = "BOTH"
+        level_horizon = "SWING" if mode == "swing" else "POSITIONAL"
+        best = max(res["swing_score"], res["positional_score"])
+    elif is_po:
+        primary = "POSITIONAL"
+        level_horizon = "POSITIONAL"
+        best = res["positional_score"]
+    else:
+        primary = "SWING"
+        level_horizon = "SWING"
+        best = res["swing_score"]
+
+    levels = _build_levels(
+        level_horizon,
+        res["price"],
+        res["atr14"],
+        res["ema20"],
+        res["ema50"],
+        res["ema200"],
+        res["sma200"],
+        res["high20"],
+        res["high52"],
+    )
+    hit = Sp1ScreenerHit(
+        symbol=sym,
+        company_name=company_map.get(sym, sym),
+        industry=industry_map.get(sym, ""),
+        exchange=Exchange.NSE,
+        as_of_session=res["as_of_session"],
+        last_price=res["price"],
+        primary_horizon=primary,
+        best_score=round(best, 2),
+        swing_score=res["swing_score"],
+        positional_score=res["positional_score"],
+        tech_score=res["tech_score"],
+        mood_score=res["mood_score"],
+        swing_buy=is_sw,
+        positional_buy=is_po,
+        rsi14=res["rsi14"],
+        return_20d_pct=res["return_20d_pct"],
+        return_50d_pct=res["return_50d_pct"],
+        rel_volume=res["rel_volume"],
+        rs_vs_nifty_50d_pct=res["rs_vs_nifty_50d_pct"],
+        drawdown_from_52w_high_pct=res["drawdown_from_52w_high_pct"],
+        **levels,
+    )
+    return hit, is_sw, is_po
+
+
 def run_sp1_screener(
     *,
     mode: Sp1ScreenerMode = "both",
@@ -423,139 +582,117 @@ def run_sp1_screener(
     limit: int = 100,
     cache_path: Optional[Path] = None,
 ) -> Sp1ScreenerResponse:
-    """Scan Nifty 500 OHLCV cache and return S&P1 BUY-signal stocks."""
+    """Scan Nifty 500 local cache (or live Nifty 50 fallback on Vercel)."""
     cfg = load_config()
     db_path = cache_path or resolve_cache_path(cfg)
-    uni_path = resolve_universe_path(cfg)
-    uni_df = load_universe_csv(uni_path)
-    symbols = uni_df["symbol"].astype(str).str.upper().tolist()
-    company_map = dict(zip(symbols, uni_df["company_name"].astype(str)))
-    industry_map = dict(zip(symbols, uni_df["industry"].astype(str)))
+    company_map: dict[str, str] = {}
+    industry_map: dict[str, str] = {}
+    symbols: list[str] = list(_VERCEL_FALLBACK_SYMBOLS)
+
+    try:
+        uni_path = resolve_universe_path(cfg)
+        if uni_path.is_file():
+            uni_df = load_universe_csv(uni_path)
+            symbols = uni_df["symbol"].astype(str).str.upper().tolist()
+            company_map = dict(zip(symbols, uni_df["company_name"].astype(str)))
+            industry_map = dict(zip(symbols, uni_df["industry"].astype(str)))
+    except Exception:  # noqa: BLE001 - fall back gracefully on serverless
+        pass
+
+    hits: list[Sp1ScreenerHit] = []
+    scanned = 0
+    swing_cnt = 0
+    pos_cnt = 0
+    both_cnt = 0
+    latest_as_of: Optional[str] = None
+    data_source = "LOCAL_OHLCV_CACHE"
+    universe_size = len(symbols)
 
     if not db_path.is_file():
-        return Sp1ScreenerResponse(
-            as_of_session=None,
-            mode=mode,
-            min_score=min_score,
-            universe_size=len(symbols),
-            scanned_count=0,
-            buy_count=0,
-            swing_buy_count=0,
-            positional_buy_count=0,
-            both_buy_count=0,
-            cache_available=False,
-            note="Local OHLCV cache (signals_cache.sqlite) is not available in this environment.",
-            items=[],
-        )
-
-    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
-    try:
-        nf_rows = conn.execute(
-            "SELECT date, close FROM bars WHERE ticker='^NSEI' ORDER BY date ASC"
-        ).fetchall()
-        nifty_ret50: Optional[float] = None
-        latest_as_of: Optional[str] = None
-        if len(nf_rows) >= 51:
-            latest_as_of = str(nf_rows[-1][0])
-            c_now = float(nf_rows[-1][1])
-            c_prev = float(nf_rows[-51][1])
-            if c_prev > 0:
-                nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
-
-        hits: list[Sp1ScreenerHit] = []
-        scanned = 0
-        swing_cnt = 0
-        pos_cnt = 0
-        both_cnt = 0
-
-        for sym in symbols:
-            rows = conn.execute(
-                "SELECT date, open, high, low, close, volume FROM bars "
-                "WHERE ticker=? ORDER BY date DESC LIMIT 420",
-                (f"{sym}.NS",),
-            ).fetchall()
-            if len(rows) < 60:
-                continue
-            rows.reverse()
-            df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
-            df = df.set_index("date").astype(float)
+        # Serverless / Vercel path: batch-fetch live Nifty 50 daily bars via yfinance.
+        data_source = "YAHOO_LIVE_NIFTY50"
+        universe_size = len(_VERCEL_FALLBACK_SYMBOLS)
+        try:
+            frames, nifty_ret50, latest_as_of = _fetch_live_fallback_frames()
+        except Exception as exc:  # noqa: BLE001 - never return an unhandled 500
+            return Sp1ScreenerResponse(
+                as_of_session=None,
+                mode=mode,
+                min_score=min_score,
+                universe_size=universe_size,
+                scanned_count=0,
+                buy_count=0,
+                swing_buy_count=0,
+                positional_buy_count=0,
+                both_buy_count=0,
+                data_source=data_source,
+                cache_available=False,
+                note=f"Live Yahoo Finance scan failed: {str(exc)[:180]}",
+                items=[],
+            )
+        for sym, df in frames.items():
             scanned += 1
             res = _score_latest(df, nifty_ret50)
             if res is None:
                 continue
-            if latest_as_of is None:
-                latest_as_of = res["as_of_session"]
-
-            is_sw = res["swing_score"] >= min_score
-            is_po = res["positional_score"] >= min_score
+            hit, is_sw, is_po = _build_hit_from_score(
+                sym, res, mode=mode, min_score=min_score,
+                company_map=company_map, industry_map=industry_map,
+            )
             if is_sw:
                 swing_cnt += 1
             if is_po:
                 pos_cnt += 1
             if is_sw and is_po:
                 both_cnt += 1
+            if hit is not None:
+                hits.append(hit)
+    else:
+        conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+        try:
+            nf_rows = conn.execute(
+                "SELECT date, close FROM bars WHERE ticker='^NSEI' ORDER BY date ASC"
+            ).fetchall()
+            nifty_ret50 = None
+            if len(nf_rows) >= 51:
+                latest_as_of = str(nf_rows[-1][0])
+                c_now = float(nf_rows[-1][1])
+                c_prev = float(nf_rows[-51][1])
+                if c_prev > 0:
+                    nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
 
-            include = (
-                (mode == "swing" and is_sw)
-                or (mode == "positional" and is_po)
-                or (mode == "both" and (is_sw or is_po))
-            )
-            if not include:
-                continue
-
-            if is_sw and is_po:
-                primary = "BOTH"
-                level_horizon = "POSITIONAL" if mode == "positional" else ("SWING" if mode == "swing" else "POSITIONAL")
-                best = max(res["swing_score"], res["positional_score"])
-            elif is_po:
-                primary = "POSITIONAL"
-                level_horizon = "POSITIONAL"
-                best = res["positional_score"]
-            else:
-                primary = "SWING"
-                level_horizon = "SWING"
-                best = res["swing_score"]
-
-            levels = _build_levels(
-                level_horizon,
-                res["price"],
-                res["atr14"],
-                res["ema20"],
-                res["ema50"],
-                res["ema200"],
-                res["sma200"],
-                res["high20"],
-                res["high52"],
-            )
-            hits.append(
-                Sp1ScreenerHit(
-                    symbol=sym,
-                    company_name=company_map.get(sym, sym),
-                    industry=industry_map.get(sym, ""),
-                    exchange=Exchange.NSE,
-                    as_of_session=res["as_of_session"],
-                    last_price=res["price"],
-                    primary_horizon=primary,
-                    best_score=round(best, 2),
-                    swing_score=res["swing_score"],
-                    positional_score=res["positional_score"],
-                    tech_score=res["tech_score"],
-                    mood_score=res["mood_score"],
-                    swing_buy=is_sw,
-                    positional_buy=is_po,
-                    rsi14=res["rsi14"],
-                    return_20d_pct=res["return_20d_pct"],
-                    return_50d_pct=res["return_50d_pct"],
-                    rel_volume=res["rel_volume"],
-                    rs_vs_nifty_50d_pct=res["rs_vs_nifty_50d_pct"],
-                    drawdown_from_52w_high_pct=res["drawdown_from_52w_high_pct"],
-                    **levels,
+            for sym in symbols:
+                rows = conn.execute(
+                    "SELECT date, open, high, low, close, volume FROM bars "
+                    "WHERE ticker=? ORDER BY date DESC LIMIT 420",
+                    (f"{sym}.NS",),
+                ).fetchall()
+                if len(rows) < 60:
+                    continue
+                rows.reverse()
+                df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
+                df = df.set_index("date").astype(float)
+                scanned += 1
+                res = _score_latest(df, nifty_ret50)
+                if res is None:
+                    continue
+                if latest_as_of is None:
+                    latest_as_of = res["as_of_session"]
+                hit, is_sw, is_po = _build_hit_from_score(
+                    sym, res, mode=mode, min_score=min_score,
+                    company_map=company_map, industry_map=industry_map,
                 )
-            )
-    finally:
-        conn.close()
+                if is_sw:
+                    swing_cnt += 1
+                if is_po:
+                    pos_cnt += 1
+                if is_sw and is_po:
+                    both_cnt += 1
+                if hit is not None:
+                    hits.append(hit)
+        finally:
+            conn.close()
 
-    # Sort by best relevant score for the selected mode
     if mode == "swing":
         hits.sort(key=lambda h: (-h.swing_score, h.symbol))
     elif mode == "positional":
@@ -563,22 +700,26 @@ def run_sp1_screener(
     else:
         hits.sort(key=lambda h: (0 if h.primary_horizon == "BOTH" else 1, -h.best_score, h.symbol))
 
-    buy_total = len(hits)
+    source_label = (
+        f"Live Yahoo Finance Nifty 50 scan ({scanned}/{universe_size} stocks)"
+        if data_source == "YAHOO_LIVE_NIFTY50"
+        else f"Local Nifty 500 cache scan ({scanned}/{universe_size} stocks)"
+    )
     return Sp1ScreenerResponse(
         as_of_session=latest_as_of,
         mode=mode,
         min_score=min_score,
-        universe_size=len(symbols),
+        universe_size=universe_size,
         scanned_count=scanned,
-        buy_count=buy_total,
+        buy_count=len(hits),
         swing_buy_count=swing_cnt,
         positional_buy_count=pos_cnt,
         both_buy_count=both_cnt,
-        cache_available=True,
+        data_source=data_source,
+        cache_available=scanned > 0,
         note=(
-            f"Scanned {scanned}/{len(symbols)} Nifty 500 stocks on latest cached session "
-            f"({latest_as_of or 'n/a'}). Ranks use OHLCV Technical + Stock Mood scores; "
-            "click any stock to fetch live fundamentals, news & complete AI Stock Analyst info."
+            f"{source_label} as of {latest_as_of or 'n/a'}. Ranks use OHLCV Technical + "
+            "Stock Mood scores; click any stock to fetch live fundamentals, news & complete AI Stock Analyst info."
         ),
         items=hits[:limit],
     )
