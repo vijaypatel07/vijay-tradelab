@@ -127,3 +127,67 @@ class StockAnalysisResponse(StrictBaseModel):
         "Educational research only — not SEBI-registered investment advice. "
         "Markets are subject to risk; always use a stop-loss and position sizing."
     )
+
+
+# ------------------------------------------------------------------
+# S&P1 AI Stock Analyst Screener (OHLCV Technical + Stock Mood scan)
+# ------------------------------------------------------------------
+Sp1ScreenerMode = Literal["both", "swing", "positional"]
+
+
+class Sp1ScreenerRequest(StrictBaseModel):
+    mode: Sp1ScreenerMode = "both"
+    min_score: float = Field(default=70.0, ge=0.0, le=100.0)
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class Sp1ScreenerHit(StrictBaseModel):
+    symbol: str
+    company_name: str
+    industry: str = ""
+    exchange: Exchange = Exchange.NSE
+    as_of_session: str
+    last_price: float
+    primary_horizon: Literal["SWING", "POSITIONAL", "BOTH"]
+    best_score: float
+    swing_score: float
+    positional_score: float
+    tech_score: float
+    mood_score: float
+    swing_buy: bool
+    positional_buy: bool
+    entry_low: float
+    entry_high: float
+    stop_loss: float
+    target_1: float
+    target_2: float
+    risk_reward: float
+    risk_pct: float
+    reward_pct: float
+    rsi14: Optional[float] = None
+    return_20d_pct: Optional[float] = None
+    return_50d_pct: Optional[float] = None
+    rel_volume: Optional[float] = None
+    rs_vs_nifty_50d_pct: Optional[float] = None
+    drawdown_from_52w_high_pct: Optional[float] = None
+
+
+class Sp1ScreenerResponse(StrictBaseModel):
+    as_of_session: Optional[str] = None
+    mode: Sp1ScreenerMode
+    min_score: float
+    universe_size: int
+    scanned_count: int
+    buy_count: int
+    swing_buy_count: int
+    positional_buy_count: int
+    both_buy_count: int
+    data_source: str = "LOCAL_OHLCV_CACHE"
+    cache_available: bool = True
+    note: str = ""
+    disclaimer: str = (
+        "Personal use, not investment advice. Screener ranks stocks using S&P1 "
+        "deterministic OHLCV Technical + Stock Mood scores; click any stock to "
+        "load live fundamentals, news, and the full AI Stock Analyst report."
+    )
+    items: list[Sp1ScreenerHit] = Field(default_factory=list)

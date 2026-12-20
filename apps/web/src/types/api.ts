@@ -1293,3 +1293,61 @@ export interface SignalResponse {
   context: SignalContext;
   disclaimer: string;
 }
+
+// --- S&P1 AI Stock Analyst Screener (`app/schemas/analysis.py`) ---
+
+export type Sp1ScreenerMode = "both" | "swing" | "positional";
+
+export interface Sp1ScreenerRequest {
+  mode?: Sp1ScreenerMode;
+  min_score?: number;
+  limit?: number;
+}
+
+export interface Sp1ScreenerHit {
+  symbol: string;
+  company_name: string;
+  industry: string;
+  exchange: Exchange;
+  as_of_session: string;
+  last_price: number;
+  primary_horizon: "SWING" | "POSITIONAL" | "BOTH";
+  best_score: number;
+  swing_score: number;
+  positional_score: number;
+  tech_score: number;
+  mood_score: number;
+  swing_buy: boolean;
+  positional_buy: boolean;
+  entry_low: number;
+  entry_high: number;
+  stop_loss: number;
+  target_1: number;
+  target_2: number;
+  risk_reward: number;
+  risk_pct: number;
+  reward_pct: number;
+  rsi14?: number | null;
+  return_20d_pct?: number | null;
+  return_50d_pct?: number | null;
+  rel_volume?: number | null;
+  rs_vs_nifty_50d_pct?: number | null;
+  drawdown_from_52w_high_pct?: number | null;
+}
+
+export interface Sp1ScreenerResponse {
+  as_of_session?: string | null;
+  mode: Sp1ScreenerMode;
+  min_score: number;
+  universe_size: number;
+  scanned_count: number;
+  buy_count: number;
+  swing_buy_count: number;
+  positional_buy_count: number;
+  both_buy_count: number;
+  data_source: string;
+  cache_available: boolean;
+  note: string;
+  disclaimer: string;
+  items: Sp1ScreenerHit[];
+}

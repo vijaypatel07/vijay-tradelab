@@ -36,7 +36,13 @@ from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
 from app.quant.scanner import scan_universe
-from app.schemas.analysis import StockAnalysisRequest, StockAnalysisResponse
+from app.quant.sp1_screener import run_sp1_screener
+from app.schemas.analysis import (
+    Sp1ScreenerRequest,
+    Sp1ScreenerResponse,
+    StockAnalysisRequest,
+    StockAnalysisResponse,
+)
 from app.schemas.backtest import (
     BacktestRunRequest,
     BacktestRunResult,
@@ -1161,6 +1167,26 @@ def analyze_stock_with_ai(
         f"ai-stock:{user.id}:{get_client_ip(request)}", limit=10, window_seconds=60
     )
     return analyst.analyze(req)
+
+
+@router.post(
+    "/ai/sp1-screener",
+    response_model=Sp1ScreenerResponse,
+    tags=["AI Research"],
+)
+def sp1_screener(
+    req: Sp1ScreenerRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> Sp1ScreenerResponse:
+    rate_limiter.check(
+        f"sp1-screener:{user.id}:{get_client_ip(request)}", limit=10, window_seconds=60
+    )
+    return run_sp1_screener(
+        mode=req.mode,
+        min_score=req.min_score,
+        limit=req.limit,
+    )
 
 
 # ------------------------------------------------------------------

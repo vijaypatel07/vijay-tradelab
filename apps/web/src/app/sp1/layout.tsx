@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "S&P1 — AI Stock Analyst (Swing & Positional)",
+  title: "S&P1 · AI Stock Analyst Screener",
   description:
-    "AI Stock Analyst swing & positional strategy research report for NSE/BSE equities.",
+    "Scan Nifty 500 for S&P1 AI Stock Analyst BUY signals (Swing & Positional) and inspect complete live stock info on click.",
 };
 
 export default function Sp1Layout({

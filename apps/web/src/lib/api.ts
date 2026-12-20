@@ -50,6 +50,8 @@ import type {
   ScannerRequest,
   SignalMode,
   SignalResponse,
+  Sp1ScreenerRequest,
+  Sp1ScreenerResponse,
   StockAnalysisRequest,
   StockAnalysisResponse,
   StrategyCreateRequest,
@@ -868,6 +870,17 @@ export const quantApi = {
       method: "POST",
       body: payload,
       timeoutMs: 60000,
+    });
+  },
+
+  // --- S&P1 AI Stock Analyst Screener (Nifty 500 OHLCV scan) ---
+  runSp1Screener(
+    payload: Sp1ScreenerRequest = {}
+  ): Promise<Sp1ScreenerResponse> {
+    return apiFetch<Sp1ScreenerResponse>("/api/v1/ai/sp1-screener", {
+      method: "POST",
+      body: payload,
+      timeoutMs: 90000,
     });
   },
 
