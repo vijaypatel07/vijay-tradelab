@@ -14,6 +14,8 @@ DEFAULT_TAB_ORDER: tuple[str, ...] = (
     "overview",
     "markets",
     "chart",
+    "sp1",
+    "sp2",
     "desk",
     "holdings",
     "history",

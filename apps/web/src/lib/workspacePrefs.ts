@@ -12,6 +12,8 @@ export const TAB_DEFINITIONS: NavTabDefinition[] = [
   { id: "overview", href: "/", label: "Overview", shortLabel: "Home" },
   { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
   { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts" },
+  { id: "sp1", href: "/sp1", label: "S&P1 · AI Stock Analyst", shortLabel: "S&P1" },
+  { id: "sp2", href: "/sp2", label: "S&P2 · Swing & Positional Signals", shortLabel: "S&P2" },
   { id: "desk", href: "/desk", label: "Paper Trading", shortLabel: "Trade" },
   { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings" },
   { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },

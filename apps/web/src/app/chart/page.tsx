@@ -20,6 +20,7 @@ import {
   PriceChart,
   type HorizontalPriceLine,
 } from "@/components/LightweightChart";
+import { StockAIReport } from "@/components/StockAIReport";
 import { StockSignalCard } from "@/components/StockSignalCard";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -116,11 +117,17 @@ function DedicatedChartInner() {
   const [watchlists, setWatchlists] = useState<WatchlistRecord[]>([]);
   const [wlNotice, setWlNotice] = useState<string | null>(null);
 
+  const initialStrategy: "sp1" | "sp2" =
+    searchParams.get("strategy") === "sp2" ? "sp2" : "sp1";
+  const [activeStrategy, setActiveStrategy] = useState<"sp1" | "sp2">(initialStrategy);
+
   useEffect(() => {
     const paramSym = searchParams.get("symbol");
     const paramExch = searchParams.get("exchange");
+    const paramStrategy = searchParams.get("strategy");
     if (paramSym && paramSym.trim()) setSymbol(paramSym.trim().toUpperCase());
     if (paramExch === "BSE" || paramExch === "NSE") setExchange(paramExch);
+    if (paramStrategy === "sp1" || paramStrategy === "sp2") setActiveStrategy(paramStrategy);
   }, [searchParams]);
 
   useEffect(() => {
@@ -628,8 +635,51 @@ function DedicatedChartInner() {
         )}
       </div>
 
-      {/* Deterministic Swing & Positional Signals for the charted stock */}
-      <StockSignalCard symbol={symbol} exchange={exchange} />
+      {/* Strategy Analysis Panel: S&P1 (default) and S&P2 toggle */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div className="inline-flex rounded-lg border border-subtle bg-elevated p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setActiveStrategy("sp1")}
+              className={cn(
+                "rounded-md px-3 py-1 transition",
+                activeStrategy === "sp1"
+                  ? "bg-brand text-slate-950 shadow-sm"
+                  : "text-ink-secondary hover:text-ink-primary"
+              )}
+            >
+              S&amp;P1 · AI Stock Analyst
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveStrategy("sp2")}
+              className={cn(
+                "rounded-md px-3 py-1 transition",
+                activeStrategy === "sp2"
+                  ? "bg-brand text-slate-950 shadow-sm"
+                  : "text-ink-secondary hover:text-ink-primary"
+              )}
+            >
+              S&amp;P2 · Swing &amp; Positional Signals
+            </button>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+            <Link
+              href={`/${activeStrategy}?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}`}
+              className="font-medium text-brand hover:underline"
+            >
+              Open {activeStrategy === "sp1" ? "S&P1" : "S&P2"} full view →
+            </Link>
+          </div>
+        </div>
+
+        {activeStrategy === "sp1" ? (
+          <StockAIReport symbol={symbol} exchange={exchange} />
+        ) : (
+          <StockSignalCard symbol={symbol} exchange={exchange} />
+        )}
+      </div>
 
       {/* Active Position Card for This Charted Stock */}
       {symbolHolding && (
