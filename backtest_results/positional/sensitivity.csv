@@ -1,0 +1,9 @@
+axis,value,is_default,trade_count,win_rate_pct,avg_r,expectancy_r,expectancy_inr,profit_factor,max_drawdown_r,total_r,total_net_pnl,total_gross_pnl,total_charges
+default,,True,677,41.06,0.2491,,,2.0476,24.594753,168.6206,,,
+weekly_fast_ema,8,False,677,41.06,0.2491,,,2.0476,24.594753,168.6206,,,
+weekly_fast_ema,12,False,677,41.06,0.2491,,,2.0476,24.594753,168.6206,,,
+weekly_slow_ema,25,False,676,41.12,0.2503,,,2.055,24.594753,169.2046,,,
+weekly_slow_ema,35,False,677,41.06,0.2491,,,2.0476,24.594753,168.6206,,,
+stop_atr_buffer,0.75,False,474,40.51,0.2361,,,2.0582,19.439828,111.9062,,,
+max_risk_atr,3.0,False,275,40.73,0.2567,,,2.0167,13.522527,70.583,,,
+max_risk_atr,4.0,False,1003,44.27,0.2757,,,2.3287,33.900588,276.516,,,
