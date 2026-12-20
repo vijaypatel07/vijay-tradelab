@@ -1,0 +1,167 @@
+# ============================================================================
+# Signals configuration — the single source of truth for every threshold,
+# cost, weight, path and date setting used by services/quant/signals/.
+# Nothing in the strategy/backtest code should hardcode a tunable number.
+# ============================================================================
+
+[general]
+timezone = "Asia/Kolkata"
+capital_inr = 500000.0          # edit for your account; used for quantity sizing
+tick_size = 0.05                # NSE/BSE equity tick
+warmup_years = 3.0              # history fetched before backtest start
+log_level = "INFO"
+market_open = "09:15"
+market_close = "15:30"
+close_grace_minutes = 15        # wait after close before treating today's bar as complete
+
+[regime]
+nifty_ma_length = 200
+breadth_ma_length = 50
+min_breadth_pct = 40.0
+min_universe_coverage_pct = 60.0   # breadth unavailable below this coverage
+breadth_strong_pct = 50.0          # quality threshold for confidence
+
+[trade_plan]
+risk_pct = 1.0                  # % of capital risked per trade
+max_position_pct = 20.0         # % of capital in one position
+adv_pct = 1.0                   # % of average daily volume
+adv_lookback = 20               # prior sessions used for ADV
+pivot_left = 5
+pivot_right = 5
+pivot_lookback = 252
+
+[swing]
+# Trend
+weekly_ema_length = 30
+fast_ema_length = 20
+slow_ema_length = 50
+adx_period = 14
+adx_min = 20.0
+# Strength
+rs_lookback = 126
+rs_top_pct = 30.0
+fallback_rs_lookback = 126
+high_lookback = 252
+# Setup A (pullback)
+pullback_lookback = 5
+pullback_atr_band = 1.0
+rsi_period = 14
+rsi_dip_level = 50.0
+rsi_dip_lookback = 5
+volume_avg_days = 20
+pullback_volume_factor = 1.0
+# Setup B (breakout)
+breakout_lookback = 20
+breakout_volume_factor = 1.5
+# Risk / exits
+atr_period = 14
+stop_lookback = 10
+stop_atr_buffer = 0.25
+max_risk_atr = 2.5
+t1_r = 1.5
+t2_r = 3.0
+book_fraction = 0.5
+time_stop_days = 10
+results_blackout_days = 5
+results_blackout_enabled = true
+entry_trigger_mode = "close_confirmed_next_open"
+# Optional quality checks (confidence only)
+adx_strong_min = 25.0
+rs_strong_top_pct = 15.0
+volume_strong_factor = 2.0
+pullback_volume_strong_factor = 0.7
+
+[positional]
+# Weekly trend
+weekly_fast_ema_length = 10
+weekly_slow_ema_length = 30
+weekly_slope_lookback_weeks = 4
+weekly_atr_period = 14
+# Daily entry
+fast_ema_length = 20
+slow_ema_length = 50
+atr_period = 14
+adx_period = 14
+rsi_period = 14
+pullback_lookback = 5
+pullback_atr_band = 1.0
+volume_avg_days = 20
+breakout_lookback = 55
+breakout_volume_factor = 1.5
+# Strength
+rs_lookbacks = [126, 252]
+rs_top_pct = 25.0
+fallback_rs_lookback = 126
+high_lookback = 252
+high_proximity_pct = 15.0
+# Risk / exits
+stop_low_weeks = 8
+stop_atr_buffer = 0.5
+max_risk_atr = 3.5
+t1_r = 2.0
+t2_r = 4.0
+book_fraction = 0.5
+trail_ema_weeks = 10
+chandelier_atr_mult = 3.0
+results_blackout_days = 5
+results_blackout_enabled = false
+entry_trigger_mode = "close_confirmed_next_open"
+# Optional quality checks (confidence only)
+adx_strong_min = 25.0
+rs_strong_top_pct = 10.0
+volume_strong_factor = 2.0
+pullback_atr_strong_band = 0.5
+
+[confidence]
+trend_weight_each = 1.0
+strength_weight_each = 1.0
+setup_weight = 2.0
+regime_weight = 1.0
+plan_weight = 1.0
+results_weight = 0.5
+quality_weight_each = 0.25
+data_universe_weight = 0.5
+data_breadth_weight = 0.25
+data_calendar_weight = 0.25
+data_results_weight = 0.25
+
+[data]
+provider = "yfinance"
+cache_path = ""                 # empty => services/quant/data/signals/signals_cache.sqlite
+universe_csv = "assets/nifty500.csv"   # relative to signals/ unless absolute
+results_calendar = "unknown"    # "unknown" (flag only) or "yfinance" (best effort)
+precompute_snapshot = ""        # empty => services/quant/data/signals/precomputed_universe.json
+
+[backtest]
+default_start = "2016-01-01"
+default_end = ""                # empty => latest available session
+split_fraction = 0.70
+universe_default = "nifty500"
+fetch_chunk_size = 25
+request_pause_seconds = 0.5
+
+[backtest.costs]
+brokerage_flat = 0.0            # INR per order (delivery often 0 at discount brokers)
+brokerage_pct = 0.0             # % of turnover
+brokerage_cap = 20.0            # max per order when brokerage applies
+stt_buy_pct = 0.1
+stt_sell_pct = 0.1
+exchange_fee_pct = 0.00297
+sebi_fee_pct = 0.0001
+stamp_duty_buy_pct = 0.015
+gst_pct = 18.0
+dp_charge_per_sell = 15.93     # INR per sell leg (DP 13.50 + 18% GST)
+slippage_bps = 10.0            # adverse price impact each side
+
+# One-at-a-time sensitivity grid (in-sample only; default values are included
+# automatically, non-default values listed here are the alternate rows).
+[backtest.sensitivity]
+enabled = true
+swing_fast_ema = [15, 25]
+swing_slow_ema = [40, 60]
+swing_stop_atr_buffer = [0.5]
+swing_max_risk_atr = [2.0, 3.0]
+positional_weekly_fast_ema = [8, 12]
+positional_weekly_slow_ema = [25, 35]
+positional_stop_atr_buffer = [0.75]
+positional_max_risk_atr = [3.0, 4.0]

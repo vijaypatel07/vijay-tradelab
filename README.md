@@ -40,6 +40,34 @@ nse_cloud_paper_trader/
 
 ---
 
+## Deterministic Swing & Positional Signals (`services/quant/signals/`)
+
+A standalone, rule-based research package for NSE equities (Phase 1–2: engine + backtester). It returns **BUY / WAIT / AVOID** with a deterministic, uncalibrated **rule-confidence %** for two horizons:
+
+- **Swing (2–15 sessions)** and **Positional (weeks–months)**, using adjusted daily/weekly price, volume, relative strength vs Nifty and a Nifty-200-DMA + breadth market-regime gate.
+- **Price levels (entry, stop, T1, T2, quantity, risk) appear only for BUY.** WAIT/AVOID return status and reasons only.
+- All thresholds, costs, weights and capital live in one file: `services/quant/signals/config.toml`.
+- No LLM makes or changes a signal decision. The separate news/institution/social context layer is Phase 3 (deferred).
+
+Run from `services/quant`:
+
+```powershell
+cd services\quant
+.\.venv_quant\Scripts\python.exe -m pytest tests\test_signals -v
+.\.venv_quant\Scripts\python.exe -m signals.precompute --universe nifty500
+.\.venv_quant\Scripts\python.exe -m signals.backtest --mode swing --universe nifty500 --start 2016
+.\.venv_quant\Scripts\python.exe -m signals.backtest --mode positional --universe nifty500 --start 2016
+```
+
+- **Precompute** writes the latest-session breadth and percentile-rank snapshot to `services/quant/data/signals/precomputed_universe.json` (schedule after the 15:45 IST close; cache is SQLite under the git-ignored `services/quant/data/signals/`).
+- **Backtests** enter at the next session open after a completed-close signal, apply modeled NSE delivery costs + slippage, hold out the last 30% of sessions as untouched out-of-sample, run sensitivity only on in-sample data, and write `services/quant/signals/reports/backtest_{swing,positional}_latest.{json,md}`.
+- **Caveats:** results carry survivorship bias (today's Nifty 500 list applied to history), partial results-calendar coverage (blackout flagged, not enforced for unknown dates), modeled costs and retroactively adjusted prices. Historical performance is not a forecast.
+- Full details, formulas, exit rules, config keys, data/calendar refresh notes and test map: [`services/quant/signals/README.md`](services/quant/signals/README.md).
+
+*Personal use, not investment advice.*
+
+---
+
 ## Quick Local Setup & Verification (Windows PowerShell)
 
 ### Option A — One-Click Windows Launcher (Recommended for Beginners)
