@@ -1180,12 +1180,18 @@ def sp1_screener(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Sp1ScreenerResponse:
     rate_limiter.check(
-        f"sp1-screener:{user.id}:{get_client_ip(request)}", limit=10, window_seconds=60
+        f"sp1-screener:{user.id}:{get_client_ip(request)}", limit=60, window_seconds=60
     )
     return run_sp1_screener(
         mode=req.mode,
+        universe=req.universe,
         min_score=req.min_score,
         limit=req.limit,
+        min_turnover_cr=req.min_turnover_cr,
+        min_price=req.min_price,
+        exclude_circuit_locked=req.exclude_circuit_locked,
+        offset=req.offset,
+        batch_size=req.batch_size,
     )
 
 

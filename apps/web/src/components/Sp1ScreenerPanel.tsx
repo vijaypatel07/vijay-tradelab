@@ -4,12 +4,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  ChevronDown,
+  ChevronUp,
   LineChart,
   Loader2,
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Square,
   TrendingUp,
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -21,8 +25,19 @@ import type {
   Exchange,
   Sp1ScreenerHit,
   Sp1ScreenerMode,
-  Sp1ScreenerResponse,
+  Sp1UniverseId,
 } from "@/types/api";
+
+const UNIVERSE_OPTIONS: Array<{ id: Sp1UniverseId; label: string }> = [
+  { id: "nifty500", label: "Nifty 500" },
+  { id: "total_market_750", label: "Nifty Total Market (750)" },
+  { id: "smallcap_250", label: "Nifty Smallcap 250" },
+  { id: "smallcap_500", label: "Nifty Smallcap 500" },
+  { id: "microcap_250", label: "Nifty Microcap 250" },
+  { id: "all_nse_eq", label: "All NSE Equity (EQ)" },
+];
+
+type SortBy = "score" | "volume_surge";
 
 function horizonBadgeClass(h: Sp1ScreenerHit["primary_horizon"]): string {
   if (h === "BOTH") {
@@ -34,47 +49,188 @@ function horizonBadgeClass(h: Sp1ScreenerHit["primary_horizon"]): string {
   return "border-amber-500/40 bg-amber-500/15 text-warn";
 }
 
+function capTierBadgeClass(tier: string): string {
+  if (tier === "Microcap 250") {
+    return "border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300";
+  }
+  if (tier === "Smallcap 250") {
+    return "border-amber-500/40 bg-amber-500/10 text-warn";
+  }
+  if (tier === "NSE EQ") {
+    return "border-slate-500/40 bg-slate-500/10 text-ink-secondary";
+  }
+  return "border-subtle bg-elevated text-ink-secondary";
+}
+
+interface ScanSummary {
+  asOfSession: string | null;
+  universeLabel: string;
+  minScore: number;
+  totalSymbols: number;
+  scannedCount: number;
+  prefilterPassed: number;
+  filteredOutPrice: number;
+  filteredOutTurnover: number;
+  filteredOutCircuit: number;
+  swingBuyCount: number;
+  positionalBuyCount: number;
+  bothBuyCount: number;
+  dataSource: string;
+}
+
 export function Sp1ScreenerPanel() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialSym = (searchParams.get("symbol") || "").trim().toUpperCase();
   const initialExch: Exchange = searchParams.get("exchange") === "BSE" ? "BSE" : "NSE";
 
+  const [universe, setUniverse] = useState<Sp1UniverseId>("nifty500");
   const [mode, setMode] = useState<Sp1ScreenerMode>("both");
   const [minScore, setMinScore] = useState<number>(70);
+  const [minScoreDraft, setMinScoreDraft] = useState<string>("70");
+
+  // Collapsible Liquidity & Quality Guardrails (collapsed by default)
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [enableTurnoverFilter, setEnableTurnoverFilter] = useState(true);
+  const [minTurnoverCr, setMinTurnoverCr] = useState<string>("2");
+  const [enablePriceFilter, setEnablePriceFilter] = useState(true);
+  const [minPrice, setMinPrice] = useState<string>("20");
+  const [excludeCircuitLocked, setExcludeCircuitLocked] = useState(true);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [data, setData] = useState<Sp1ScreenerResponse | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<ScanSummary | null>(null);
+  const [hits, setHits] = useState<Sp1ScreenerHit[]>([]);
+  const [hasScanned, setHasScanned] = useState(false);
 
   const [filterText, setFilterText] = useState("");
   const [sectorFilter, setSectorFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState<SortBy>("score");
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(initialSym);
   const [selectedExchange, setSelectedExchange] = useState<Exchange>(initialExch);
   const [manualSymbol, setManualSymbol] = useState<string>(initialSym);
   const detailRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef(false);
 
-  const runScreener = useCallback(
-    async (targetMode: Sp1ScreenerMode = mode, targetMin: number = minScore) => {
-      setLoading(true);
-      setError(null);
-      try {
+  const selectedUniverseLabel =
+    UNIVERSE_OPTIONS.find((u) => u.id === universe)?.label ?? "Nifty 500";
+
+  function clampMinScore(raw: string): number {
+    const trimmed = raw.trim();
+    if (!trimmed) return 50;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 50) return 50;
+    if (parsed > 100) return 100;
+    return Math.round(parsed);
+  }
+
+  function handleMinScoreBlur() {
+    const clamped = clampMinScore(minScoreDraft);
+    setMinScore(clamped);
+    setMinScoreDraft(String(clamped));
+  }
+
+  const runScreener = useCallback(async () => {
+    const effectiveMinScore = clampMinScore(minScoreDraft);
+    setMinScore(effectiveMinScore);
+    setMinScoreDraft(String(effectiveMinScore));
+
+    cancelRef.current = false;
+    setLoading(true);
+    setError(null);
+    setHits([]);
+    setSummary(null);
+    setProgress({ done: 0, total: 0 });
+    setHasScanned(true);
+
+    const effTurnover = enableTurnoverFilter ? Math.max(0, Number(minTurnoverCr) || 0) : null;
+    const effPrice = enablePriceFilter ? Math.max(0, Number(minPrice) || 0) : null;
+    const batchSize = universe === "all_nse_eq" ? 120 : 150;
+
+    let offset = 0;
+    let totalSymbols = 0;
+    const collectedMap = new Map<string, Sp1ScreenerHit>();
+    let agg: ScanSummary = {
+      asOfSession: null,
+      universeLabel: selectedUniverseLabel,
+      minScore: effectiveMinScore,
+      totalSymbols: 0,
+      scannedCount: 0,
+      prefilterPassed: 0,
+      filteredOutPrice: 0,
+      filteredOutTurnover: 0,
+      filteredOutCircuit: 0,
+      swingBuyCount: 0,
+      positionalBuyCount: 0,
+      bothBuyCount: 0,
+      dataSource: "",
+    };
+
+    try {
+      while (!cancelRef.current) {
         const res = await quantApi.runSp1Screener({
-          mode: targetMode,
-          min_score: targetMin,
-          limit: 150,
+          mode,
+          universe,
+          min_score: effectiveMinScore,
+          limit: 500,
+          min_turnover_cr: effTurnover,
+          min_price: effPrice,
+          exclude_circuit_locked: excludeCircuitLocked,
+          offset,
+          batch_size: batchSize,
         });
-        setData(res);
-      } catch (err) {
-        setError(err);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [mode, minScore]
-  );
 
-  // Sync URL symbol if navigated with ?symbol=...
+        totalSymbols = res.total_symbols || res.universe_size || 0;
+        const done = Math.min(totalSymbols, offset + (res.batch_scanned || 0));
+        setProgress({ done, total: totalSymbols });
+
+        for (const item of res.items) {
+          collectedMap.set(item.symbol, item);
+        }
+
+        agg = {
+          asOfSession: agg.asOfSession || res.as_of_session || null,
+          universeLabel: res.universe_label || selectedUniverseLabel,
+          minScore: effectiveMinScore,
+          totalSymbols,
+          scannedCount: agg.scannedCount + (res.scanned_count || 0),
+          prefilterPassed: agg.prefilterPassed + (res.prefilter_passed || 0),
+          filteredOutPrice: agg.filteredOutPrice + (res.filtered_out_price || 0),
+          filteredOutTurnover: agg.filteredOutTurnover + (res.filtered_out_turnover || 0),
+          filteredOutCircuit: agg.filteredOutCircuit + (res.filtered_out_circuit || 0),
+          swingBuyCount: agg.swingBuyCount + (res.swing_buy_count || 0),
+          positionalBuyCount: agg.positionalBuyCount + (res.positional_buy_count || 0),
+          bothBuyCount: agg.bothBuyCount + (res.both_buy_count || 0),
+          dataSource: res.data_source || agg.dataSource,
+        };
+
+        setHits(Array.from(collectedMap.values()));
+        setSummary({ ...agg });
+
+        if (!res.has_more || (res.batch_scanned || 0) === 0) {
+          break;
+        }
+        offset += batchSize;
+      }
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    mode,
+    universe,
+    minScoreDraft,
+    enableTurnoverFilter,
+    minTurnoverCr,
+    enablePriceFilter,
+    minPrice,
+    excludeCircuitLocked,
+    selectedUniverseLabel,
+  ]);
+
   useEffect(() => {
     if (initialSym) {
       setSelectedSymbol(initialSym);
@@ -102,29 +258,49 @@ export function Sp1ScreenerPanel() {
 
   const sectors = useMemo(() => {
     const s = new Set<string>();
-    for (const item of data?.items ?? []) {
+    for (const item of hits) {
       if (item.industry) s.add(item.industry);
     }
     return ["ALL", ...Array.from(s).sort()];
-  }, [data]);
+  }, [hits]);
 
   const filteredItems = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    return (data?.items ?? []).filter((item) => {
+    const list = hits.filter((item) => {
       if (sectorFilter !== "ALL" && item.industry !== sectorFilter) return false;
       if (!q) return true;
       return (
         item.symbol.toLowerCase().includes(q) ||
         item.company_name.toLowerCase().includes(q) ||
-        item.industry.toLowerCase().includes(q)
+        item.industry.toLowerCase().includes(q) ||
+        (item.cap_tier || "").toLowerCase().includes(q)
       );
     });
-  }, [data, filterText, sectorFilter]);
+    if (sortBy === "volume_surge") {
+      return [...list].sort(
+        (a, b) => (b.rel_volume ?? -1) - (a.rel_volume ?? -1) || b.best_score - a.best_score
+      );
+    }
+    return [...list].sort((a, b) => {
+      if (mode === "swing") return b.swing_score - a.swing_score || a.symbol.localeCompare(b.symbol);
+      if (mode === "positional") {
+        return b.positional_score - a.positional_score || a.symbol.localeCompare(b.symbol);
+      }
+      const rankA = a.primary_horizon === "BOTH" ? 0 : 1;
+      const rankB = b.primary_horizon === "BOTH" ? 0 : 1;
+      return rankA - rankB || b.best_score - a.best_score || a.symbol.localeCompare(b.symbol);
+    });
+  }, [hits, filterText, sectorFilter, sortBy, mode]);
 
   const selectedHit = useMemo(
-    () => (data?.items ?? []).find((x) => x.symbol === selectedSymbol) ?? null,
-    [data, selectedSymbol]
+    () => hits.find((x) => x.symbol === selectedSymbol) ?? null,
+    [hits, selectedSymbol]
   );
+
+  const progressPct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+      : 0;
 
   return (
     <div className="space-y-3">
@@ -139,7 +315,7 @@ export function Sp1ScreenerPanel() {
               </h1>
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Scan Nifty 500 for S&amp;P1 BUY signals (Swing &amp; Positional). Click any stock to load its complete live info &amp; AI report.
+              Scan <span className="font-semibold text-ink-secondary">{selectedUniverseLabel}</span> for S&amp;P1 BUY signals (Swing &amp; Positional). Click any stock to load its complete live info &amp; AI report.
             </p>
           </div>
 
@@ -161,6 +337,30 @@ export function Sp1ScreenerPanel() {
 
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-subtle pt-3">
           <div className="flex flex-wrap items-end gap-2.5">
+            {/* Universe Selector */}
+            <div>
+              <label
+                htmlFor="sp1-universe"
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
+              >
+                Universe
+              </label>
+              <select
+                id="sp1-universe"
+                value={universe}
+                disabled={loading}
+                onChange={(e) => setUniverse(e.target.value as Sp1UniverseId)}
+                className="input-terminal py-1.5 pl-2.5 pr-7 text-xs font-semibold"
+              >
+                {UNIVERSE_OPTIONS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Horizon */}
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                 Horizon
@@ -176,6 +376,7 @@ export function Sp1ScreenerPanel() {
                   <button
                     key={val}
                     type="button"
+                    disabled={loading}
                     onClick={() => setMode(val)}
                     className={cn(
                       "rounded px-3 py-1 transition",
@@ -190,39 +391,82 @@ export function Sp1ScreenerPanel() {
               </div>
             </div>
 
+            {/* Custom Editable Min Score */}
             <div>
-              <label
-                htmlFor="sp1-min-score"
-                className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
-              >
-                Min Score
-              </label>
+              <div className="mb-1 flex items-center gap-1.5">
+                <label
+                  htmlFor="sp1-min-score"
+                  className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
+                >
+                  Min Score
+                </label>
+                <span className="text-[9px] text-ink-muted/80">Min 50</span>
+              </div>
               <input
                 id="sp1-min-score"
                 type="number"
                 min={50}
-                max={95}
+                max={100}
                 step={1}
-                value={minScore}
-                onChange={(e) => setMinScore(Math.min(95, Math.max(50, Number(e.target.value) || 70)))}
+                value={minScoreDraft}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMinScoreDraft(val);
+                  const num = Number(val);
+                  if (val !== "" && Number.isFinite(num) && num >= 50 && num <= 100) {
+                    setMinScore(Math.round(num));
+                  }
+                }}
+                onBlur={handleMinScoreBlur}
                 className="input-terminal w-20 py-1.5 font-mono text-xs"
               />
             </div>
 
+            {/* Run / Stop Buttons */}
+            {loading ? (
+              <button
+                type="button"
+                onClick={() => {
+                  cancelRef.current = true;
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/50 bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-bear hover:bg-rose-500/25"
+              >
+                <Square className="h-3.5 w-3.5" />
+                Stop Scan
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void runScreener()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+              >
+                {hasScanned ? (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                {hasScanned ? "Re-run Screener" : "Run Screener"}
+              </button>
+            )}
+
+            {/* Collapsible Filters Toggle */}
             <button
               type="button"
-              onClick={() => void runScreener(mode, minScore)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-            >
-              {loading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : data ? (
-                <RefreshCw className="h-3.5 w-3.5" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
+              onClick={() => setFiltersOpen((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition",
+                filtersOpen
+                  ? "border-brand/50 bg-brand/15 text-brand"
+                  : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
               )}
-              {loading ? "Scanning Nifty 500..." : data ? "Re-run Screener" : "Run Screener"}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Filters
+              {filtersOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
             </button>
           </div>
 
@@ -253,27 +497,110 @@ export function Sp1ScreenerPanel() {
             </button>
           </form>
         </div>
+
+        {/* Collapsible Liquidity & Quality Guardrails */}
+        {filtersOpen && (
+          <div className="grid grid-cols-1 gap-3 rounded-lg border border-subtle bg-elevated/50 p-3 text-xs sm:grid-cols-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={enableTurnoverFilter}
+                  onChange={(e) => setEnableTurnoverFilter(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>Min 20D Avg Turnover (₹ Cr)</span>
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                disabled={!enableTurnoverFilter}
+                value={minTurnoverCr}
+                onChange={(e) => setMinTurnoverCr(e.target.value)}
+                className="input-terminal w-16 py-1 font-mono text-xs disabled:opacity-40"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={enablePriceFilter}
+                  onChange={(e) => setEnablePriceFilter(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>Min Stock Price (₹)</span>
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={5}
+                disabled={!enablePriceFilter}
+                value={minPrice}
+                onChange={(e) => setMinPrice(e.target.value)}
+                className="input-terminal w-16 py-1 font-mono text-xs disabled:opacity-40"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-ink-secondary">
+              <input
+                type="checkbox"
+                checked={excludeCircuitLocked}
+                onChange={(e) => setExcludeCircuitLocked(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              <span>Exclude 2% / 5% circuit-locked stocks</span>
+            </label>
+          </div>
+        )}
+
+        {/* Live Scan Progress Bar */}
+        {loading && progress && (
+          <div className="space-y-1.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-medium text-ink-primary">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+                {progress.total > 0
+                  ? `Scanning ${progress.done.toLocaleString("en-IN")} / ${progress.total.toLocaleString("en-IN")} stocks...`
+                  : `Preparing ${selectedUniverseLabel} scan...`}
+              </span>
+              {progress.total > 0 && (
+                <span className="font-mono text-[11px] font-semibold text-brand">
+                  {progressPct}%
+                </span>
+              )}
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+              <div
+                className="h-full rounded-full bg-brand transition-all duration-300"
+                style={{ width: `${progress.total > 0 ? progressPct : 10}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      <ErrorBanner error={error} onRetry={() => void runScreener(mode, minScore)} />
+      <ErrorBanner error={error} onRetry={() => void runScreener()} />
 
       {/* Summary KPIs */}
-      {data && (
+      {summary && (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
           <div className="panel p-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
               As Of Session
             </div>
             <div className="mt-1 font-mono text-sm font-bold text-ink-primary">
-              {data.as_of_session || "—"}
+              {summary.asOfSession || "—"}
             </div>
           </div>
           <div className="panel p-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-              Scanned
+              Scanned / Passed
             </div>
             <div className="mt-1 font-mono text-sm font-bold text-ink-primary">
-              {data.scanned_count} / {data.universe_size}
+              {summary.scannedCount.toLocaleString("en-IN")} /{" "}
+              <span className="text-brand">{summary.prefilterPassed.toLocaleString("en-IN")}</span>
             </div>
           </div>
           <div className="panel p-3">
@@ -281,7 +608,7 @@ export function Sp1ScreenerPanel() {
               BUY Signals
             </div>
             <div className="mt-1 font-mono text-sm font-bold text-bull">
-              {data.buy_count}
+              {hits.length}
             </div>
           </div>
           <div className="panel p-3">
@@ -289,7 +616,7 @@ export function Sp1ScreenerPanel() {
               Positional / Swing
             </div>
             <div className="mt-1 font-mono text-sm font-bold text-ink-primary">
-              {data.positional_buy_count} / {data.swing_buy_count}
+              {summary.positionalBuyCount} / {summary.swingBuyCount}
             </div>
           </div>
           <div className="panel p-3">
@@ -297,7 +624,7 @@ export function Sp1ScreenerPanel() {
               Both Horizons
             </div>
             <div className="mt-1 font-mono text-sm font-bold text-brand">
-              {data.both_buy_count}
+              {summary.bothBuyCount}
             </div>
           </div>
         </div>
@@ -310,11 +637,11 @@ export function Sp1ScreenerPanel() {
             <TrendingUp className="h-4 w-4 text-bull" />
             <h2 className="text-sm font-bold text-ink-primary">
               BUY Signal Stocks
-              {data ? ` (${filteredItems.length})` : ""}
+              {hasScanned ? ` (${filteredItems.length})` : ""}
             </h2>
           </div>
 
-          {data && data.items.length > 0 && (
+          {hits.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
@@ -323,7 +650,7 @@ export function Sp1ScreenerPanel() {
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
                   placeholder="Filter symbol / sector..."
-                  className="input-terminal w-44 py-1 pl-7 pr-2 text-xs"
+                  className="input-terminal w-40 py-1 pl-7 pr-2 text-xs"
                 />
               </div>
               <select
@@ -338,41 +665,39 @@ export function Sp1ScreenerPanel() {
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="Sort results by"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortBy)}
+                className="input-terminal py-1 pl-2 pr-6 text-xs font-medium"
+              >
+                <option value="score">Sort: S&amp;P1 Score</option>
+                <option value="volume_surge">Sort: Volume Surge</option>
+              </select>
             </div>
           )}
         </div>
 
-        {!data && !loading && (
+        {!hasScanned && !loading && (
           <div className="rounded-lg border border-dashed border-subtle p-8 text-center text-xs text-ink-muted">
-            Click <span className="font-semibold text-ink-primary">Run Screener</span> to scan Nifty 500 and list all S&amp;P1 BUY signal stocks (score ≥ {minScore}).
+            Click <span className="font-semibold text-ink-primary">Run Screener</span> to scan{" "}
+            <span className="font-semibold text-ink-primary">{selectedUniverseLabel}</span> and list all S&amp;P1 BUY signal stocks (score ≥ {minScore}).
           </div>
         )}
 
-        {loading && (
-          <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-subtle p-8 text-xs text-ink-muted">
-            <Loader2 className="h-4 w-4 animate-spin text-brand" />
-            Scanning Nifty 500 stocks using S&amp;P1 rules...
-          </div>
-        )}
-
-        {data && !loading && !data.cache_available && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-warn">
-            {data.note}
-          </div>
-        )}
-
-        {data && !loading && data.cache_available && filteredItems.length === 0 && (
+        {hasScanned && !loading && filteredItems.length === 0 && (
           <div className="rounded-lg border border-dashed border-subtle p-6 text-center text-xs text-ink-muted">
-            No stocks matched score ≥ {data.min_score} for the current filter. Try lowering Min Score or changing Horizon.
+            No stocks in <span className="font-semibold text-ink-primary">{summary?.universeLabel || selectedUniverseLabel}</span> matched score ≥ {summary?.minScore ?? minScore} with the active filters.
           </div>
         )}
 
-        {data && !loading && filteredItems.length > 0 && (
+        {filteredItems.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[900px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-subtle text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="py-2 pr-3">Stock</th>
+                  <th className="py-2 px-2">Tier</th>
                   <th className="py-2 px-2">Signal</th>
                   <th className="py-2 px-2 text-right">Score</th>
                   <th className="py-2 px-2 text-right">Close</th>
@@ -380,7 +705,7 @@ export function Sp1ScreenerPanel() {
                   <th className="py-2 px-2 text-right">Stop-Loss</th>
                   <th className="py-2 px-2 text-right">Target 1</th>
                   <th className="py-2 px-2 text-right">Target 2</th>
-                  <th className="py-2 px-2 text-right">R:R</th>
+                  <th className="py-2 px-2 text-right">Vol Surge</th>
                   <th className="py-2 px-2 text-right">RSI(14)</th>
                   <th className="py-2 pl-2 text-right">RS 50d</th>
                 </tr>
@@ -394,19 +719,27 @@ export function Sp1ScreenerPanel() {
                       onClick={() => selectStock(item.symbol, item.exchange)}
                       className={cn(
                         "cursor-pointer border-b border-subtle/60 transition",
-                        isSelected
-                          ? "bg-brand/15"
-                          : "hover:bg-elevated/80"
+                        isSelected ? "bg-brand/15" : "hover:bg-elevated/80"
                       )}
                     >
                       <td className="py-2 pr-3">
                         <div className="font-mono font-bold text-ink-primary">
                           {item.symbol}
                         </div>
-                        <div className="max-w-[200px] truncate text-[10px] text-ink-muted">
+                        <div className="max-w-[190px] truncate text-[10px] text-ink-muted">
                           {item.company_name}
                           {item.industry ? ` · ${item.industry}` : ""}
                         </div>
+                      </td>
+                      <td className="py-2 px-2">
+                        <span
+                          className={cn(
+                            "inline-flex whitespace-nowrap rounded border px-1.5 py-0.5 text-[9px] font-semibold",
+                            capTierBadgeClass(item.cap_tier)
+                          )}
+                        >
+                          {item.cap_tier}
+                        </span>
                       </td>
                       <td className="py-2 px-2">
                         <span
@@ -441,8 +774,15 @@ export function Sp1ScreenerPanel() {
                       <td className="py-2 px-2 text-right font-mono text-bull">
                         {formatINR(item.target_2)}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono text-ink-primary">
-                        1:{item.risk_reward.toFixed(2)}
+                      <td
+                        className={cn(
+                          "py-2 px-2 text-right font-mono font-medium",
+                          (item.rel_volume ?? 0) >= 1.5 ? "text-bull" : "text-ink-secondary"
+                        )}
+                      >
+                        {item.rel_volume !== null && item.rel_volume !== undefined
+                          ? `${item.rel_volume.toFixed(2)}×`
+                          : "—"}
                       </td>
                       <td className="py-2 px-2 text-right font-mono text-ink-secondary">
                         {item.rsi14 !== null && item.rsi14 !== undefined ? item.rsi14.toFixed(1) : "—"}
@@ -465,12 +805,14 @@ export function Sp1ScreenerPanel() {
           </div>
         )}
 
-        {data?.note && (
-          <p className="pt-1 text-[10px] text-ink-muted">{data.note}</p>
+        {summary && (
+          <p className="pt-1 text-[10px] text-ink-muted">
+            {summary.universeLabel}: Stage-1 passed {summary.prefilterPassed.toLocaleString("en-IN")} / {summary.scannedCount.toLocaleString("en-IN")} scanned (filtered out: price={summary.filteredOutPrice}, turnover={summary.filteredOutTurnover}, circuit={summary.filteredOutCircuit}). Source: {summary.dataSource}.
+          </p>
         )}
       </div>
 
-      {/* Complete Stock Info Panel (shown when any stock is clicked) */}
+      {/* Complete Stock Info Panel */}
       <div ref={detailRef} className="scroll-mt-16 space-y-2">
         {selectedSymbol ? (
           <>
@@ -480,14 +822,24 @@ export function Sp1ScreenerPanel() {
                   {selectedSymbol}
                 </span>
                 {selectedHit && (
-                  <span
-                    className={cn(
-                      "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase",
-                      horizonBadgeClass(selectedHit.primary_horizon)
-                    )}
-                  >
-                    {selectedHit.primary_horizon} · Score {selectedHit.best_score.toFixed(1)}
-                  </span>
+                  <>
+                    <span
+                      className={cn(
+                        "inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold",
+                        capTierBadgeClass(selectedHit.cap_tier)
+                      )}
+                    >
+                      {selectedHit.cap_tier}
+                    </span>
+                    <span
+                      className={cn(
+                        "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase",
+                        horizonBadgeClass(selectedHit.primary_horizon)
+                      )}
+                    >
+                      {selectedHit.primary_horizon} · Score {selectedHit.best_score.toFixed(1)}
+                    </span>
+                  </>
                 )}
                 <span className="text-ink-muted">
                   Complete Live Stock Info &amp; S&amp;P1 Analysis
@@ -519,7 +871,6 @@ export function Sp1ScreenerPanel() {
             <StockAIReport symbol={selectedSymbol} exchange={selectedExchange} />
           </>
         ) : (
-          data &&
           filteredItems.length > 0 && (
             <div className="panel p-4 text-center text-xs text-ink-muted">
               Click any stock row above to view its <span className="font-semibold text-ink-primary">complete live info</span> (Fundamentals, Technicals, News &amp; Internet Mood, Stock Mood, Entry/Stop/Targets, Reasons &amp; Risks).

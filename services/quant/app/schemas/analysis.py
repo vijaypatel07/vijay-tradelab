@@ -133,18 +133,33 @@ class StockAnalysisResponse(StrictBaseModel):
 # S&P1 AI Stock Analyst Screener (OHLCV Technical + Stock Mood scan)
 # ------------------------------------------------------------------
 Sp1ScreenerMode = Literal["both", "swing", "positional"]
+Sp1UniverseId = Literal[
+    "nifty500",
+    "total_market_750",
+    "smallcap_250",
+    "smallcap_500",
+    "microcap_250",
+    "all_nse_eq",
+]
 
 
 class Sp1ScreenerRequest(StrictBaseModel):
     mode: Sp1ScreenerMode = "both"
-    min_score: float = Field(default=70.0, ge=0.0, le=100.0)
-    limit: int = Field(default=100, ge=1, le=500)
+    universe: Sp1UniverseId = "nifty500"
+    min_score: float = Field(default=70.0, ge=50.0, le=100.0)
+    limit: int = Field(default=150, ge=1, le=500)
+    min_turnover_cr: Optional[float] = Field(default=2.0, ge=0.0, le=10000.0)
+    min_price: Optional[float] = Field(default=20.0, ge=0.0, le=1000000.0)
+    exclude_circuit_locked: bool = True
+    offset: int = Field(default=0, ge=0)
+    batch_size: Optional[int] = Field(default=None, ge=1, le=500)
 
 
 class Sp1ScreenerHit(StrictBaseModel):
     symbol: str
     company_name: str
     industry: str = ""
+    cap_tier: str = "Nifty 500"
     exchange: Exchange = Exchange.NSE
     as_of_session: str
     last_price: float
@@ -168,6 +183,7 @@ class Sp1ScreenerHit(StrictBaseModel):
     return_20d_pct: Optional[float] = None
     return_50d_pct: Optional[float] = None
     rel_volume: Optional[float] = None
+    avg_turnover_20d_cr: Optional[float] = None
     rs_vs_nifty_50d_pct: Optional[float] = None
     drawdown_from_52w_high_pct: Optional[float] = None
 
@@ -175,9 +191,19 @@ class Sp1ScreenerHit(StrictBaseModel):
 class Sp1ScreenerResponse(StrictBaseModel):
     as_of_session: Optional[str] = None
     mode: Sp1ScreenerMode
+    universe: Sp1UniverseId = "nifty500"
+    universe_label: str = "Nifty 500"
     min_score: float
     universe_size: int
     scanned_count: int
+    offset: int = 0
+    batch_scanned: int = 0
+    total_symbols: int = 0
+    has_more: bool = False
+    prefilter_passed: int = 0
+    filtered_out_price: int = 0
+    filtered_out_turnover: int = 0
+    filtered_out_circuit: int = 0
     buy_count: int
     swing_buy_count: int
     positional_buy_count: int

@@ -1,13 +1,25 @@
-"""Fast deterministic S&P1 (AI Stock Analyst) Nifty 500 OHLCV screener.
+"""Fast deterministic S&P1 (AI Stock Analyst) multi-universe OHLCV screener.
 
-Scores cached adjusted daily OHLCV bars using the exact Technical and Stock Mood
-rules from ``app.quant.stock_analysis`` (renormalized weights without live news
-or fundamentals). Full live fundamentals/news/AI summary are loaded on demand
-when the user clicks a stock in the UI (``POST /api/v1/ai/stock-analysis``).
+Supports 6 selectable NSE equity universes:
+- ``nifty500``: Nifty 500 (default)
+- ``total_market_750``: Nifty Total Market (750)
+- ``smallcap_250``: Nifty Smallcap 250
+- ``smallcap_500``: Nifty Smallcap 500 (Smallcap 250 + Microcap 250)
+- ``microcap_250``: Nifty Microcap 250
+- ``all_nse_eq``: All NSE Equity (EQ series only — excludes BE/BZ surveillance)
+
+Uses a two-stage scan:
+1. Fast Stage-1 liquidity & quality pre-filter (min price, min 20D avg daily
+   turnover in INR Cr, exclude 2%/5% circuit-locked stocks).
+2. Full Stage-2 deterministic S&P1 scoring (Technical + Stock Mood + RS vs Nifty).
+
+Supports batched scanning via ``offset`` and ``batch_size`` so large universes
+show live progress and stay well within serverless timeouts.
 """
 
 from __future__ import annotations
 
+import csv
 import math
 import sqlite3
 import threading
@@ -18,16 +30,146 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from app.market_data.equity_master import get_equity_master
 from app.schemas.analysis import (
     Sp1ScreenerHit,
     Sp1ScreenerMode,
     Sp1ScreenerResponse,
+    Sp1UniverseId,
 )
 from app.schemas.common import Exchange
-from signals.config import load_config, resolve_cache_path, resolve_universe_path
-from signals.universe import load_universe_csv
+from signals.config import PACKAGE_ROOT, load_config, resolve_cache_path
+
+ASSETS_DIR = PACKAGE_ROOT / "assets"
+
+UNIVERSE_LABELS: dict[Sp1UniverseId, str] = {
+    "nifty500": "Nifty 500",
+    "total_market_750": "Nifty Total Market (750)",
+    "smallcap_250": "Nifty Smallcap 250",
+    "smallcap_500": "Nifty Smallcap 500",
+    "microcap_250": "Nifty Microcap 250",
+    "all_nse_eq": "All NSE Equity (EQ)",
+}
+
+# In-memory cache for live Yahoo Finance bars (Vercel / uncached symbols).
+_LIVE_CACHE_LOCK = threading.Lock()
+_LIVE_CACHE_TTL_SECONDS = 900.0  # 15 minutes
+_LIVE_BAR_CACHE: dict[str, tuple[float, pd.DataFrame]] = {}
+_LIVE_NIFTY_RET50: tuple[float, Optional[float], Optional[str]] = (0.0, None, None)
+
+# Cached universe metadata
+_META_LOCK = threading.Lock()
+_UNIVERSE_CACHE: Optional[dict[str, Any]] = None
 
 
+def _read_index_csv(path: Path) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """Read an official NSE index CSV (supports both bundled and archive headers)."""
+    if not path.is_file():
+        return [], {}, {}
+    symbols: list[str] = []
+    seen: set[str] = set()
+    companies: dict[str, str] = {}
+    industries: dict[str, str] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            norm = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items()}
+            sym = norm.get("symbol", "").upper()
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            symbols.append(sym)
+            comp = norm.get("company_name", "")
+            ind = norm.get("industry", "")
+            if comp:
+                companies[sym] = comp
+            if ind:
+                industries[sym] = ind
+    return symbols, companies, industries
+
+
+def _load_universe_meta() -> dict[str, Any]:
+    global _UNIVERSE_CACHE
+    with _META_LOCK:
+        if _UNIVERSE_CACHE is not None:
+            return _UNIVERSE_CACHE
+
+        n500, c500, i500 = _read_index_csv(ASSETS_DIR / "nifty500.csv")
+        t750, ct750, it750 = _read_index_csv(ASSETS_DIR / "nifty_total_market_750.csv")
+        sc250, csc, isc = _read_index_csv(ASSETS_DIR / "nifty_smallcap_250.csv")
+        mc250, cmc, imc = _read_index_csv(ASSETS_DIR / "nifty_microcap_250.csv")
+
+        sc500_seen: set[str] = set()
+        sc500: list[str] = []
+        for s in (*sc250, *mc250):
+            if s not in sc500_seen:
+                sc500_seen.add(s)
+                sc500.append(s)
+
+        # All NSE Equity (strictly EQ series only — excludes BE/BZ/SM/ST surveillance).
+        eq_symbols: list[str] = []
+        eq_companies: dict[str, str] = {}
+        try:
+            for entry in get_equity_master():
+                if str(entry.series or "").strip().upper() == "EQ":
+                    sym = entry.symbol.strip().upper()
+                    eq_symbols.append(sym)
+                    if entry.company_name:
+                        eq_companies[sym] = entry.company_name
+        except Exception:  # noqa: BLE001
+            eq_symbols = list(t750 or n500)
+
+        company_map: dict[str, str] = {}
+        company_map.update(eq_companies)
+        company_map.update(ct750)
+        company_map.update(c500)
+        company_map.update(csc)
+        company_map.update(cmc)
+
+        industry_map: dict[str, str] = {}
+        industry_map.update(it750)
+        industry_map.update(i500)
+        industry_map.update(isc)
+        industry_map.update(imc)
+
+        # Most specific cap tier badge per symbol
+        set_sc250 = set(sc250)
+        set_mc250 = set(mc250)
+        set_n500 = set(n500)
+        set_t750 = set(t750)
+        cap_tier: dict[str, str] = {}
+        for s in set(eq_symbols) | set_t750 | set_n500 | set_sc250 | set_mc250:
+            if s in set_sc250:
+                cap_tier[s] = "Smallcap 250"
+            elif s in set_mc250:
+                cap_tier[s] = "Microcap 250"
+            elif s in set_n500:
+                cap_tier[s] = "Nifty 500"
+            elif s in set_t750:
+                cap_tier[s] = "Total Market 750"
+            else:
+                cap_tier[s] = "NSE EQ"
+
+        meta = {
+            "universes": {
+                "nifty500": n500,
+                "total_market_750": t750 or n500,
+                "smallcap_250": sc250,
+                "smallcap_500": sc500,
+                "microcap_250": mc250,
+                "all_nse_eq": eq_symbols or t750 or n500,
+            },
+            "company_map": company_map,
+            "industry_map": industry_map,
+            "cap_tier": cap_tier,
+        }
+        _UNIVERSE_CACHE = meta
+        return meta
+
+
+# ---------------------------------------------------------------------------
+# Causal indicators (exact match with app/quant/stock_analysis.py)
+# ---------------------------------------------------------------------------
 def _ema_sma_seeded(arr: np.ndarray, period: int) -> np.ndarray:
     n = len(arr)
     out = np.full(n, np.nan, dtype=float)
@@ -149,6 +291,54 @@ def _finite(v: Any) -> Optional[float]:
     return fv if math.isfinite(fv) else None
 
 
+def _is_circuit_locked(df: pd.DataFrame) -> bool:
+    """Detect 2% / 5% upper or lower circuit-locked stocks on the latest session."""
+    if len(df) < 2:
+        return False
+    h = float(df["high"].iloc[-1])
+    l = float(df["low"].iloc[-1])
+    c = float(df["close"].iloc[-1])
+    pc = float(df["close"].iloc[-2])
+    if c <= 0 or pc <= 0:
+        return False
+    # Zero intraday range (flat locked bar)
+    if abs(h - l) <= 1e-6:
+        return True
+    ret_pct = abs((c / pc - 1.0) * 100.0)
+    range_pct = ((h - l) / c) * 100.0
+    if range_pct < 0.4 and (abs(ret_pct - 2.0) <= 0.18 or abs(ret_pct - 5.0) <= 0.22):
+        return True
+    return False
+
+
+def _stage1_prefilter(
+    df: pd.DataFrame,
+    *,
+    min_price: Optional[float],
+    min_turnover_cr: Optional[float],
+    exclude_circuit_locked: bool,
+) -> tuple[bool, Optional[str], Optional[float]]:
+    """Fast Stage-1 liquidity & quality check before full indicator scoring."""
+    if len(df) < 60:
+        return False, "history", None
+    price = float(df["close"].iloc[-1])
+    if not (math.isfinite(price) and price > 0):
+        return False, "price", None
+
+    if min_price is not None and min_price > 0 and price < min_price:
+        return False, "price", None
+
+    tail20 = df.iloc[-20:]
+    turnover_cr = float((tail20["close"].astype(float) * tail20["volume"].astype(float)).mean()) / 1e7
+    if min_turnover_cr is not None and min_turnover_cr > 0 and turnover_cr < min_turnover_cr:
+        return False, "turnover", turnover_cr
+
+    if exclude_circuit_locked and _is_circuit_locked(df):
+        return False, "circuit", turnover_cr
+
+    return True, None, turnover_cr
+
+
 def _build_levels(
     horizon: str,
     price: float,
@@ -232,10 +422,7 @@ def _build_levels(
     }
 
 
-def _score_latest(
-    df: pd.DataFrame,
-    nifty_ret50: Optional[float],
-) -> Optional[dict[str, Any]]:
+def _score_latest(df: pd.DataFrame, nifty_ret50: Optional[float]) -> Optional[dict[str, Any]]:
     if len(df) < 60:
         return None
     cl = df["close"].to_numpy(dtype=float)
@@ -296,7 +483,6 @@ def _score_latest(
     up_denom = max(1, len(win) - 1)
     up_days = int(np.sum(win[1:] > win[:-1]))
 
-    # Trend score
     trend = 50.0
     if ema20 is not None:
         trend += 8.0 if price > ema20 else -8.0
@@ -311,7 +497,6 @@ def _score_latest(
     trend += 10.0 if st_dir == 1 else -10.0
     trend = _clamp(trend)
 
-    # Momentum score
     mom = 50.0
     if rsi14 is not None:
         if 55.0 <= rsi14 <= 70.0:
@@ -336,7 +521,6 @@ def _score_latest(
         mom += 10.0 if ret50 > 10.0 else (5.0 if ret50 > 0.0 else (-5.0 if ret50 > -10.0 else -10.0))
     mom = _clamp(mom)
 
-    # Volume score
     vsc = 50.0
     bull5 = (ret5 or 0.0) > 0.0
     if rel_vol is not None:
@@ -350,7 +534,6 @@ def _score_latest(
             vsc -= 5.0
     vsc = _clamp(vsc)
 
-    # Volatility score
     if atr_pct is None or atr_pct <= 1.5:
         volat = 55.0
     elif atr_pct <= 3.0:
@@ -367,7 +550,6 @@ def _score_latest(
     brk = _clamp((0.6 * pos20 + 0.4 * pos52) * 100.0)
     tech_score = _clamp(0.35 * trend + 0.30 * mom + 0.10 * vsc + 0.10 * volat + 0.15 * brk)
 
-    # Mood score
     mood = 50.0
     if ret5 is not None:
         mood += max(-12.0, min(12.0, ret5 * 2.0))
@@ -418,41 +600,64 @@ def _score_latest(
     }
 
 
-# In-memory cache for Vercel / serverless live fallback (no local SQLite cache).
-_LIVE_CACHE_LOCK = threading.Lock()
-_LIVE_CACHE_TS: float = 0.0
-_LIVE_CACHE_TTL_SECONDS = 900.0  # 15 minutes
-_LIVE_CACHE_FRAMES: dict[str, pd.DataFrame] = {}
-_LIVE_CACHE_NIFTY_RET50: Optional[float] = None
-_LIVE_CACHE_AS_OF: Optional[str] = None
-
-# Liquid Nifty 50 fallback list used on serverless environments without the
-# 130 MB local signals_cache.sqlite file (fast single yf.download batch).
-_VERCEL_FALLBACK_SYMBOLS: tuple[str, ...] = (
-    "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
-    "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL", "BHARTIARTL",
-    "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL",
-    "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE", "HEROMOTOCO",
-    "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDUSINDBK", "INFY",
-    "ITC", "JIOFIN", "JSWSTEEL", "KOTAKBANK", "LT",
-    "M&M", "MARUTI", "NESTLEIND", "NTPC", "ONGC",
-    "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN",
-    "SUNPHARMA", "TATACONSUM", "TATASTEEL", "TCS", "TECHM",
-    "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
-)
+def _norm_yf_subframe(sub: pd.DataFrame) -> pd.DataFrame:
+    sub = sub.copy()
+    sub.columns = [str(c).strip().lower() for c in sub.columns]
+    req = ["open", "high", "low", "close", "volume"]
+    if any(c not in sub.columns for c in req):
+        return pd.DataFrame()
+    out = sub[req].apply(pd.to_numeric, errors="coerce").dropna(subset=["open", "high", "low", "close"])
+    out["volume"] = out["volume"].fillna(0.0)
+    out.index = [str(x)[:10] for x in out.index]
+    return out
 
 
-def _fetch_live_fallback_frames() -> tuple[dict[str, pd.DataFrame], Optional[float], Optional[str]]:
-    """Batch-fetch ~1y daily bars via yfinance for serverless environments."""
-    global _LIVE_CACHE_TS, _LIVE_CACHE_FRAMES, _LIVE_CACHE_NIFTY_RET50, _LIVE_CACHE_AS_OF
+def _get_live_nifty_ret50() -> tuple[Optional[float], Optional[str]]:
+    global _LIVE_NIFTY_RET50
     now = time.monotonic()
     with _LIVE_CACHE_LOCK:
-        if _LIVE_CACHE_FRAMES and (now - _LIVE_CACHE_TS) < _LIVE_CACHE_TTL_SECONDS:
-            return dict(_LIVE_CACHE_FRAMES), _LIVE_CACHE_NIFTY_RET50, _LIVE_CACHE_AS_OF
+        ts, ret, as_of = _LIVE_NIFTY_RET50
+        if ret is not None and (now - ts) < _LIVE_CACHE_TTL_SECONDS:
+            return ret, as_of
 
     import yfinance as yf
 
-    tickers = [f"{s}.NS" for s in _VERCEL_FALLBACK_SYMBOLS] + ["^NSEI"]
+    raw = yf.download("^NSEI", period="6mo", interval="1d", auto_adjust=True, progress=False)
+    if raw is None or raw.empty:
+        return None, None
+    if isinstance(raw.columns, pd.MultiIndex):
+        raw.columns = [c[0] for c in raw.columns]
+    nf = _norm_yf_subframe(raw)
+    if len(nf) < 51:
+        return None, None
+    as_of = str(nf.index[-1])[:10]
+    c_now = float(nf["close"].iloc[-1])
+    c_prev = float(nf["close"].iloc[-51])
+    ret = ((c_now / c_prev - 1.0) * 100.0) if c_prev > 0 else None
+    with _LIVE_CACHE_LOCK:
+        _LIVE_NIFTY_RET50 = (now, ret, as_of)
+    return ret, as_of
+
+
+def _fetch_live_batch(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    """Fetch 1y daily bars via yfinance for a batch of symbols (with 15m TTL cache)."""
+    now = time.monotonic()
+    frames: dict[str, pd.DataFrame] = {}
+    missing: list[str] = []
+    with _LIVE_CACHE_LOCK:
+        for sym in symbols:
+            entry = _LIVE_BAR_CACHE.get(sym)
+            if entry is not None and (now - entry[0]) < _LIVE_CACHE_TTL_SECONDS:
+                frames[sym] = entry[1]
+            else:
+                missing.append(sym)
+
+    if not missing:
+        return frames
+
+    import yfinance as yf
+
+    tickers = [f"{s}.NS" for s in missing]
     raw = yf.download(
         tickers=tickers,
         period="1y",
@@ -462,58 +667,40 @@ def _fetch_live_fallback_frames() -> tuple[dict[str, pd.DataFrame], Optional[flo
         threads=True,
         progress=False,
     )
-    frames: dict[str, pd.DataFrame] = {}
-    nifty_ret50: Optional[float] = None
-    as_of: Optional[str] = None
+    if raw is None or raw.empty:
+        return frames
 
-    def _norm(sub: pd.DataFrame) -> pd.DataFrame:
-        sub = sub.copy()
-        sub.columns = [str(c).strip().lower() for c in sub.columns]
-        req = ["open", "high", "low", "close", "volume"]
-        if any(c not in sub.columns for c in req):
-            return pd.DataFrame()
-        out = sub[req].apply(pd.to_numeric, errors="coerce").dropna(subset=["open", "high", "low", "close"])
-        out["volume"] = out["volume"].fillna(0.0)
-        return out
-
-    if raw is not None and not raw.empty:
-        level0 = set(raw.columns.get_level_values(0)) if isinstance(raw.columns, pd.MultiIndex) else set()
-        if "^NSEI" in level0:
-            nf = _norm(raw["^NSEI"])
-            if len(nf) >= 51:
-                as_of = str(nf.index[-1])[:10]
-                c_now = float(nf["close"].iloc[-1])
-                c_prev = float(nf["close"].iloc[-51])
-                if c_prev > 0:
-                    nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
-        for sym in _VERCEL_FALLBACK_SYMBOLS:
-            t = f"{sym}.NS"
-            if t not in level0:
-                continue
-            df = _norm(raw[t])
-            if len(df) >= 60:
-                df.index = [str(x)[:10] for x in df.index]
-                frames[sym] = df
-                if as_of is None:
-                    as_of = str(df.index[-1])[:10]
-
-    if frames:
+    if isinstance(raw.columns, pd.MultiIndex):
+        level0 = set(raw.columns.get_level_values(0))
         with _LIVE_CACHE_LOCK:
-            _LIVE_CACHE_TS = now
-            _LIVE_CACHE_FRAMES = dict(frames)
-            _LIVE_CACHE_NIFTY_RET50 = nifty_ret50
-            _LIVE_CACHE_AS_OF = as_of
-    return frames, nifty_ret50, as_of
+            for sym in missing:
+                t = f"{sym}.NS"
+                if t not in level0:
+                    continue
+                df = _norm_yf_subframe(raw[t])
+                if len(df) >= 2:
+                    _LIVE_BAR_CACHE[sym] = (now, df)
+                    frames[sym] = df
+    elif len(missing) == 1:
+        df = _norm_yf_subframe(raw)
+        if len(df) >= 2:
+            with _LIVE_CACHE_LOCK:
+                _LIVE_BAR_CACHE[missing[0]] = (now, df)
+                frames[missing[0]] = df
+
+    return frames
 
 
-def _build_hit_from_score(
+def _build_hit(
     sym: str,
     res: dict[str, Any],
+    turnover_cr: Optional[float],
     *,
     mode: Sp1ScreenerMode,
     min_score: float,
     company_map: dict[str, str],
     industry_map: dict[str, str],
+    cap_tier_map: dict[str, str],
 ) -> tuple[Optional[Sp1ScreenerHit], bool, bool]:
     is_sw = res["swing_score"] >= min_score
     is_po = res["positional_score"] >= min_score
@@ -553,6 +740,7 @@ def _build_hit_from_score(
         symbol=sym,
         company_name=company_map.get(sym, sym),
         industry=industry_map.get(sym, ""),
+        cap_tier=cap_tier_map.get(sym, "NSE EQ"),
         exchange=Exchange.NSE,
         as_of_session=res["as_of_session"],
         last_price=res["price"],
@@ -568,6 +756,7 @@ def _build_hit_from_score(
         return_20d_pct=res["return_20d_pct"],
         return_50d_pct=res["return_50d_pct"],
         rel_volume=res["rel_volume"],
+        avg_turnover_20d_cr=round(turnover_cr, 2) if turnover_cr is not None else None,
         rs_vs_nifty_50d_pct=res["rs_vs_nifty_50d_pct"],
         drawdown_from_52w_high_pct=res["drawdown_from_52w_high_pct"],
         **levels,
@@ -578,129 +767,165 @@ def _build_hit_from_score(
 def run_sp1_screener(
     *,
     mode: Sp1ScreenerMode = "both",
+    universe: Sp1UniverseId = "nifty500",
     min_score: float = 70.0,
-    limit: int = 100,
+    limit: int = 150,
+    min_turnover_cr: Optional[float] = 2.0,
+    min_price: Optional[float] = 20.0,
+    exclude_circuit_locked: bool = True,
+    offset: int = 0,
+    batch_size: Optional[int] = None,
     cache_path: Optional[Path] = None,
 ) -> Sp1ScreenerResponse:
-    """Scan Nifty 500 local cache (or live Nifty 50 fallback on Vercel)."""
+    """Two-stage S&P1 screener across any supported NSE equity universe."""
+    min_score = max(50.0, min(100.0, float(min_score)))
     cfg = load_config()
     db_path = cache_path or resolve_cache_path(cfg)
-    company_map: dict[str, str] = {}
-    industry_map: dict[str, str] = {}
-    symbols: list[str] = list(_VERCEL_FALLBACK_SYMBOLS)
+    meta = _load_universe_meta()
+    all_symbols: list[str] = list(meta["universes"].get(universe) or meta["universes"]["nifty500"])
+    company_map: dict[str, str] = meta["company_map"]
+    industry_map: dict[str, str] = meta["industry_map"]
+    cap_tier_map: dict[str, str] = meta["cap_tier"]
+    universe_label = UNIVERSE_LABELS.get(universe, universe)
+    total_symbols = len(all_symbols)
 
-    try:
-        uni_path = resolve_universe_path(cfg)
-        if uni_path.is_file():
-            uni_df = load_universe_csv(uni_path)
-            symbols = uni_df["symbol"].astype(str).str.upper().tolist()
-            company_map = dict(zip(symbols, uni_df["company_name"].astype(str)))
-            industry_map = dict(zip(symbols, uni_df["industry"].astype(str)))
-    except Exception:  # noqa: BLE001 - fall back gracefully on serverless
-        pass
+    if batch_size is not None:
+        slice_syms = all_symbols[offset : offset + batch_size]
+        has_more = (offset + batch_size) < total_symbols
+    else:
+        slice_syms = all_symbols
+        has_more = False
 
-    hits: list[Sp1ScreenerHit] = []
-    scanned = 0
-    swing_cnt = 0
-    pos_cnt = 0
-    both_cnt = 0
+    local_frames: dict[str, pd.DataFrame] = {}
+    nifty_ret50: Optional[float] = None
     latest_as_of: Optional[str] = None
-    data_source = "LOCAL_OHLCV_CACHE"
-    universe_size = len(symbols)
+    sqlite_ok = False
 
-    if db_path.is_file():
+    if db_path.is_file() and slice_syms:
         try:
             conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro&immutable=1", uri=True)
             try:
                 nf_rows = conn.execute(
                     "SELECT date, close FROM bars WHERE ticker='^NSEI' ORDER BY date ASC"
                 ).fetchall()
-                nifty_ret50 = None
                 if len(nf_rows) >= 51:
                     latest_as_of = str(nf_rows[-1][0])
                     c_now = float(nf_rows[-1][1])
                     c_prev = float(nf_rows[-51][1])
                     if c_prev > 0:
                         nifty_ret50 = (c_now / c_prev - 1.0) * 100.0
-
-                for sym in symbols:
+                for sym in slice_syms:
                     rows = conn.execute(
                         "SELECT date, open, high, low, close, volume FROM bars "
                         "WHERE ticker=? ORDER BY date DESC LIMIT 420",
                         (f"{sym}.NS",),
                     ).fetchall()
-                    if len(rows) < 60:
-                        continue
-                    rows.reverse()
-                    df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
-                    df = df.set_index("date").astype(float)
-                    scanned += 1
-                    res = _score_latest(df, nifty_ret50)
-                    if res is None:
-                        continue
-                    if latest_as_of is None:
-                        latest_as_of = res["as_of_session"]
-                    hit, is_sw, is_po = _build_hit_from_score(
-                        sym, res, mode=mode, min_score=min_score,
-                        company_map=company_map, industry_map=industry_map,
-                    )
-                    if is_sw:
-                        swing_cnt += 1
-                    if is_po:
-                        pos_cnt += 1
-                    if is_sw and is_po:
-                        both_cnt += 1
-                    if hit is not None:
-                        hits.append(hit)
+                    if len(rows) >= 60:
+                        rows.reverse()
+                        df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
+                        df = df.set_index("date").astype(float)
+                        local_frames[sym] = df
+                sqlite_ok = True
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001 - fall back to live Yahoo scan if SQLite fails (e.g. Vercel read-only FS)
-            hits.clear()
-            scanned = 0
-            swing_cnt = 0
-            pos_cnt = 0
-            both_cnt = 0
-            latest_as_of = None
+        except Exception:  # noqa: BLE001 - safe fallback on read-only serverless FS
+            local_frames.clear()
+            sqlite_ok = False
 
-    if scanned == 0:
-        # Serverless / Vercel path: batch-fetch live Nifty 50 daily bars via yfinance.
-        data_source = "YAHOO_LIVE_NIFTY50"
-        universe_size = len(_VERCEL_FALLBACK_SYMBOLS)
+    missing_syms = [s for s in slice_syms if s not in local_frames]
+    live_frames: dict[str, pd.DataFrame] = {}
+    if missing_syms:
         try:
-            frames, nifty_ret50, latest_as_of = _fetch_live_fallback_frames()
-        except Exception as exc:  # noqa: BLE001 - never return an unhandled 500
-            return Sp1ScreenerResponse(
-                as_of_session=None,
-                mode=mode,
-                min_score=min_score,
-                universe_size=universe_size,
-                scanned_count=0,
-                buy_count=0,
-                swing_buy_count=0,
-                positional_buy_count=0,
-                both_buy_count=0,
-                data_source=data_source,
-                cache_available=False,
-                note=f"Live Yahoo Finance scan failed: {str(exc)[:180]}",
-                items=[],
-            )
-        for sym, df in frames.items():
-            scanned += 1
-            res = _score_latest(df, nifty_ret50)
-            if res is None:
-                continue
-            hit, is_sw, is_po = _build_hit_from_score(
-                sym, res, mode=mode, min_score=min_score,
-                company_map=company_map, industry_map=industry_map,
-            )
-            if is_sw:
-                swing_cnt += 1
-            if is_po:
-                pos_cnt += 1
-            if is_sw and is_po:
-                both_cnt += 1
-            if hit is not None:
-                hits.append(hit)
+            if nifty_ret50 is None:
+                nifty_ret50, latest_as_of = _get_live_nifty_ret50()
+            live_frames = _fetch_live_batch(missing_syms)
+        except Exception as exc:  # noqa: BLE001
+            if not local_frames:
+                return Sp1ScreenerResponse(
+                    as_of_session=latest_as_of,
+                    mode=mode,
+                    universe=universe,
+                    universe_label=universe_label,
+                    min_score=min_score,
+                    universe_size=total_symbols,
+                    scanned_count=0,
+                    offset=offset,
+                    batch_scanned=len(slice_syms),
+                    total_symbols=total_symbols,
+                    has_more=has_more,
+                    data_source="YAHOO_LIVE",
+                    cache_available=False,
+                    note=f"Live Yahoo Finance scan failed: {str(exc)[:180]}",
+                    items=[],
+                )
+
+    combined = {**local_frames, **live_frames}
+    if local_frames and live_frames:
+        data_source = "HYBRID_CACHE_AND_YAHOO"
+    elif live_frames:
+        data_source = "YAHOO_LIVE"
+    elif sqlite_ok:
+        data_source = "LOCAL_OHLCV_CACHE"
+    else:
+        data_source = "YAHOO_LIVE"
+
+    hits: list[Sp1ScreenerHit] = []
+    scanned = 0
+    prefilter_passed = 0
+    out_price = 0
+    out_turnover = 0
+    out_circuit = 0
+    swing_cnt = 0
+    pos_cnt = 0
+    both_cnt = 0
+
+    for sym in slice_syms:
+        df = combined.get(sym)
+        if df is None or df.empty:
+            continue
+        scanned += 1
+        if latest_as_of is None:
+            latest_as_of = str(df.index[-1])[:10]
+
+        # Stage 1: fast liquidity & quality pre-filter
+        ok, reason, turnover_cr = _stage1_prefilter(
+            df,
+            min_price=min_price,
+            min_turnover_cr=min_turnover_cr,
+            exclude_circuit_locked=exclude_circuit_locked,
+        )
+        if not ok:
+            if reason == "price":
+                out_price += 1
+            elif reason == "turnover":
+                out_turnover += 1
+            elif reason == "circuit":
+                out_circuit += 1
+            continue
+        prefilter_passed += 1
+
+        # Stage 2: full S&P1 deterministic scoring
+        res = _score_latest(df, nifty_ret50)
+        if res is None:
+            continue
+        hit, is_sw, is_po = _build_hit(
+            sym,
+            res,
+            turnover_cr,
+            mode=mode,
+            min_score=min_score,
+            company_map=company_map,
+            industry_map=industry_map,
+            cap_tier_map=cap_tier_map,
+        )
+        if is_sw:
+            swing_cnt += 1
+        if is_po:
+            pos_cnt += 1
+        if is_sw and is_po:
+            both_cnt += 1
+        if hit is not None:
+            hits.append(hit)
 
     if mode == "swing":
         hits.sort(key=lambda h: (-h.swing_score, h.symbol))
@@ -709,17 +934,22 @@ def run_sp1_screener(
     else:
         hits.sort(key=lambda h: (0 if h.primary_horizon == "BOTH" else 1, -h.best_score, h.symbol))
 
-    source_label = (
-        f"Live Yahoo Finance Nifty 50 scan ({scanned}/{universe_size} stocks)"
-        if data_source == "YAHOO_LIVE_NIFTY50"
-        else f"Local Nifty 500 cache scan ({scanned}/{universe_size} stocks)"
-    )
     return Sp1ScreenerResponse(
         as_of_session=latest_as_of,
         mode=mode,
+        universe=universe,
+        universe_label=universe_label,
         min_score=min_score,
-        universe_size=universe_size,
+        universe_size=total_symbols,
         scanned_count=scanned,
+        offset=offset,
+        batch_scanned=len(slice_syms),
+        total_symbols=total_symbols,
+        has_more=has_more,
+        prefilter_passed=prefilter_passed,
+        filtered_out_price=out_price,
+        filtered_out_turnover=out_turnover,
+        filtered_out_circuit=out_circuit,
         buy_count=len(hits),
         swing_buy_count=swing_cnt,
         positional_buy_count=pos_cnt,
@@ -727,8 +957,9 @@ def run_sp1_screener(
         data_source=data_source,
         cache_available=scanned > 0,
         note=(
-            f"{source_label} as of {latest_as_of or 'n/a'}. Ranks use OHLCV Technical + "
-            "Stock Mood scores; click any stock to fetch live fundamentals, news & complete AI Stock Analyst info."
+            f"{universe_label}: scanned {scanned}/{len(slice_syms)} stocks "
+            f"(Stage-1 passed {prefilter_passed}; filtered price={out_price}, "
+            f"turnover={out_turnover}, circuit={out_circuit}) as of {latest_as_of or 'n/a'}."
         ),
         items=hits[:limit],
     )

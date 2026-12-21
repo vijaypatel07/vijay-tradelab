@@ -1297,17 +1297,31 @@ export interface SignalResponse {
 // --- S&P1 AI Stock Analyst Screener (`app/schemas/analysis.py`) ---
 
 export type Sp1ScreenerMode = "both" | "swing" | "positional";
+export type Sp1UniverseId =
+  | "nifty500"
+  | "total_market_750"
+  | "smallcap_250"
+  | "smallcap_500"
+  | "microcap_250"
+  | "all_nse_eq";
 
 export interface Sp1ScreenerRequest {
   mode?: Sp1ScreenerMode;
+  universe?: Sp1UniverseId;
   min_score?: number;
   limit?: number;
+  min_turnover_cr?: number | null;
+  min_price?: number | null;
+  exclude_circuit_locked?: boolean;
+  offset?: number;
+  batch_size?: number | null;
 }
 
 export interface Sp1ScreenerHit {
   symbol: string;
   company_name: string;
   industry: string;
+  cap_tier: string;
   exchange: Exchange;
   as_of_session: string;
   last_price: number;
@@ -1331,6 +1345,7 @@ export interface Sp1ScreenerHit {
   return_20d_pct?: number | null;
   return_50d_pct?: number | null;
   rel_volume?: number | null;
+  avg_turnover_20d_cr?: number | null;
   rs_vs_nifty_50d_pct?: number | null;
   drawdown_from_52w_high_pct?: number | null;
 }
@@ -1338,9 +1353,19 @@ export interface Sp1ScreenerHit {
 export interface Sp1ScreenerResponse {
   as_of_session?: string | null;
   mode: Sp1ScreenerMode;
+  universe: Sp1UniverseId;
+  universe_label: string;
   min_score: number;
   universe_size: number;
   scanned_count: number;
+  offset: number;
+  batch_scanned: number;
+  total_symbols: number;
+  has_more: boolean;
+  prefilter_passed: number;
+  filtered_out_price: number;
+  filtered_out_turnover: number;
+  filtered_out_circuit: number;
   buy_count: number;
   swing_buy_count: number;
   positional_buy_count: number;
