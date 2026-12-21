@@ -1,32 +1,36 @@
 import type { UserPreferences } from "@/types/api";
 
+export type NavTabGroup = "Main" | "Strategies" | "Trading" | "Tools" | "System";
+
 export interface NavTabDefinition {
   id: string;
   href: string;
   label: string;
   shortLabel: string;
+  group?: NavTabGroup;
   locked?: boolean;
 }
 
 export const TAB_DEFINITIONS: NavTabDefinition[] = [
-  { id: "overview", href: "/", label: "Overview", shortLabel: "Home" },
-  { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets" },
-  { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts" },
-  { id: "sp1", href: "/sp1", label: "S&P1 · AI Stock Analyst", shortLabel: "S&P1" },
-  { id: "sp2", href: "/sp2", label: "S&P2 · Swing & Positional Signals", shortLabel: "S&P2" },
-  { id: "desk", href: "/desk", label: "Paper Trading", shortLabel: "Trade" },
-  { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings" },
-  { id: "history", href: "/history", label: "Trade History", shortLabel: "History" },
-  { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist" },
-  { id: "journal", href: "/journal", label: "Journal", shortLabel: "Journal" },
-  { id: "scanner", href: "/scanner", label: "Scanner", shortLabel: "Scanner" },
-  { id: "analytics", href: "/analytics", label: "Analytics", shortLabel: "Analytics" },
-  { id: "backtest", href: "/backtest", label: "Backtesting", shortLabel: "Backtest" },
+  { id: "overview", href: "/", label: "Overview", shortLabel: "Home", group: "Main" },
+  { id: "markets", href: "/markets", label: "Markets", shortLabel: "Markets", group: "Main" },
+  { id: "chart", href: "/chart", label: "Charts", shortLabel: "Charts", group: "Main" },
+  { id: "watchlist", href: "/watchlist", label: "Watchlist", shortLabel: "Watchlist", group: "Main" },
+  { id: "sp1", href: "/sp1", label: "S&P1 · AI Stock Analyst", shortLabel: "S&P1", group: "Strategies" },
+  { id: "sp2", href: "/sp2", label: "S&P2 · Swing & Positional Signals", shortLabel: "S&P2", group: "Strategies" },
+  { id: "desk", href: "/desk", label: "Paper Trading", shortLabel: "Trade", group: "Trading" },
+  { id: "holdings", href: "/holdings", label: "My Holdings", shortLabel: "Holdings", group: "Trading" },
+  { id: "history", href: "/history", label: "Trade History", shortLabel: "History", group: "Trading" },
+  { id: "scanner", href: "/scanner", label: "Scanner & Alerts", shortLabel: "Scanner", group: "Tools" },
+  { id: "journal", href: "/journal", label: "Journal", shortLabel: "Journal", group: "Tools" },
+  { id: "analytics", href: "/analytics", label: "Analytics", shortLabel: "Analytics", group: "Tools" },
+  { id: "backtest", href: "/backtest", label: "Backtesting", shortLabel: "Backtest", group: "Tools" },
   {
     id: "settings",
     href: "/settings",
     label: "Profile & Settings",
     shortLabel: "Settings",
+    group: "System",
     locked: true,
   },
 ];

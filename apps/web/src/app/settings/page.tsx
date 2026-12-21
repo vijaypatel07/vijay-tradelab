@@ -113,6 +113,7 @@ export default function SettingsPage() {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetResultMsg, setResetResultMsg] = useState<string | null>(null);
   const [resetErr, setResetErr] = useState<unknown>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
     setDevIdInput(devUserId);
@@ -1037,6 +1038,24 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Collapsible Advanced / System Info Section (hidden by default) */}
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          className="panel flex w-full items-center justify-between px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-ink-secondary transition hover:border-brand/50 hover:text-ink-primary"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Server className="h-4 w-4 text-brand" />
+            Advanced / System Info &amp; Data Feeds
+          </span>
+          <span className="text-[11px] font-medium normal-case tracking-normal text-brand">
+            {advancedOpen ? "Hide ▲" : "Show ▼"}
+          </span>
+        </button>
+
+        {advancedOpen && (
+          <div className="space-y-4">
       {/* Quant Engine Status Card */}
       <div className="panel p-4">
         <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ink-secondary">
@@ -1305,6 +1324,9 @@ export default function SettingsPage() {
           Disclaimer: Vijay TradeLab is strictly a virtual paper-trading, journaling, and
           quantitative research workbench. No real orders are ever routed to NSE/BSE.
         </p>
+      </div>
+          </div>
+        )}
       </div>
     </div>
   );

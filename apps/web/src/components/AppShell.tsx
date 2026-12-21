@@ -33,16 +33,17 @@ import {
   Sun,
   User,
   UserPlus,
+  Wallet,
   X,
 } from "lucide-react";
+import { AddMoneyModal, formatBookDisplayName } from "@/components/AddMoneyModal";
 import { AuthModal } from "@/components/AuthModal";
 import { BrandLogo } from "@/components/BrandLogo";
-import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
-import { formatCompactINR, formatPct } from "@/lib/format";
+import { formatCompactINR } from "@/lib/format";
 import { reorderItems, TAB_DEFINITIONS, type NavTabDefinition } from "@/lib/workspacePrefs";
 import type { NavLayout } from "@/types/api";
 
@@ -104,6 +105,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [addMoneyOpen, setAddMoneyOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
@@ -277,11 +279,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 {accountLabel}
               </span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              {alerts.filter((alert) => !alert.is_active && alert.triggered_at).length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
-                  {alerts.filter((alert) => !alert.is_active && alert.triggered_at).length}
-                </span>
-              )}
             </button>
 
             {profileMenuOpen && (
@@ -289,7 +286,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 id="profile-workspace-menu"
                 role="dialog"
                 aria-label="Profile and workspace controls"
-                className="absolute right-0 top-full z-[60] mt-2 max-h-[calc(100vh-4.5rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-subtle bg-surface p-3 shadow-2xl"
+                className="absolute right-0 top-full z-[60] mt-2 max-h-[calc(100vh-4.5rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-subtle bg-surface p-3 shadow-2xl"
               >
                 <div className="flex items-center gap-2.5 border-b border-subtle pb-3">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand">
@@ -307,15 +304,12 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                       {accountHandle}
                     </div>
                   </div>
-                  <span className="rounded-full border border-subtle bg-elevated px-2 py-1 text-[9px] font-semibold text-ink-muted">
-                    {authMode}
-                  </span>
                 </div>
 
                 <div className="space-y-3 py-3">
                   <div>
                     <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                      <span>Workspace</span>
+                      <span>Book</span>
                       <Link
                         href="/settings"
                         onClick={() => setProfileMenuOpen(false)}
@@ -332,11 +326,11 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                         className="input-terminal min-w-0 flex-1 py-1.5 pl-2 pr-6 text-xs font-medium"
                       >
                         {portfolios.length === 0 ? (
-                          <option value="">No portfolio</option>
+                          <option value="">No book</option>
                         ) : (
                           portfolios.map((portfolio) => (
                             <option key={portfolio.id} value={portfolio.id}>
-                              {portfolio.name} ({portfolio.charge_profile})
+                              {formatBookDisplayName(portfolio.name)}
                             </option>
                           ))
                         )}
@@ -347,8 +341,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                           setProfileMenuOpen(false);
                           setCreateModalOpen(true);
                         }}
-                        title="Create new virtual portfolio"
-                        aria-label="Create new virtual portfolio"
+                        title="Create new book"
+                        aria-label="Create new book"
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-subtle bg-elevated text-ink-secondary hover:border-brand/50 hover:text-brand"
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -361,7 +355,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                       <Link
                         href="/holdings"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="rounded-lg border border-emerald-800/40 bg-emerald-950/30 p-2 transition hover:border-emerald-500/60"
+                        className="rounded-lg border border-emerald-800/40 bg-emerald-950/30 p-2.5 transition hover:border-emerald-500/60"
                       >
                         <div className="mb-1 flex items-center gap-1 text-[10px] text-ink-muted">
                           <Briefcase className="h-3 w-3" />
@@ -374,137 +368,22 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                         </div>
                       </Link>
                     )}
-                    {benchmarkQuote && (
-                      <Link
-                        href="/chart?symbol=%5ENSEI"
-                        onClick={() => setProfileMenuOpen(false)}
-                        className="rounded-lg border border-subtle bg-elevated/70 p-2 transition hover:border-brand/50"
-                      >
-                        <div className="mb-1 text-[10px] text-ink-muted">
-                          {benchmarkQuote.symbol === "^NSEI" ? "NIFTY 50" : benchmarkQuote.symbol}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="num-mono text-xs font-semibold text-ink-primary">
-                            ₹{Number(benchmarkQuote.last_price).toLocaleString("en-IN")}
-                          </span>
-                          <span
-                            className={cn(
-                              "num-mono text-[10px] font-semibold",
-                              Number(benchmarkQuote.change_pct) >= 0
-                                ? "text-emerald-600 dark:text-bull"
-                                : "text-rose-600 dark:text-bear"
-                            )}
-                          >
-                            {formatPct(benchmarkQuote.change_pct)}
-                          </span>
-                          <FreshnessBadge tier={benchmarkQuote.freshness_tier} compact />
-                        </div>
-                      </Link>
-                    )}
-                  </div>
-
-                  <div className="space-y-2 rounded-lg border border-subtle bg-elevated/50 p-2">
-                    {marketStatus && (
-                      <Link
-                        href="/markets"
-                        onClick={() => setProfileMenuOpen(false)}
-                        title={marketStatus.reason}
-                        className="flex items-start gap-2 text-[11px] hover:text-brand"
-                      >
-                        <span
-                          className={cn(
-                            "mt-1 h-2 w-2 shrink-0 rounded-full",
-                            marketStatus.status === "OPEN"
-                              ? "bg-emerald-400"
-                              : marketStatus.status === "PRE_OPEN"
-                                ? "bg-amber-400"
-                                : "bg-slate-400"
-                          )}
-                        />
-                        <span>
-                          <span className="font-semibold text-ink-primary">
-                            NSE {marketStatus.status.replace("_", " ")}
-                          </span>
-                          <span className="mt-0.5 block text-[10px] text-ink-muted">
-                            {marketStatus.reason}
-                          </span>
-                        </span>
-                      </Link>
-                    )}
-                    <div
-                      className={cn(
-                        "flex items-center gap-2 border-t border-subtle pt-2 text-[10px]",
-                        engineOffline ? "text-bear" : "text-ink-secondary"
-                      )}
-                      title={
-                        engineOffline
-                          ? engineError ?? undefined
-                          : `DB: ${health?.db_mode ?? "..."} | Auth: ${health?.auth_mode ?? "..."} | Feed: ${health?.active_quote_provider ?? "..."}`
-                      }
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setAddMoneyOpen(true);
+                      }}
+                      className="flex flex-col items-start justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 p-2.5 text-left transition hover:bg-emerald-500/25"
                     >
-                      <Activity className="h-3 w-3 shrink-0" />
-                      <span className="font-mono">
-                        {engineOffline
-                          ? "ENGINE OFFLINE"
-                          : health
-                            ? `${health.active_quote_provider} · ${health.db_mode === "POSTGRES" ? "PG" : "LOCAL"}`
-                            : engineStarting
-                              ? "ENGINE STARTING"
-                              : "..."}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                        <Bell className="h-3 w-3" />
-                        Alerts
+                      <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-bull">
+                        <Wallet className="h-3 w-3" />
+                        Funds
                       </div>
-                      <span className="text-[10px] text-ink-muted">
-                        {alerts.length} total
-                      </span>
-                    </div>
-                    {alerts.length === 0 ? (
-                      <div className="rounded-lg border border-subtle bg-elevated/50 px-2 py-2 text-center text-[10px] text-ink-muted">
-                        No price or indicator alerts set yet.
+                      <div className="text-xs font-bold text-bull">
+                        + Add Money
                       </div>
-                    ) : (
-                      <div className="max-h-32 space-y-1 overflow-y-auto">
-                        {alerts.slice(0, 6).map((alert) => (
-                          <div
-                            key={alert.id}
-                            className="flex items-center justify-between gap-2 rounded border border-subtle bg-elevated/50 px-2 py-1.5 text-[10px]"
-                          >
-                            <span className="min-w-0 truncate">
-                              <span className="font-mono font-semibold text-ink-primary">
-                                {alert.symbol}
-                              </span>{" "}
-                              <span className="text-ink-muted">
-                                {alert.condition} {alert.threshold}
-                              </span>
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold",
-                                alert.is_active
-                                  ? "bg-sky-500/15 text-sky-700 dark:text-sky-400"
-                                  : "bg-emerald-500/15 text-bull"
-                              )}
-                            >
-                              {alert.is_active ? "ACTIVE" : "TRIGGERED"}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <Link
-                      href="/scanner"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="mt-1.5 block text-center text-[10px] font-semibold text-brand hover:underline"
-                    >
-                      Manage Alerts & Scanner →
-                    </Link>
+                    </button>
                   </div>
                 </div>
 
@@ -869,62 +748,75 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <span>Menu</span>
               </div>
               <nav className="space-y-1">
-                {visibleTabs.map((item) => {
+                {visibleTabs.map((item, idx) => {
                   const Icon = TAB_ICONS[item.id] ?? LayoutDashboard;
                   const active =
                     item.href === "/"
                       ? pathname === "/"
                       : pathname.startsWith(item.href);
+                  const prevGroup = idx > 0 ? visibleTabs[idx - 1].group : undefined;
+                  const showGroupHeader = Boolean(item.group && item.group !== prevGroup);
                   return (
-                    <div
-                      key={item.id}
-                      draggable
-                      onDragStart={(e) => {
-                        setDragTabId(item.id);
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/plain", item.id);
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (dragTabId && dragTabId !== item.id) {
-                          setOverTabId(item.id);
-                        }
-                      }}
-                      onDragLeave={() => {
-                        if (overTabId === item.id) setOverTabId(null);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        handleTabDrop(item.id);
-                      }}
-                      onDragEnd={() => {
-                        setDragTabId(null);
-                        setOverTabId(null);
-                      }}
-                      className={cn(
-                        "group flex items-center gap-1 rounded-md transition",
-                        active
-                          ? "bg-brand/15 text-brand ring-1 ring-brand/30"
-                          : "text-ink-secondary hover:bg-elevated hover:text-ink-primary",
-                        overTabId === item.id && "ring-2 ring-brand",
-                        dragTabId === item.id && "opacity-45"
+                    <React.Fragment key={item.id}>
+                      {showGroupHeader && (
+                        <div
+                          className={cn(
+                            "px-2 text-[9px] font-bold uppercase tracking-widest text-ink-muted/80",
+                            idx > 0 ? "mt-3 border-t border-subtle/60 pt-2.5" : "pt-0.5"
+                          )}
+                        >
+                          {item.group}
+                        </div>
                       )}
-                    >
-                      <span
-                        title="Drag to reorder"
-                        className="cursor-grab pl-1.5 text-ink-muted opacity-30 group-hover:opacity-90 active:cursor-grabbing"
+                      <div
+                        draggable
+                        onDragStart={(e) => {
+                          setDragTabId(item.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", item.id);
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragTabId && dragTabId !== item.id) {
+                            setOverTabId(item.id);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (overTabId === item.id) setOverTabId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleTabDrop(item.id);
+                        }}
+                        onDragEnd={() => {
+                          setDragTabId(null);
+                          setOverTabId(null);
+                        }}
+                        className={cn(
+                          "group flex items-center gap-1 rounded-md transition",
+                          active
+                            ? "bg-brand/15 text-brand ring-1 ring-brand/30"
+                            : "text-ink-secondary hover:bg-elevated hover:text-ink-primary",
+                          overTabId === item.id && "ring-2 ring-brand",
+                          dragTabId === item.id && "opacity-45"
+                        )}
                       >
-                        <GripVertical className="h-3.5 w-3.5" />
-                      </span>
-                      <Link
-                        href={item.href}
-                        draggable={false}
-                        className="flex flex-1 items-center gap-2 py-2 pr-2.5 text-xs font-medium"
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </Link>
-                    </div>
+                        <span
+                          title="Drag to reorder"
+                          className="cursor-grab pl-1.5 text-ink-muted opacity-30 group-hover:opacity-90 active:cursor-grabbing"
+                        >
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </span>
+                        <Link
+                          href={item.href}
+                          draggable={false}
+                          className="flex flex-1 items-center gap-2 py-2 pr-2.5 text-xs font-medium"
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </Link>
+                      </div>
+                    </React.Fragment>
                   );
                 })}
               </nav>
@@ -1082,6 +974,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       <PortfolioCreateModal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
+      />
+      <AddMoneyModal
+        open={addMoneyOpen}
+        onClose={() => setAddMoneyOpen(false)}
       />
       <AuthModal
         open={authModalOpen}

@@ -18,6 +18,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { AddMoneyModal } from "@/components/AddMoneyModal";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge } from "@/components/FreshnessBadge";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
@@ -43,6 +44,7 @@ export default function MyHoldingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [addMoneyOpen, setAddMoneyOpen] = useState(false);
   const [closingId, setClosingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
 
@@ -206,6 +208,13 @@ export default function MyHoldingsPage() {
           >
             Trade History →
           </Link>
+          <button
+            type="button"
+            onClick={() => setAddMoneyOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-bull hover:bg-emerald-500/25"
+          >
+            + Add Money
+          </button>
           <Link
             href="/desk"
             className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
@@ -800,6 +809,14 @@ export default function MyHoldingsPage() {
           )}
         </>
       )}
+      <AddMoneyModal
+        open={addMoneyOpen}
+        onClose={() => setAddMoneyOpen(false)}
+        onSuccess={(msg) => {
+          setActionMsg(msg);
+          void loadHoldings();
+        }}
+      />
     </div>
   );
 }
