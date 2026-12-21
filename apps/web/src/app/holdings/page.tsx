@@ -21,6 +21,7 @@ import {
 import { AddMoneyModal } from "@/components/AddMoneyModal";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge } from "@/components/FreshnessBadge";
+import { PortfolioAnalyticsDonuts } from "@/components/PortfolioAnalyticsDonuts";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
@@ -110,6 +111,20 @@ export default function MyHoldingsPage() {
 
   const summary = workspace?.summary ?? activePortfolio;
   const positions = useMemo(() => workspace?.positions ?? [], [workspace?.positions]);
+  const recentOrders = useMemo(() => {
+    const all = workspace?.orders ?? [];
+    return [...all]
+      .filter((o) =>
+        ["OPEN", "PENDING", "TRIGGERED", "PARTIALLY_FILLED", "FILLED"].includes(
+          String(o.status || "").toUpperCase()
+        )
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      .slice(0, 10);
+  }, [workspace?.orders]);
   const availableCash = toNum(
     summary?.available_cash,
     toNum(summary?.cash_balance) - toNum(summary?.reserved_cash)
@@ -246,18 +261,16 @@ export default function MyHoldingsPage() {
         </div>
       ) : (
         <>
-          {/* Portfolio & Holdings KPI Strip */}
+          {/* Compact Portfolio & Holdings KPI Strip */}
           {summary && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="panel p-3.5">
-                <div className="flex items-center gap-1 text-[11px] text-ink-muted">
-                  Net Portfolio Value
-                </div>
-                <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="panel px-3 py-2">
+                <div className="text-[10px] text-ink-muted">Net Portfolio Value</div>
+                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
                   {formatINR(summary.net_equity)}
                 </div>
                 <div className="text-[10px] text-ink-muted">
-                  Initial {formatINR(summary.initial_capital)} ·{" "}
+                  Init {formatINR(summary.initial_capital)} ·{" "}
                   <span
                     className={cn(
                       "num-mono font-semibold",
@@ -269,156 +282,75 @@ export default function MyHoldingsPage() {
                 </div>
               </div>
 
-              <div className="panel p-3.5">
-                <div className="flex items-center gap-1 text-[11px] text-ink-muted">
-                  Invested Value
-                </div>
-                <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
+              <div className="panel px-3 py-2">
+                <div className="text-[10px] text-ink-muted">Invested Value</div>
+                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
                   {formatINR(summary.invested_cost)}
                 </div>
                 <div className="text-[10px] text-ink-muted">
-                  Across {positions.length} active holding{positions.length === 1 ? "" : "s"}
+                  {positions.length} active holding{positions.length === 1 ? "" : "s"}
                 </div>
               </div>
 
-              <div className="panel p-3.5">
-                <div className="flex items-center gap-1 text-[11px] text-ink-muted">
-                  Current Holdings Value
-                </div>
-                <div className="mt-1 num-mono text-xl font-bold text-ink-primary">
+              <div className="panel px-3 py-2">
+                <div className="text-[10px] text-ink-muted">Current Holdings</div>
+                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
                   {formatINR(summary.market_value)}
                 </div>
                 <div className="text-[10px] text-ink-muted">
-                  Available Cash:{" "}
+                  Cash:{" "}
                   <span className="num-mono text-ink-secondary">{formatINR(availableCash)}</span>
                 </div>
               </div>
 
-              <div className="panel p-3.5">
-                <div className="flex items-center gap-1 text-[11px] text-ink-muted">
-                  Total Unrealized Gain / Loss
-                </div>
+              <div className="panel px-3 py-2">
+                <div className="text-[10px] text-ink-muted">Unrealized G/L</div>
                 <div
                   className={cn(
-                    "mt-1 num-mono text-xl font-bold",
+                    "mt-0.5 num-mono text-base font-bold",
                     toNum(summary.unrealized_pnl) >= 0 ? "text-bull" : "text-bear"
                   )}
                 >
                   {formatSignedINR(summary.unrealized_pnl)}
                 </div>
-                <div
-                  className={cn(
-                    "num-mono text-[11px] font-semibold",
-                    holdingsPctReturn >= 0 ? "text-bull" : "text-bear"
-                  )}
-                >
-                  {formatPct(holdingsPctReturn)} on cost
-                </div>
                 <div className="text-[10px] text-ink-muted">
-                  Realized Net:{" "}
+                  <span
+                    className={cn(
+                      "num-mono font-semibold",
+                      holdingsPctReturn >= 0 ? "text-bull" : "text-bear"
+                    )}
+                  >
+                    {formatPct(holdingsPctReturn)}
+                  </span>{" "}
+                  · Realized{" "}
                   <span className="num-mono">{formatSignedINR(summary.realized_pnl)}</span>
                 </div>
               </div>
 
-              <div className="panel p-3.5">
-                <div className="flex items-center gap-1 text-[11px] text-ink-muted">
-                  Winners vs Losers Held
-                </div>
-                <div className="mt-1 flex items-center gap-3 text-base font-bold num-mono">
+              <div className="panel px-3 py-2 col-span-2 sm:col-span-1">
+                <div className="text-[10px] text-ink-muted">Winners vs Losers</div>
+                <div className="mt-0.5 flex items-center gap-2.5 text-sm font-bold num-mono">
                   <span className="inline-flex items-center gap-1 text-bull">
-                    <TrendingUp className="h-4 w-4" /> {gainersCount}
+                    <TrendingUp className="h-3.5 w-3.5" /> {gainersCount}
                   </span>
                   <span className="inline-flex items-center gap-1 text-bear">
-                    <TrendingDown className="h-4 w-4" /> {losersCount}
+                    <TrendingDown className="h-3.5 w-3.5" /> {losersCount}
                   </span>
                 </div>
                 {bestPos ? (
-                  <div className="mt-1 space-y-0.5 text-[10px] text-ink-muted">
-                    <div className="flex justify-between gap-2">
-                      <span className="font-mono font-semibold text-bull">
-                        Best {bestPos.symbol}
-                      </span>
-                      <span className="num-mono">{formatSignedINR(bestPos.unrealized_pnl)}</span>
-                    </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-ink-muted">
+                    <span className="truncate font-mono text-bull">
+                      Best {bestPos.symbol} {formatSignedINR(bestPos.unrealized_pnl)}
+                    </span>
                     {worstPos && worstPos.id !== bestPos.id && (
-                      <div className="flex justify-between gap-2">
-                        <span className="font-mono font-semibold text-bear">
-                          Weak {worstPos.symbol}
-                        </span>
-                        <span className="num-mono">{formatSignedINR(worstPos.unrealized_pnl)}</span>
-                      </div>
+                      <span className="truncate font-mono text-bear">
+                        Weak {worstPos.symbol} {formatSignedINR(worstPos.unrealized_pnl)}
+                      </span>
                     )}
                   </div>
                 ) : (
-                  <div className="mt-1 text-[10px] text-ink-muted">No open holdings</div>
+                  <div className="mt-0.5 text-[10px] text-ink-muted">No open holdings</div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* Allocation & Sector Diversification */}
-          {positions.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="panel p-4 space-y-3">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <Layers className="h-4 w-4 text-brand" />
-                  Stock Weight Allocation
-                </h2>
-                <div className="space-y-2.5">
-                  {[...positions]
-                    .sort((a, b) => toNum(b.market_value) - toNum(a.market_value))
-                    .map((pos) => {
-                      const totalMv = toNum(summary?.market_value, 1);
-                      const wPct =
-                        totalMv > 0 ? (toNum(pos.market_value) / totalMv) * 100 : 0;
-                      return (
-                        <div key={pos.id} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="font-mono font-semibold text-ink-primary">
-                              {pos.symbol}{" "}
-                              <span className="text-[10px] font-normal text-ink-muted">
-                                ({toNum(pos.quantity)} sh)
-                              </span>
-                            </span>
-                            <span className="num-mono text-ink-secondary">
-                              {formatINR(pos.market_value)} ({wPct.toFixed(1)}%)
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-elevated">
-                            <div
-                              className="h-1.5 rounded-full bg-brand"
-                              style={{ width: `${Math.min(100, wPct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-
-              <div className="panel p-4 space-y-3">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-primary">
-                  <Target className="h-4 w-4 text-bull" />
-                  Sector Diversification
-                </h2>
-                <div className="space-y-2.5">
-                  {sectorAllocation.map((row) => (
-                    <div key={row.sector} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-medium text-ink-primary">{row.sector}</span>
-                        <span className="num-mono text-ink-secondary">
-                          {formatINR(row.mv)} ({row.pct.toFixed(1)}%)
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-elevated">
-                        <div
-                          className="h-1.5 rounded-full bg-brand"
-                          style={{ width: `${Math.min(100, row.pct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           )}
@@ -807,6 +739,106 @@ export default function MyHoldingsPage() {
               </div>
             </div>
           )}
+          {/* Recent Orders (Last 10 Open & Executed) */}
+          <div className="panel p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
+                Recent Orders (Last 10 Open &amp; Executed)
+              </h2>
+              <Link
+                href="/history"
+                className="text-[11px] font-semibold text-brand hover:underline"
+              >
+                View Full History →
+              </Link>
+            </div>
+            {recentOrders.length === 0 ? (
+              <div className="rounded border border-dashed border-subtle p-4 text-center text-xs text-ink-muted">
+                No open or executed orders yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-subtle text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      <th className="py-2 pr-3">Symbol</th>
+                      <th className="py-2 px-2">Side</th>
+                      <th className="py-2 px-2">Type</th>
+                      <th className="py-2 px-2 text-right">Qty</th>
+                      <th className="py-2 px-2 text-right">Price / Fill</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 pl-2 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentOrders.map((ord) => {
+                      const fillPrice =
+                        ord.executions && ord.executions.length > 0
+                          ? ord.executions[0].fill_price
+                          : ord.limit_price ?? ord.stop_price ?? null;
+                      const isOpen = [
+                        "OPEN",
+                        "PENDING",
+                        "TRIGGERED",
+                        "PARTIALLY_FILLED",
+                      ].includes(String(ord.status || "").toUpperCase());
+                      return (
+                        <tr
+                          key={ord.id}
+                          className="border-b border-subtle/60 hover:bg-elevated/60"
+                        >
+                          <td className="py-2 pr-3 font-mono font-semibold text-ink-primary">
+                            {ord.symbol}
+                          </td>
+                          <td className="py-2 px-2">
+                            <span
+                              className={cn(
+                                "rounded px-1.5 py-0.5 text-[10px] font-bold",
+                                ord.side === "BUY"
+                                  ? "bg-emerald-500/15 text-bull"
+                                  : "bg-rose-500/15 text-bear"
+                              )}
+                            >
+                              {ord.side}
+                            </span>
+                          </td>
+                          <td className="py-2 px-2 font-mono text-[11px] text-ink-secondary">
+                            {ord.order_type}
+                          </td>
+                          <td className="py-2 px-2 text-right num-mono text-ink-primary">
+                            {toNum(ord.filled_quantity) > 0 && isOpen
+                              ? `${toNum(ord.filled_quantity)} / ${toNum(ord.quantity)}`
+                              : toNum(ord.quantity)}
+                          </td>
+                          <td className="py-2 px-2 text-right num-mono text-ink-secondary">
+                            {fillPrice !== null ? formatINR(fillPrice) : "MKT"}
+                          </td>
+                          <td className="py-2 px-2">
+                            <span
+                              className={cn(
+                                "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                                isOpen
+                                  ? "border-amber-500/40 bg-amber-500/15 text-warn"
+                                  : "border-emerald-500/40 bg-emerald-500/15 text-bull"
+                              )}
+                            >
+                              {ord.status}
+                            </span>
+                          </td>
+                          <td className="py-2 pl-2 text-right text-[11px] text-ink-muted">
+                            {formatDateTimeIST(ord.created_at)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Zerodha-Style Portfolio Analytics Donut Charts (Bottom) */}
+          <PortfolioAnalyticsDonuts positions={positions} />
         </>
       )}
       <AddMoneyModal
