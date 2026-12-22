@@ -219,16 +219,16 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  if (isSupabaseConfigured()) {
-    const token = await getSupabaseAccessToken();
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`);
-    }
+  const supabaseToken = isSupabaseConfigured()
+    ? await getSupabaseAccessToken()
+    : null;
+  if (supabaseToken) {
+    headers.set("Authorization", `Bearer ${supabaseToken}`);
   } else {
     const localToken = getLocalAccountToken();
     if (localToken) {
       headers.set("Authorization", `Bearer ${localToken}`);
-    } else {
+    } else if (!isSupabaseConfigured()) {
       headers.set("X-Dev-User-Id", getLocalDevUserId());
     }
   }

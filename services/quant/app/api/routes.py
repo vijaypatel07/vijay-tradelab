@@ -251,7 +251,6 @@ def get_system_telemetry(
 def get_market_quote(
     symbol: str,
     exchange: Exchange = Exchange.NSE,
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> QuoteSnapshot:
     return market_service.get_quote(symbol, exchange=exchange)
@@ -275,7 +274,6 @@ def get_market_candles(
     bars: int = Query(default=120, ge=1, le=2000),
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> CandleSeriesResponse:
     return market_service.get_candles(
@@ -295,7 +293,6 @@ def search_market_symbols(
     exchange: Exchange = Exchange.NSE,
     limit: int = Query(default=25, ge=1, le=100),
     include_quotes: bool = False,
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> list[SymbolSearchItem]:
     if sector and sector.strip():
@@ -338,7 +335,6 @@ def search_market_symbols(
 @router.get("/market/status", response_model=MarketStatusInfo, tags=["Market Data"])
 def get_market_status(
     exchange: Exchange = Exchange.NSE,
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> MarketStatusInfo:
     return market_service.get_market_status(exchange=exchange)
@@ -346,7 +342,6 @@ def get_market_status(
 
 @router.get("/market/overview", response_model=MarketOverviewResponse, tags=["Market Data"])
 def get_market_overview(
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> MarketOverviewResponse:
     return market_service.get_market_overview()
@@ -356,7 +351,6 @@ def get_market_overview(
 def get_market_quotes_batch(
     symbols: str = Query(..., min_length=1),
     exchange: Exchange = Exchange.NSE,
-    _user: AuthenticatedUser = Depends(get_current_user),
     market_service: MarketDataService = Depends(get_market_service),
 ) -> list[QuoteSnapshot]:
     raw_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:50]
@@ -1177,10 +1171,9 @@ def analyze_stock_with_ai(
 def sp1_screener(
     req: Sp1ScreenerRequest,
     request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
 ) -> Sp1ScreenerResponse:
     rate_limiter.check(
-        f"sp1-screener:{user.id}:{get_client_ip(request)}", limit=60, window_seconds=60
+        f"sp1-screener:{get_client_ip(request)}", limit=60, window_seconds=60
     )
     return run_sp1_screener(
         mode=req.mode,
