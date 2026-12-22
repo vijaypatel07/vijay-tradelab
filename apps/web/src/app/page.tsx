@@ -7,11 +7,11 @@ import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
+  BookOpen,
   CandlestickChart,
   CheckCircle2,
   Clock,
   FlaskConical,
-  Gauge,
   Globe2,
   LineChart,
   Loader2,
@@ -48,6 +48,7 @@ import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatCompactINR, formatINR, toNum } from "@/lib/format";
 import type {
+  GlobalMacroQuote,
   MarketIndexSnapshot,
   MarketOverviewResponse,
   Sp1ScreenerHit,
@@ -203,6 +204,7 @@ export default function HomePage() {
 
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
   const [scan, setScan] = useState<Sp1ScreenerResponse | null>(null);
+  const [vixFallback, setVixFallback] = useState<GlobalMacroQuote | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [loadingScan, setLoadingScan] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -277,7 +279,58 @@ export default function HomePage() {
   useEffect(() => {
     void loadOverview();
     void loadScan();
+    quantApi
+      .getGlobalMacro()
+      .then((res) => {
+        const vix = res.items.find((i) => i.symbol === "^INDIAVIX");
+        if (vix && vix.price !== null) setVixFallback(vix);
+      })
+      .catch(() => {
+        /* optional fallback */
+      });
   }, [loadOverview, loadScan]);
+
+  const pulseCards = useMemo(() => {
+    const usable = (overview?.indices ?? []).filter(
+      (i) => i.available && i.last_price !== null && i.last_price !== undefined
+    );
+    const findIdx = (rx: RegExp) => usable.find((i) => rx.test(i.name) || rx.test(i.symbol));
+    const nifty = findIdx(/nifty\s*50|\^nsei/i);
+    const bank = findIdx(/bank|\^nsebank/i);
+    const sensex = findIdx(/sensex|\^bsesn/i);
+    const vix = findIdx(/vix|\^indiavix/i);
+
+    return [
+      {
+        label: "NIFTY 50",
+        seed: "NIFTY50",
+        price: nifty ? toNum(nifty.last_price) : null,
+        pct: nifty ? toNum(nifty.change_pct) : null,
+        href: "/markets",
+      },
+      {
+        label: "BANKNIFTY",
+        seed: "BANKNIFTY",
+        price: bank ? toNum(bank.last_price) : null,
+        pct: bank ? toNum(bank.change_pct) : null,
+        href: "/markets",
+      },
+      {
+        label: "SENSEX",
+        seed: "SENSEX",
+        price: sensex ? toNum(sensex.last_price) : null,
+        pct: sensex ? toNum(sensex.change_pct) : null,
+        href: "/markets",
+      },
+      {
+        label: "INDIA VIX",
+        seed: "INDIAVIX",
+        price: vix ? toNum(vix.last_price) : (vixFallback?.price ?? null),
+        pct: vix ? toNum(vix.change_pct) : (vixFallback?.change_pct ?? null),
+        href: "/my-market",
+      },
+    ];
+  }, [overview?.indices, vixFallback]);
 
   const indices = useMemo(
     () => pickIndices(overview?.indices ?? []),
@@ -399,181 +452,110 @@ export default function HomePage() {
       {(loadingOverview || loadingScan) && (
         <div className="vtl-progress-bar -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8" />
       )}
-      {/* Hero */}
-      <section className="ph-hero relative -mx-4 -mt-4 overflow-hidden text-white sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8">
-        <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:gap-14 lg:py-16">
+      {/* Market Pulse Header & 4 Benchmark Index Cards */}
+      <section className="mx-auto max-w-[1280px] space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#D5E1F5]">
-              <Sparkles className="h-3.5 w-3.5 text-gold" />
-              NSE · Swing &amp; Positional Only
-            </span>
-            <h1 className="mt-4 text-balance text-4xl font-extrabold leading-[1.1] tracking-tight sm:text-5xl">
-              Find swing &amp; positional setups across{" "}
-              <span className="text-gold">every NSE stock</span>.
-            </h1>
-            <p className="mt-4 max-w-xl text-[15.5px] leading-relaxed text-[#D5E1F5]">
-              The S&amp;P1 AI Stock Analyst screener and S&amp;P2 rule-based signals scan
-              the Nifty 500 for high-conviction BUY setups — swing (2–15 sessions) and
-              positional (weeks to months) — complete with entry zone, stop-loss and
-              targets. No intraday noise, no tips.
-            </p>
-
-            <div className="mt-6 flex flex-wrap gap-2.5">
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-extrabold tracking-tight text-ink-primary sm:text-[1.75rem]">
+                Market Pulse
+              </h1>
               <Link
-                href="/sp1"
-                className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white shadow-[0_10px_24px_rgba(30,111,217,0.35)] transition hover:bg-[#175BB5]"
+                href="/watchlist"
+                aria-label="Open Watchlist"
+                title="Open Watchlist"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-subtle bg-surface text-ink-muted transition hover:border-brand/50 hover:text-gold"
               >
-                <Sparkles className="h-4 w-4" />
-                Open Swing Screener
+                <Star className="h-3.5 w-3.5" />
               </Link>
-              <Link
-                href="/sp2"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/40 px-5 py-3 text-sm font-bold text-white transition hover:border-white hover:bg-white/10"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                Positional Signals
-              </Link>
-              <Link
-                href="/backtest"
-                className="inline-flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-[#D5E1F5] transition hover:text-gold"
-              >
-                <FlaskConical className="h-4 w-4" />
-                Backtest a rule
-              </Link>
-            </div>
-
-            <div className="mt-8 grid max-w-lg grid-cols-3 gap-4">
-              <div>
-                <div className="text-2xl font-extrabold tracking-tight">
-                  {loadingScan ? "…" : scan?.universe_size?.toLocaleString("en-IN") || "500"}
-                </div>
-                <div className="mt-0.5 text-[11px] leading-tight text-[#D5E1F5]">
-                  NSE stocks in the default scan
-                </div>
-              </div>
-              <div>
-                <div className="text-2xl font-extrabold tracking-tight text-gold">
-                  {loadingScan ? "…" : scanSummary.buy}
-                </div>
-                <div className="mt-0.5 text-[11px] leading-tight text-[#D5E1F5]">
-                  BUY signals at score ≥ 70
-                </div>
-              </div>
-              <div>
-                <div className="text-2xl font-extrabold tracking-tight">
-                  2
-                </div>
-                <div className="mt-0.5 text-[11px] leading-tight text-[#D5E1F5]">
-                  Horizons: swing &amp; positional
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Snapshot card */}
-          <div className="rounded-2xl border border-white/10 bg-white p-5 text-ink-primary shadow-[0_24px_60px_rgba(4,14,38,0.4)] sm:p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="ph-kicker text-brand">Market pulse</div>
-                <div className="mt-0.5 text-lg font-extrabold tracking-tight">
-                  {sessionDate}
-                </div>
-              </div>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase",
-                  (marketStatus?.is_open ?? false)
-                    ? "bg-emerald-500/15 text-bull"
-                    : "bg-elevated text-ink-muted"
-                )}
-              >
+              {marketStatus && (
                 <span
                   className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    marketStatus?.is_open ? "bg-emerald-500" : "bg-slate-400"
+                    "inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                    marketStatus.is_open ? "text-bull" : "text-ink-muted"
                   )}
-                />
-                {marketStatus?.status?.replace("_", " ") ?? "MARKET"}
-              </span>
-            </div>
-
-            <div className="mt-4 space-y-1">
-              {loadingOverview && indices.length === 0 && (
-                <div className="flex items-center gap-2 py-6 text-xs text-ink-muted">
-                  <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                  Loading indices…
-                </div>
-              )}
-              {indices.map((idx) => {
-                const chg = toNum(idx.change_pct);
-                const up = chg >= 0;
-                return (
-                  <div
-                    key={idx.symbol}
-                    className="flex items-center justify-between gap-3 border-t border-subtle py-2.5 first:border-t-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-ink-primary">
-                        {idx.name}
-                      </div>
-                      <div className="text-[10px] text-ink-muted">
-                        {idx.exchange} close
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <div className="font-mono text-sm font-bold text-ink-primary">
-                        {formatINR(idx.last_price, { decimals: 2 })}
-                      </div>
-                      <div
-                        className={cn(
-                          "font-mono text-[11px] font-bold",
-                          up ? "text-bull" : "text-bear"
-                        )}
-                      >
-                        {signedPct(chg)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              {!loadingOverview && indices.length === 0 && (
-                <div className="py-4 text-xs text-ink-muted">
-                  Index quotes are temporarily unavailable.
-                </div>
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      marketStatus.is_open ? "bg-emerald-400 vtl-pulse" : "bg-slate-400"
+                    )}
+                  />
+                  {marketStatus.status.replace("_", " ")}
+                </span>
               )}
             </div>
+            <p className="mt-1 text-xs text-ink-secondary sm:text-[13px]">
+              Index trend, breadth, global markets and sector rotation in one view.
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-muted">
+              Data as of {sessionDate},{" "}
+              {marketStatus?.is_open ? "delayed session" : "market close"}
+            </p>
+          </div>
 
-            <div className="mt-4 rounded-xl border border-subtle bg-elevated p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  <TrendingUp className="h-3.5 w-3.5 text-brand" />
-                  Nifty 500 scan
-                </div>
-                {loadingScan && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                )}
-              </div>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="text-2xl font-extrabold tracking-tight text-bull">
-                  {loadingScan ? "…" : scanSummary.buy}
-                </span>
-                <span className="text-xs font-semibold text-ink-secondary">
-                  BUY signals · score ≥ 70
-                </span>
-              </div>
-              <div className="mt-1 text-[11px] text-ink-muted">
-                Swing {scanSummary.swing} · Positional {scanSummary.positional} · Both{" "}
-                {scanSummary.both}
-              </div>
-            </div>
-
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/strategy-lab"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand/50 bg-transparent px-3.5 py-2 text-xs font-bold text-brand transition hover:bg-brand/10"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Read guide
+            </Link>
             <Link
               href="/sp1"
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-brand hover:underline"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#175BB5]"
             >
-              See all BUY signals <ArrowRight className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5" />
+              Open swing screener
             </Link>
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {pulseCards.map((card) => {
+            const avail = card.price !== null && Number.isFinite(card.price);
+            const pct = card.pct ?? 0;
+            const up = pct >= 0;
+            return (
+              <Link
+                key={card.label}
+                href={card.href}
+                className="ph-card ph-card-hover flex items-end justify-between gap-3 p-4"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                    {card.label}
+                  </div>
+                  <div className="mt-1.5 font-mono text-2xl font-extrabold tracking-tight text-ink-primary">
+                    {loadingOverview && !avail
+                      ? "—"
+                      : avail
+                        ? card.price!.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })
+                        : "—"}
+                  </div>
+                  <div
+                    className={cn(
+                      "mt-1 font-mono text-xs font-bold",
+                      !avail ? "text-ink-muted" : up ? "text-bull" : "text-bear"
+                    )}
+                  >
+                    {avail ? signedPct(pct) : "Delayed N/A"}
+                  </div>
+                </div>
+                <MiniSparkline
+                  changePct={avail ? pct : 0}
+                  seed={card.seed}
+                  width={92}
+                  height={40}
+                  className={cn(!avail && "opacity-25")}
+                />
+              </Link>
+            );
+          })}
         </div>
       </section>
 
