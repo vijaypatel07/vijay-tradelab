@@ -33,8 +33,6 @@ interface SectorSummary {
   inflowCr: number;
   outflowCr: number;
   totalCr: number;
-  upCount: number;
-  downCount: number;
 }
 
 function fmtCr(v: number): string {
@@ -55,7 +53,7 @@ function calcTurnoverCr(m?: QuoteSnapshot, h?: Sp1ScreenerHit): number {
 
 const BUBBLE_SLOTS: Array<{ x: number; y: number; size: number; bob: number; dur: number; delay: number }> = [
   { x: 50, y: 48, size: 96, bob: -6, dur: 4.4, delay: 0 },
-  { x: 50, y: 12, size: 74, bob: -5, dur: 3.9, delay: 0.4 },
+  { x: 50, y: 14, size: 74, bob: -5, dur: 3.9, delay: 0.4 },
   { x: 18, y: 39, size: 76, bob: -7, dur: 4.8, delay: 0.8 },
   { x: 82, y: 38, size: 76, bob: -5, dur: 4.1, delay: 1.2 },
   { x: 26, y: 76, size: 72, bob: -6, dur: 5.0, delay: 0.6 },
@@ -73,6 +71,7 @@ export function MoneyFlowAndMovers({
   const [paused, setPaused] = useState(false);
   const [hoverCardsOn, setHoverCardsOn] = useState(true);
   const [hoveredStock, setHoveredStock] = useState<FlowStock | null>(null);
+  const [hoveredSector, setHoveredSector] = useState<string | null>(null);
 
   const { sectors, inflows, outflows, inflowTotal, outflowTotal, maxSectorCr } = useMemo(() => {
     const stockMap = new Map<string, FlowStock>();
@@ -111,7 +110,7 @@ export function MoneyFlowAndMovers({
     const all = Array.from(stockMap.values());
     const sectorAgg = new Map<
       string,
-      { sumPct: number; count: number; inflowCr: number; outflowCr: number; up: number; down: number }
+      { sumPct: number; count: number; inflowCr: number; outflowCr: number }
     >();
 
     for (const s of all) {
@@ -120,18 +119,11 @@ export function MoneyFlowAndMovers({
         count: 0,
         inflowCr: 0,
         outflowCr: 0,
-        up: 0,
-        down: 0,
       };
       cur.sumPct += s.changePct;
       cur.count += 1;
-      if (s.changePct >= 0) {
-        cur.inflowCr += s.turnoverCr;
-        cur.up += 1;
-      } else {
-        cur.outflowCr += s.turnoverCr;
-        cur.down += 1;
-      }
+      if (s.changePct >= 0) cur.inflowCr += s.turnoverCr;
+      else cur.outflowCr += s.turnoverCr;
       sectorAgg.set(s.sector, cur);
     }
 
@@ -142,8 +134,6 @@ export function MoneyFlowAndMovers({
         inflowCr: d.inflowCr,
         outflowCr: d.outflowCr,
         totalCr: d.inflowCr + d.outflowCr,
-        upCount: d.up,
-        downCount: d.down,
       }))
       .sort((a, b) => b.totalCr - a.totalCr)
       .slice(0, 12);
@@ -169,6 +159,7 @@ export function MoneyFlowAndMovers({
   }, [movers, hits]);
 
   const sessionLabel = asOfSession ? `Session ${asOfSession}` : "Stocks · Delayed/EOD";
+  const focusSector = hoveredSector ?? hoveredStock?.sector ?? null;
 
   if (sectors.length === 0 && inflows.length === 0 && outflows.length === 0) {
     return (
@@ -183,10 +174,7 @@ export function MoneyFlowAndMovers({
               flow
             </span>
           </h2>
-          <p className="mt-1 text-[11px] text-ink-muted">
-            More turnover est. = bolder bar · Dot speed = relative volume · Glow = active strength
-          </p>
-          <div className="mt-6 flex min-h-[180px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
+          <div className="mt-5 flex min-h-[190px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
             {loading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin text-brand" />
@@ -199,7 +187,7 @@ export function MoneyFlowAndMovers({
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-[#175BB5]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-600"
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Retry load
                   </button>
@@ -215,7 +203,7 @@ export function MoneyFlowAndMovers({
               movers
             </span>
           </h2>
-          <div className="mt-6 flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
+          <div className="mt-5 flex min-h-[190px] flex-col items-center justify-center gap-2 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
             {loading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin text-brand" />
@@ -230,6 +218,9 @@ export function MoneyFlowAndMovers({
     );
   }
 
+  const fastestIn = inflows[0];
+  const fastestOut = outflows[0];
+
   return (
     <section
       className={cn(
@@ -240,7 +231,6 @@ export function MoneyFlowAndMovers({
     >
       {/* ==================== LEFT: MONEY FLOW ==================== */}
       <div className="ph-card relative flex flex-col justify-between overflow-hidden p-5">
-        {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -255,7 +245,7 @@ export function MoneyFlowAndMovers({
               </span>
             </div>
             <p className="mt-1 text-[11px] text-ink-muted">
-              More turnover est. = bolder bar · Dot speed = relative volume · Glow = active strength
+              More lines = more ₹ · Dot speed = volume vs normal · Glow = surge
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -282,18 +272,25 @@ export function MoneyFlowAndMovers({
           </div>
         </div>
 
-        {/* 3-Column Animated Flow Canvas */}
-        <div className="mt-5 grid items-stretch gap-4 md:grid-cols-[0.95fr_88px_1.25fr]">
+        {/* 3-Column Animated Flow Canvas with Fan Curves + Spines + Stock Connectors */}
+        <div className="mt-5 grid items-stretch gap-2 md:grid-cols-[0.95fr_160px_1.2fr]">
           {/* Left: Sectors + dual inflow/outflow bars */}
-          <div className="space-y-2">
+          <div className="flex flex-col justify-between space-y-1.5">
             {sectors.map((sec) => {
               const greenW = Math.max(4, Math.min(100, (sec.inflowCr / maxSectorCr) * 100));
               const redW = Math.max(4, Math.min(100, (sec.outflowCr / maxSectorCr) * 100));
               const up = sec.avgPct >= 0;
+              const dimmed = focusSector !== null && focusSector !== sec.sector;
               return (
-                <div
+                <button
                   key={sec.sector}
-                  className="grid grid-cols-[minmax(0,1fr)_56px_54px] items-center gap-2 text-[11px]"
+                  type="button"
+                  onMouseEnter={() => hoverCardsOn && setHoveredSector(sec.sector)}
+                  onMouseLeave={() => setHoveredSector(null)}
+                  className={cn(
+                    "grid grid-cols-[minmax(0,1fr)_48px_50px] items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px] transition-opacity",
+                    dimmed ? "opacity-25" : "opacity-100"
+                  )}
                 >
                   <div className="min-w-0">
                     <div className="truncate font-bold text-ink-primary">{sec.sector}</div>
@@ -310,101 +307,151 @@ export function MoneyFlowAndMovers({
                   <div className="space-y-1">
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
                       <div
-                        className="h-full rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.55)]"
+                        className="h-full rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]"
                         style={{ width: `${sec.inflowCr > 0 ? greenW : 0}%` }}
                       />
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
                       <div
-                        className="h-full rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.55)]"
+                        className="h-full rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.5)]"
                         style={{ width: `${sec.outflowCr > 0 ? redW : 0}%` }}
                       />
                     </div>
                   </div>
-                  <div className="text-right font-mono text-[9.5px] leading-tight">
+                  <div className="text-right font-mono text-[9px] leading-tight">
                     <div className="text-bull">{fmtCr(sec.inflowCr)}</div>
                     <div className="text-bear">{fmtCr(sec.outflowCr)}</div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
 
-          {/* Center: Glowing vertical inflow/outflow spine + animated dotted flow lines */}
-          <div className="relative hidden md:flex flex-col items-stretch justify-between py-2">
-            <div className="relative flex flex-1 flex-col items-start justify-around">
-              <div className="vtl-flow-spine absolute bottom-1 left-0 top-1 w-2.5 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 shadow-[0_0_16px_rgba(16,185,129,0.65)]" />
-              {inflows.map((s) => {
+          {/* Center SVG: Curved Bezier fan lines (sectors -> spines) + straight particle lines (spines -> stocks) */}
+          <div className="relative hidden md:block">
+            <svg
+              viewBox="0 0 160 400"
+              preserveAspectRatio="none"
+              className="h-full w-full"
+              aria-hidden="true"
+            >
+              {/* Curved sector -> green/red spine fan lines */}
+              {sectors.map((sec, i) => {
+                const sy = ((i + 0.5) / Math.max(1, sectors.length)) * 390 + 5;
+                const gy = 30 + (i / Math.max(1, sectors.length)) * 145;
+                const ry = 225 + (i / Math.max(1, sectors.length)) * 145;
+                const dimmed = focusSector !== null && focusSector !== sec.sector;
+                const op = dimmed ? 0.08 : 0.75;
+                return (
+                  <g key={`fan-${sec.sector}`} style={{ opacity: op, transition: "opacity 180ms ease" }}>
+                    {sec.inflowCr > 0 && (
+                      <>
+                        <path
+                          d={`M 2 ${sy} C 42 ${sy}, 48 ${gy}, 82 ${gy}`}
+                          fill="none"
+                          stroke="rgba(34,197,94,0.22)"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d={`M 2 ${sy} C 42 ${sy}, 48 ${gy}, 82 ${gy}`}
+                          fill="none"
+                          stroke="#22c55e"
+                          strokeWidth="1.9"
+                          className="vtl-flow-dotline"
+                          style={{ ["--flow-dur" as string]: `${1.1 + (i % 4) * 0.25}s` }}
+                        />
+                      </>
+                    )}
+                    {sec.outflowCr > 0 && (
+                      <>
+                        <path
+                          d={`M 2 ${sy} C 42 ${sy}, 48 ${ry}, 82 ${ry}`}
+                          fill="none"
+                          stroke="rgba(239,68,68,0.22)"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d={`M 2 ${sy} C 42 ${sy}, 48 ${ry}, 82 ${ry}`}
+                          fill="none"
+                          stroke="#ef4444"
+                          strokeWidth="1.9"
+                          className="vtl-flow-dotline"
+                          style={{ ["--flow-dur" as string]: `${1.2 + (i % 4) * 0.25}s` }}
+                        />
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Center glowing vertical spines */}
+              <rect
+                x="80"
+                y="18"
+                width="7"
+                height="168"
+                rx="3.5"
+                fill="#22c55e"
+                className="vtl-flow-spine"
+              />
+              <rect
+                x="80"
+                y="214"
+                width="7"
+                height="168"
+                rx="3.5"
+                fill="#ef4444"
+                className="vtl-flow-spine"
+              />
+
+              {/* Spines -> right stock rows */}
+              {inflows.map((s, i) => {
+                const y = 32 + ((i + 0.5) / Math.max(1, inflows.length)) * 145;
+                const dimmed = focusSector !== null && focusSector !== s.sector;
                 const dur = Math.max(0.55, Math.min(2.2, 1.5 / Math.max(0.5, s.relVol)));
                 return (
-                  <svg
-                    key={`line-in-${s.symbol}`}
-                    viewBox="0 0 88 12"
-                    className="h-3 w-full overflow-visible"
-                    aria-hidden="true"
-                  >
+                  <g key={`rin-${s.symbol}`} style={{ opacity: dimmed ? 0.1 : 1, transition: "opacity 180ms ease" }}>
+                    <line x1="87" y1={y} x2="158" y2={y} stroke="rgba(34,197,94,0.25)" strokeWidth="1.3" />
                     <line
-                      x1="8"
-                      y1="6"
-                      x2="86"
-                      y2="6"
-                      stroke="rgba(16,185,129,0.22)"
-                      strokeWidth="1.5"
-                    />
-                    <line
-                      x1="8"
-                      y1="6"
-                      x2="86"
-                      y2="6"
-                      stroke="#34d399"
-                      strokeWidth="3"
+                      x1="87"
+                      y1={y}
+                      x2="158"
+                      y2={y}
+                      stroke="#4ade80"
+                      strokeWidth="2.3"
                       className="vtl-flow-dotline"
                       style={{ ["--flow-dur" as string]: `${dur}s` }}
                     />
-                  </svg>
+                  </g>
                 );
               })}
-            </div>
-            <div className="relative mt-4 flex flex-1 flex-col items-start justify-around">
-              <div className="vtl-flow-spine absolute bottom-1 left-0 top-1 w-2.5 rounded-full bg-gradient-to-b from-rose-500 to-rose-700 shadow-[0_0_16px_rgba(244,63,94,0.65)]" />
-              {outflows.map((s) => {
+              {outflows.map((s, i) => {
+                const y = 228 + ((i + 0.5) / Math.max(1, outflows.length)) * 145;
+                const dimmed = focusSector !== null && focusSector !== s.sector;
                 const dur = Math.max(0.55, Math.min(2.2, 1.5 / Math.max(0.5, s.relVol)));
                 return (
-                  <svg
-                    key={`line-out-${s.symbol}`}
-                    viewBox="0 0 88 12"
-                    className="h-3 w-full overflow-visible"
-                    aria-hidden="true"
-                  >
+                  <g key={`rout-${s.symbol}`} style={{ opacity: dimmed ? 0.1 : 1, transition: "opacity 180ms ease" }}>
+                    <line x1="87" y1={y} x2="158" y2={y} stroke="rgba(239,68,68,0.25)" strokeWidth="1.3" />
                     <line
-                      x1="8"
-                      y1="6"
-                      x2="86"
-                      y2="6"
-                      stroke="rgba(244,63,94,0.22)"
-                      strokeWidth="1.5"
-                    />
-                    <line
-                      x1="8"
-                      y1="6"
-                      x2="86"
-                      y2="6"
-                      stroke="#fb7185"
-                      strokeWidth="3"
+                      x1="87"
+                      y1={y}
+                      x2="158"
+                      y2={y}
+                      stroke="#f87171"
+                      strokeWidth="2.3"
                       className="vtl-flow-dotline"
                       style={{ ["--flow-dur" as string]: `${dur}s` }}
                     />
-                  </svg>
+                  </g>
                 );
               })}
-            </div>
+            </svg>
           </div>
 
           {/* Right: Top INFLOW & OUTFLOW stocks */}
           <div className="flex flex-col justify-between gap-4">
-            {/* INFLOW group */}
             <div>
-              <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-emerald-500/20 pb-1">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 border-b border-emerald-500/20 pb-1">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 vtl-pulse" />
                   Inflow est.
@@ -413,33 +460,38 @@ export function MoneyFlowAndMovers({
                   {fmtCr(inflowTotal)}
                 </span>
               </div>
-              <div className="space-y-1">
-                {inflows.map((s) => (
-                  <button
-                    key={`in-${s.symbol}`}
-                    type="button"
-                    onMouseEnter={() => hoverCardsOn && setHoveredStock(s)}
-                    onMouseLeave={() => setHoveredStock(null)}
-                    onClick={() => onSelectSymbol?.(s.symbol, s.exchange, s.hit)}
-                    className="group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-emerald-500/10"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                      <span className="truncate text-xs font-bold text-ink-primary group-hover:text-bull">
-                        {s.name}
+              <div className="space-y-0.5">
+                {inflows.map((s) => {
+                  const dimmed = focusSector !== null && focusSector !== s.sector;
+                  return (
+                    <button
+                      key={`in-${s.symbol}`}
+                      type="button"
+                      onMouseEnter={() => hoverCardsOn && setHoveredStock(s)}
+                      onMouseLeave={() => setHoveredStock(null)}
+                      onClick={() => onSelectSymbol?.(s.symbol, s.exchange, s.hit)}
+                      className={cn(
+                        "group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-emerald-500/10",
+                        dimmed ? "opacity-25" : "opacity-100"
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                        <span className="truncate text-xs font-bold text-ink-primary group-hover:text-bull">
+                          {s.name}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 font-mono text-xs font-bold text-bull">
-                      {fmtCr(s.turnoverCr)}
-                    </span>
-                  </button>
-                ))}
+                      <span className="shrink-0 font-mono text-xs font-bold text-bull">
+                        {fmtCr(s.turnoverCr)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* OUTFLOW group */}
             <div>
-              <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-rose-500/20 pb-1">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 border-b border-rose-500/20 pb-1">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                   <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
                   Outflow est.
@@ -448,65 +500,74 @@ export function MoneyFlowAndMovers({
                   {fmtCr(outflowTotal)}
                 </span>
               </div>
-              <div className="space-y-1">
-                {outflows.map((s) => (
-                  <button
-                    key={`out-${s.symbol}`}
-                    type="button"
-                    onMouseEnter={() => hoverCardsOn && setHoveredStock(s)}
-                    onMouseLeave={() => setHoveredStock(null)}
-                    onClick={() => onSelectSymbol?.(s.symbol, s.exchange, s.hit)}
-                    className="group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-rose-500/10"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
-                      <span className="truncate text-xs font-bold text-ink-primary group-hover:text-bear">
-                        {s.name}
+              <div className="space-y-0.5">
+                {outflows.map((s) => {
+                  const dimmed = focusSector !== null && focusSector !== s.sector;
+                  return (
+                    <button
+                      key={`out-${s.symbol}`}
+                      type="button"
+                      onMouseEnter={() => hoverCardsOn && setHoveredStock(s)}
+                      onMouseLeave={() => setHoveredStock(null)}
+                      onClick={() => onSelectSymbol?.(s.symbol, s.exchange, s.hit)}
+                      className={cn(
+                        "group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-rose-500/10",
+                        dimmed ? "opacity-25" : "opacity-100"
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
+                        <span className="truncate text-xs font-bold text-ink-primary group-hover:text-bear">
+                          {s.name}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 font-mono text-xs font-bold text-bear">
-                      {fmtCr(s.turnoverCr)}
-                    </span>
-                  </button>
-                ))}
+                      <span className="shrink-0 font-mono text-xs font-bold text-bear">
+                        {fmtCr(s.turnoverCr)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Floating info bar on hover */}
+        {/* Crisp centered floating hover card matching screenshot 4 */}
         {hoverCardsOn && hoveredStock && (
-          <div className="pointer-events-none absolute bottom-3 right-3 z-20 w-56 rounded-xl border border-subtle bg-surface/95 p-3 text-[11px] shadow-xl backdrop-blur">
-            <div className="flex items-center justify-between gap-2 font-bold text-ink-primary">
-              <span className="font-mono">{hoveredStock.symbol}</span>
-              <span
-                className={cn(
-                  "font-mono",
-                  hoveredStock.changePct >= 0 ? "text-bull" : "text-bear"
-                )}
-              >
-                {hoveredStock.changePct >= 0 ? "+" : "−"}
-                {Math.abs(hoveredStock.changePct).toFixed(2)}%
-              </span>
+          <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 w-56 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-subtle bg-surface/95 p-3.5 text-[11px] shadow-2xl backdrop-blur">
+            <div className="mb-1.5 text-xs font-extrabold text-ink-primary">
+              {hoveredStock.name}
             </div>
-            <div className="mt-1 space-y-0.5 text-[10px] text-ink-secondary">
+            <div className="space-y-1 text-[10.5px]">
               <div className="flex justify-between">
-                <span>Price</span>
-                <span className="font-mono font-semibold text-ink-primary">
+                <span className="text-ink-muted">Sector</span>
+                <span className="font-semibold text-ink-primary">{hoveredStock.sector}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-ink-muted">Price</span>
+                <span className="font-mono font-bold text-ink-primary">
                   {formatINR(hoveredStock.price)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Turnover est.</span>
-                <span className="font-mono">{fmtCr(hoveredStock.turnoverCr)}</span>
+                <span className="text-ink-muted">Change</span>
+                <span
+                  className={cn(
+                    "font-mono font-bold",
+                    hoveredStock.changePct >= 0 ? "text-bull" : "text-bear"
+                  )}
+                >
+                  {hoveredStock.changePct >= 0 ? "+" : "−"}
+                  {Math.abs(hoveredStock.changePct).toFixed(2)}%
+                </span>
               </div>
               <div className="flex justify-between">
-                <span>Rel. Volume</span>
-                <span className="font-mono">{hoveredStock.relVol.toFixed(2)}×</span>
+                <span className="text-ink-muted">Turnover est.</span>
+                <span className="font-mono text-ink-primary">{fmtCr(hoveredStock.turnoverCr)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Sector</span>
-                <span className="truncate pl-2">{hoveredStock.sector}</span>
+                <span className="text-ink-muted">Volume</span>
+                <span className="font-mono text-ink-primary">{hoveredStock.relVol.toFixed(1)}× normal</span>
               </div>
             </div>
           </div>
@@ -517,14 +578,12 @@ export function MoneyFlowAndMovers({
       <div className="ph-card relative flex flex-col justify-between overflow-hidden p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-2xl font-extrabold tracking-tight text-ink-primary">
-                Fastest{" "}
-                <span className="font-serif text-[1.9rem] font-normal italic text-brand">
-                  movers
-                </span>
-              </h2>
-            </div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink-primary">
+              Fastest{" "}
+              <span className="font-serif text-[1.9rem] font-normal italic text-brand">
+                movers
+              </span>
+            </h2>
             <span className="mt-1 inline-block rounded-full border border-subtle bg-elevated px-2.5 py-0.5 font-mono text-[10px] font-bold text-ink-secondary">
               {sessionLabel}
             </span>
@@ -575,9 +634,6 @@ export function MoneyFlowAndMovers({
                     width: `${slot.size}px`,
                     height: `${slot.size}px`,
                     transform: "translate(-50%, -50%)",
-                    ["--bob-y" as string]: `${slot.bob}px`,
-                    ["--bob-dur" as string]: `${slot.dur}s`,
-                    ["--bob-delay" as string]: `${slot.delay}s`,
                   }}
                   className="absolute flex items-center justify-center focus:outline-none"
                 >
@@ -629,9 +685,6 @@ export function MoneyFlowAndMovers({
                     width: `${slot.size}px`,
                     height: `${slot.size}px`,
                     transform: "translate(-50%, -50%)",
-                    ["--bob-y" as string]: `${slot.bob}px`,
-                    ["--bob-dur" as string]: `${slot.dur}s`,
-                    ["--bob-delay" as string]: `${slot.delay}s`,
                   }}
                   className="absolute flex items-center justify-center focus:outline-none"
                 >
@@ -660,6 +713,27 @@ export function MoneyFlowAndMovers({
             })}
           </div>
         </div>
+
+        {/* Bottom summary footnote matching screenshot 3 */}
+        {(fastestIn || fastestOut) && (
+          <p className="mt-3 text-[10.5px] text-ink-muted">
+            Fastest in{" "}
+            {fastestIn && (
+              <strong className="text-ink-primary">
+                {fastestIn.name} +{fmtCr(fastestIn.turnoverCr)}
+              </strong>
+            )}
+            {fastestIn && fastestOut ? " · " : ""}
+            {fastestOut && (
+              <>
+                out{" "}
+                <strong className="text-ink-primary">
+                  {fastestOut.name} −{fmtCr(fastestOut.turnoverCr)}
+                </strong>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </section>
   );

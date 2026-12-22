@@ -23,12 +23,16 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { AllToolsCompactCard } from "@/components/AllToolsCompactCard";
+import { CompactGlobalIndicesCard } from "@/components/CompactGlobalIndicesCard";
+import { CompactTopMoversCard } from "@/components/CompactTopMoversCard";
+import { DashboardHighlights } from "@/components/DashboardHighlights";
 import { FiiDiiPanel } from "@/components/FiiDiiPanel";
 import { FollowTheMoney } from "@/components/FollowTheMoney";
 import { GlidingTabs } from "@/components/GlidingTabs";
-import { GlobalMacroPanel } from "@/components/GlobalMacroPanel";
-import { LiveEventsCard } from "@/components/LiveEventsCard";
 import { LiveMarketNews } from "@/components/LiveMarketNews";
+import { LiveUpdatesCard } from "@/components/LiveUpdatesCard";
+import { MarketBreadthBar } from "@/components/MarketBreadthBar";
 import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGauge";
 import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
 import { MiniSparkline } from "@/components/MiniSparkline";
@@ -38,6 +42,7 @@ import {
   type PositionCalcPrefill,
 } from "@/components/PositionSizeCalculator";
 import { SectorHeatmap } from "@/components/SectorHeatmap";
+import { SectorsUpDown } from "@/components/SectorsUpDown";
 import {
   StockQuickDrawer,
   type QuickDrawerStock,
@@ -452,7 +457,14 @@ export default function HomePage() {
       {(loadingOverview || loadingScan) && (
         <div className="vtl-progress-bar -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8" />
       )}
-      {/* Market Pulse Header & 4 Benchmark Index Cards */}
+      {/* Row 1: Infinite stock & index ticker marquee directly under topbar */}
+      <TickerMarquee
+        indices={indices}
+        movers={movers}
+        onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+      />
+
+      {/* Row 2: Market Pulse Header & 4 Benchmark Index Cards */}
       <section className="mx-auto max-w-[1280px] space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -559,208 +571,23 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Infinite stock & index ticker marquee */}
-      <TickerMarquee
-        indices={indices}
-        movers={movers}
-        onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
-      />
+      {/* Row 3: 3 Free Highlight Banner Cards */}
+      <div className="mx-auto max-w-[1280px] space-y-5">
+        <DashboardHighlights />
 
-      <div className="mx-auto max-w-[1280px] space-y-8">
-        {/* Personal book strip */}
-        {activePortfolio && (
-          <div className="ph-card flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="ph-kicker">Your paper book</div>
-              <div className="mt-0.5 text-sm font-bold text-ink-primary">
-                {activePortfolio.name}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-6 text-xs">
-              <div>
-                <span className="text-ink-muted">Available cash </span>
-                <span className="font-mono font-bold text-bull">
-                  {formatCompactINR(
-                    activePortfolio.available_cash ?? activePortfolio.cash_balance
-                  )}
-                </span>
-              </div>
-              <Link
-                href="/holdings"
-                className="inline-flex items-center gap-1 font-bold text-brand hover:underline"
-              >
-                Open holdings <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </div>
-        )}
-
-        {/* Market pulse cards */}
-        <section>
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <div className="ph-kicker">Last session · {sessionDate}</div>
-              <h2 className="mt-1 text-xl font-extrabold tracking-tight">
-                Market pulse for swing &amp; positional traders
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                void loadOverview();
-                void loadScan();
-              }}
-              disabled={loadingOverview || loadingScan}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary transition hover:border-brand/50 hover:text-brand disabled:opacity-50"
-            >
-              <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5",
-                  (loadingOverview || loadingScan) && "animate-spin"
-                )}
-              />
-              Refresh
-            </button>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {/* Animated Fear & Greed SVG Gauge */}
-            <div className="vtl-enter sm:col-span-2 lg:col-span-1" style={{ ["--d" as string]: 1 }}>
-              <MarketMoodGauge
-                score={mood.score}
-                label={mood.label}
-                loading={loadingOverview}
-                factors={mood.factors}
-              />
-            </div>
-
-            {/* BUY signals */}
-            <div className="ph-card vtl-enter" style={{ ["--d" as string]: 2 }}>
-              <div className="flex items-center justify-between">
-                <span className="ph-kicker">S&amp;P1 BUY signals</span>
-                <Sparkles className="h-4 w-4 text-brand" />
-              </div>
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold tracking-tight text-bull">
-                  {loadingScan ? "—" : scanSummary.buy}
-                </span>
-                <span className="text-xs font-semibold text-ink-muted">
-                  of {loadingScan ? "…" : scanSummary.scanned.toLocaleString("en-IN")} scanned
-                </span>
-              </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
-                Stocks passing the S&amp;P1 threshold of 70 on Technical + Stock Mood at
-                the latest close.
-              </p>
-              <Link
-                href="/sp1"
-                className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline"
-              >
-                Open screener <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-
-            {/* Horizon split */}
-            <div className="ph-card">
-              <div className="flex items-center justify-between">
-                <span className="ph-kicker">Horizon split</span>
-                <Activity className="h-4 w-4 text-brand" />
-              </div>
-              {[
-                { label: "Swing", value: scanSummary.swing, pct: scanSummary.swingPct, bar: "bg-amber-500" },
-                { label: "Positional", value: scanSummary.positional, pct: scanSummary.posPct, bar: "bg-sky-500" },
-                { label: "Both", value: scanSummary.both, pct: scanSummary.bothPct, bar: "bg-emerald-500" },
-              ].map((row) => (
-                <div key={row.label} className="mt-3">
-                  <div className="flex items-center justify-between text-[11px] font-semibold">
-                    <span className="text-ink-secondary">{row.label}</span>
-                    <span className="font-mono text-ink-primary">
-                      {loadingScan ? "…" : row.value}
-                    </span>
-                  </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
-                    <div
-                      className={cn("h-full rounded-full transition-all", row.bar)}
-                      style={{ width: `${loadingScan ? 0 : row.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-              <p className="mt-3 text-[11px] leading-relaxed text-ink-muted">
-                A stock can qualify for swing, positional, or both horizons.
-              </p>
-            </div>
-
-            {/* Movers */}
-            <div className="ph-card">
-              <div className="flex items-center justify-between">
-                <span className="ph-kicker">Liquid movers</span>
-                <TrendingUp className="h-4 w-4 text-brand" />
-              </div>
-              <div className="mt-2 space-y-1">
-                {loadingOverview && movers.length === 0 && (
-                  <div className="flex items-center gap-2 py-5 text-xs text-ink-muted">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                    Loading movers…
-                  </div>
-                )}
-                {[...gainers.slice(0, 2), ...losers.slice(0, 2)].map((m) => {
-                  const chg = toNum(m.change_pct);
-                  return (
-                    <div
-                      key={m.symbol}
-                      className="flex items-center justify-between border-t border-subtle py-1.5 first:border-t-0"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-[11px] font-bold text-ink-primary">
-                          {m.symbol}
-                        </div>
-                        <div className="truncate text-[10px] text-ink-muted">
-                          {m.company_name}
-                        </div>
-                      </div>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold",
-                          chg >= 0
-                            ? "bg-emerald-500/15 text-bull"
-                            : "bg-rose-500/15 text-bear"
-                        )}
-                      >
-                        {signedPct(chg)}
-                      </span>
-                    </div>
-                  );
-                })}
-                {!loadingOverview && movers.length === 0 && (
-                  <p className="py-3 text-xs text-ink-muted">
-                    Movers are temporarily unavailable.
-                  </p>
-                )}
-              </div>
-              <Link
-                href="/markets"
-                className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline"
-              >
-                Market overview <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </div>
+        {/* Row 4: 3-Column Grid (Live News | All Tools | Live Updates) */}
+        <section className="grid gap-4 lg:grid-cols-3" aria-label="News, Tools and Live Updates">
+          <LiveMarketNews limit={5} />
+          <AllToolsCompactCard />
+          <LiveUpdatesCard
+            isOpen={marketStatus?.is_open ?? false}
+            hits={scan?.items ?? []}
+            asOfSession={asOfSession}
+            onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
+          />
         </section>
 
-        {/* Rule-based Market Stories carousel */}
-        <div className="vtl-enter" style={{ ["--d" as string]: 4 }}>
-          <MarketStoriesCarousel
-            moodScore={mood.score}
-            moodLabel={mood.label}
-            indices={indices}
-            movers={movers}
-            scan={scan}
-            onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
-          />
-        </div>
-
-        {/* Animated Money Flow & Fastest Movers + Follow the Money */}
+        {/* Row 5: Money Flow (fan curves + spines) & Fastest Movers (pulsing bubbles) */}
         <MoneyFlowAndMovers
           movers={movers}
           hits={scan?.items ?? []}
@@ -772,6 +599,8 @@ export default function HomePage() {
           }}
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
+
+        {/* Row 6: Full-Width Follow the money. (NSE orb + curved particle graph) */}
         <FollowTheMoney
           indices={indices}
           movers={movers}
@@ -785,85 +614,43 @@ export default function HomePage() {
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 
-        {/* Detected EOD Market Events */}
-        <LiveEventsCard
-          hits={scan?.items ?? []}
-          asOfSession={asOfSession}
-          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
-        />
-
-        {/* FII/DII Flows + Global Indices & Macro */}
-        <FiiDiiPanel />
-        <GlobalMacroPanel />
-
-        {/* Permitted Market & Stock News */}
-        <LiveMarketNews limit={8} />
-
-        {/* Top screens */}
-        <section>
-          <div className="mb-4">
-            <div className="ph-kicker">Swing &amp; positional toolkit</div>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight">
-              Top screens &amp; tools
-            </h2>
-            <p className="mt-1 text-xs text-ink-muted">
-              Everything here is built for multi-day swing and positional holding periods.
-            </p>
-          </div>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {SCREEN_TILES.map((tile) => {
-              const Icon = tile.icon;
-              return (
-                <Link
-                  key={tile.href}
-                  href={tile.href}
-                  className={cn(
-                    "group rounded-2xl p-4 transition duration-200 hover:-translate-y-1 hover:shadow-[0_14px_28px_rgba(10,31,68,0.14)]",
-                    tile.tileBg
-                  )}
-                >
-                  <div className="mb-3 flex items-start justify-between">
-                    <span
-                      className={cn(
-                        "flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-white transition group-hover:-rotate-6 group-hover:scale-105",
-                        tile.iconGradient
-                      )}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span
-                      className={cn(
-                        "rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide dark:bg-black/20",
-                        tile.tileText
-                      )}
-                    >
-                      {tile.badge}
-                    </span>
-                  </div>
-                  <div className={cn("text-sm font-extrabold tracking-tight", tile.tileText)}>
-                    {tile.title}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                    {tile.description}
-                  </p>
-                  <div
-                    className={cn(
-                      "mt-3 inline-flex items-center gap-1 text-xs font-bold",
-                      tile.tileText
-                    )}
-                  >
-                    {tile.href === "/sp1" && !loadingScan
-                      ? `${scanSummary.buy} signals now`
-                      : tile.href === "/sp2"
-                        ? "Analyse a stock"
-                        : "Open tool"}
-                    <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+        {/* Row 7: 3-Column Grid (FII/DII Flows | Top Gainers & Losers | Global Indices) */}
+        <section className="grid gap-4 lg:grid-cols-3" aria-label="Flows, Movers and Global Markets">
+          <FiiDiiPanel />
+          <CompactTopMoversCard
+            gainers={gainers}
+            losers={losers}
+            loading={loadingOverview}
+            onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+          />
+          <CompactGlobalIndicesCard />
         </section>
+
+        {/* Row 8: 3-Column Grid (Fear & Greed Gauge | Sectors up | Sectors down) */}
+        <section className="grid gap-4 lg:grid-cols-3" aria-label="Market Sentiment and Sectors">
+          <MarketMoodGauge
+            score={mood.score}
+            label={mood.label}
+            loading={loadingOverview}
+            factors={mood.factors}
+          />
+          <SectorsUpDown movers={movers} hits={scan?.items ?? []} />
+        </section>
+
+        {/* Row 9 & 10: Full-Width Market breadth bar + 4 Quick Scanner Tiles */}
+        <MarketBreadthBar movers={movers} scan={scan} />
+
+        {/* Rule-based Market Stories carousel */}
+        <div className="vtl-enter" style={{ ["--d" as string]: 4 }}>
+          <MarketStoriesCarousel
+            moodScore={mood.score}
+            moodLabel={mood.label}
+            indices={indices}
+            movers={movers}
+            scan={scan}
+            onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+          />
+        </div>
 
         {/* Today's BUY signals preview */}
         <section className="ph-card p-0">

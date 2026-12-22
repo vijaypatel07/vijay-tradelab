@@ -106,6 +106,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [menuQuery, setMenuQuery] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -205,10 +206,28 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
+        {/* Sidebar quick menu filter matching reference terminal */}
+        {!sidebarCollapsed && (
+          <div className="shrink-0 px-2.5 pt-2.5">
+            <input
+              type="text"
+              value={menuQuery}
+              onChange={(e) => setMenuQuery(e.target.value)}
+              placeholder="Search menus…"
+              aria-label="Search sidebar menus"
+              className="w-full rounded-lg border border-subtle bg-elevated/80 px-2.5 py-1.5 text-[11px] text-ink-primary placeholder:text-ink-muted focus:border-brand/60 focus:outline-none"
+            />
+          </div>
+        )}
+
         {/* Nav Items (exact 18-item sequence, Settings strictly last) */}
         <nav className="flex-1 overflow-y-auto px-2 py-2.5" aria-label="Primary sidebar">
           <div className="space-y-0.5">
-            {SIDEBAR_NAV.map((item) => {
+            {SIDEBAR_NAV.filter(
+              (item) =>
+                !menuQuery.trim() ||
+                item.label.toLowerCase().includes(menuQuery.trim().toLowerCase())
+            ).map((item) => {
               const Icon = item.icon;
               const active = isActivePath(pathname, item);
               const showSection =

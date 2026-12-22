@@ -27,21 +27,21 @@ html.light {
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #071226;
-  --bg-surface: #0c1b37;
-  --bg-elevated: #12264a;
-  --border-subtle: #1e3358;
+  --bg-canvas: #14171c;
+  --bg-surface: #1b1e25;
+  --bg-elevated: #232731;
+  --border-subtle: #2b313e;
   --text-primary: #f1f5f9;
   --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --accent-bull: #4ade9b;
-  --accent-bear: #ff9aa5;
-  --accent-brand: #4c9bff;
-  --accent-warn: #fbbf24;
-  --accent-navy: #081733;
-  --accent-gold: #ffc95c;
-  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --modal-backdrop: rgba(4, 14, 38, 0.72);
+  --text-muted: #8c96a8;
+  --accent-bull: #22c55e;
+  --accent-bear: #ef4444;
+  --accent-brand: #3b82f6;
+  --accent-warn: #f59e0b;
+  --accent-navy: #171a21;
+  --accent-gold: #f59e0b;
+  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.32);
+  --modal-backdrop: rgba(0, 0, 0, 0.72);
 }
 
 html.amoled {
