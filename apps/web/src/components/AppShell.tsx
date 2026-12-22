@@ -218,9 +218,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 onChange={(e) => setMenuQuery(e.target.value)}
                 placeholder="Search menus…"
                 aria-label="Search sidebar menus"
-                className="w-full rounded-lg border border-subtle bg-elevated/80 py-1.5 pl-2.5 pr-11 text-[11px] text-ink-primary placeholder:text-ink-muted focus:border-brand/60 focus:outline-none"
+                className="w-full rounded-lg border border-subtle bg-elevated/80 py-1.5 pl-2.5 pr-7 text-[11px] text-ink-primary placeholder:text-ink-muted focus:border-brand/60 focus:outline-none"
               />
-              {menuQuery ? (
+              {menuQuery && (
                 <button
                   type="button"
                   onClick={() => setMenuQuery("")}
@@ -229,10 +229,6 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 >
                   ×
                 </button>
-              ) : (
-                <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded border border-subtle bg-surface px-1 py-0.5 font-mono text-[9px] font-semibold text-ink-muted">
-                  Ctrl K
-                </span>
               )}
             </div>
           </div>
@@ -653,7 +649,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               <a
                 href="https://www.tradingview.com/lightweight-charts/"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="text-brand hover:underline"
               >
                 TradingView Lightweight Charts™

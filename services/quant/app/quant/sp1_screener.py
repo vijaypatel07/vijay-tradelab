@@ -75,7 +75,11 @@ def _read_index_csv(path: Path) -> tuple[list[str], dict[str, str], dict[str, st
         for row in reader:
             norm = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items()}
             sym = norm.get("symbol", "").upper()
+            series = norm.get("series", "").upper()
             if not sym or sym in seen:
+                continue
+            # Skip spin-off placeholders (DUMMY*) and non-equity REIT series (RR) that break yfinance.
+            if sym.startswith("DUMMY") or series == "RR":
                 continue
             seen.add(sym)
             symbols.append(sym)

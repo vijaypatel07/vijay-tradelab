@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   Table2,
-  Target,
   TrendingDown,
   TrendingUp,
   X,
@@ -159,7 +158,7 @@ export default function MyHoldingsPage() {
     });
   }, [positions, query, sectorFilter, pnlFilter, sortBy]);
 
-  const { sectorAllocation, bestPos, worstPos } = useMemo(() => {
+  const { bestPos, worstPos } = useMemo(() => {
     const sectorMap = new Map<string, number>();
     let totalMv = 0;
     let best: PositionView | null = null;
