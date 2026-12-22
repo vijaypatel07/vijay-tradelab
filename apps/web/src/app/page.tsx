@@ -765,6 +765,11 @@ export default function HomePage() {
           movers={movers}
           hits={scan?.items ?? []}
           asOfSession={asOfSession}
+          loading={loadingOverview || loadingScan}
+          onRetry={() => {
+            void loadOverview();
+            void loadScan();
+          }}
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
         <FollowTheMoney
@@ -772,6 +777,11 @@ export default function HomePage() {
           movers={movers}
           hits={scan?.items ?? []}
           asOfSession={asOfSession}
+          loading={loadingOverview || loadingScan}
+          onRetry={() => {
+            void loadOverview();
+            void loadScan();
+          }}
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 

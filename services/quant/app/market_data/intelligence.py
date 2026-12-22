@@ -89,7 +89,16 @@ def _fetch_yf_snapshot(group: str, symbol: str, name: str) -> dict[str, Any]:
         "updated_at": now_iso,
     }
     try:
+        import os
+        import tempfile
         import yfinance as yf
+
+        cache_dir = os.path.join(tempfile.gettempdir(), "py-yfinance")
+        os.makedirs(cache_dir, exist_ok=True)
+        try:
+            yf.set_tz_cache_location(cache_dir)
+        except Exception:  # noqa: BLE001
+            pass
 
         hist = yf.Ticker(symbol).history(period="5d", interval="1d", auto_adjust=False)
         if hist is None or hist.empty or "Close" not in hist.columns:
@@ -229,11 +238,11 @@ def get_fii_dii_flows(*, refresh: bool = False, ttl_seconds: int = 1800) -> dict
     try:
         with httpx.Client(timeout=8.0, follow_redirects=True, headers=_NSE_HEADERS) as client:
             try:
-                client.get("https://www.nseindia.com/", headers=_NSE_HEADERS)
+                client.get("https://www.nseindia.in/", headers=_NSE_HEADERS)
             except Exception:  # noqa: BLE001
                 pass
             resp = client.get(
-                "https://www.nseindia.com/api/fiidiiTradeReact",
+                "https://www.nseindia.in/api/fiidiiTradeReact",
                 headers=_NSE_HEADERS,
             )
             if resp.status_code != 200:

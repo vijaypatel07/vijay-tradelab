@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { Loader2, Pause, Play, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { toNum } from "@/lib/format";
 import type { MarketIndexSnapshot, QuoteSnapshot, Sp1ScreenerHit } from "@/types/api";
@@ -11,6 +11,8 @@ interface FollowTheMoneyProps {
   movers: QuoteSnapshot[];
   hits: Sp1ScreenerHit[];
   asOfSession?: string | null;
+  loading?: boolean;
+  onRetry?: () => void;
   onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE", hit?: Sp1ScreenerHit) => void;
 }
 
@@ -43,6 +45,8 @@ export function FollowTheMoney({
   movers,
   hits,
   asOfSession,
+  loading = false,
+  onRetry,
   onSelectSymbol,
 }: FollowTheMoneyProps) {
   const [paused, setPaused] = useState(false);
@@ -157,7 +161,40 @@ export function FollowTheMoney({
     };
   }, [movers, hits]);
 
-  if (nodes.length === 0) return null;
+  if (nodes.length === 0) {
+    return (
+      <section className="ph-card overflow-hidden p-5" aria-label="Follow the money animated flow graph">
+        <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
+        <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-primary">
+          Follow the{" "}
+          <span className="font-serif text-[2rem] font-normal italic text-brand">
+            money.
+          </span>
+        </h2>
+        <div className="vtl-blueprint-grid mt-4 flex min-h-[190px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle p-6 text-center text-xs text-ink-muted">
+          {loading ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin text-brand" />
+              <span>Building NSE → Sectors → Leading Stocks particle graph…</span>
+            </>
+          ) : (
+            <>
+              <span>Sector flow data is temporarily unavailable.</span>
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-[#175BB5]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Retry load
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   // Row center Y positions in a 460px-tall viewBox (6 rows evenly distributed)
   const rowYs = nodes.map((_, i) => {

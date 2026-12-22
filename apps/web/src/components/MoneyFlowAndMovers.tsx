@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Pause, Play, TrendingDown, TrendingUp } from "lucide-react";
+import { Loader2, Pause, Play, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatINR, toNum } from "@/lib/format";
 import type { QuoteSnapshot, Sp1ScreenerHit } from "@/types/api";
@@ -10,6 +10,8 @@ interface MoneyFlowAndMoversProps {
   movers: QuoteSnapshot[];
   hits: Sp1ScreenerHit[];
   asOfSession?: string | null;
+  loading?: boolean;
+  onRetry?: () => void;
   onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE", hit?: Sp1ScreenerHit) => void;
 }
 
@@ -64,6 +66,8 @@ export function MoneyFlowAndMovers({
   movers,
   hits,
   asOfSession,
+  loading = false,
+  onRetry,
   onSelectSymbol,
 }: MoneyFlowAndMoversProps) {
   const [paused, setPaused] = useState(false);
@@ -164,11 +168,67 @@ export function MoneyFlowAndMovers({
     };
   }, [movers, hits]);
 
-  if (sectors.length === 0 && inflows.length === 0 && outflows.length === 0) {
-    return null;
-  }
-
   const sessionLabel = asOfSession ? `Session ${asOfSession}` : "Stocks · Delayed/EOD";
+
+  if (sectors.length === 0 && inflows.length === 0 && outflows.length === 0) {
+    return (
+      <section
+        className="grid gap-4 xl:grid-cols-[1.45fr_0.95fr]"
+        aria-label="Animated Money Flow and Fastest Movers"
+      >
+        <div className="ph-card p-5">
+          <h2 className="text-2xl font-extrabold tracking-tight text-ink-primary">
+            Money{" "}
+            <span className="font-serif text-[1.9rem] font-normal italic text-brand">
+              flow
+            </span>
+          </h2>
+          <p className="mt-1 text-[11px] text-ink-muted">
+            More turnover est. = bolder bar · Dot speed = relative volume · Glow = active strength
+          </p>
+          <div className="mt-6 flex min-h-[180px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
+            {loading ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin text-brand" />
+                <span>Loading NSE sector &amp; stock flow animation…</span>
+              </>
+            ) : (
+              <>
+                <span>Stock mover data is temporarily unavailable.</span>
+                {onRetry && (
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-[#175BB5]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Retry load
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <div className="ph-card p-5">
+          <h2 className="text-2xl font-extrabold tracking-tight text-ink-primary">
+            Fastest{" "}
+            <span className="font-serif text-[1.9rem] font-normal italic text-brand">
+              movers
+            </span>
+          </h2>
+          <div className="mt-6 flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
+            {loading ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin text-brand" />
+                <span>Loading inflow &amp; outflow bubble clusters…</span>
+              </>
+            ) : (
+              <span>Waiting for NSE delayed mover quotes.</span>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
