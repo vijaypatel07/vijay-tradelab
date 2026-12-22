@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { LogIn, LogOut, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { KeyRound, LogIn, LogOut, Mail, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST } from "@/lib/format";
-import { getSupabaseClient } from "@/lib/supabase";
+import {
+  getSupabaseClient,
+  resetSupabasePassword,
+  sendSupabaseEmailOtp,
+  signInWithOAuthProvider,
+  verifySupabaseEmailOtp,
+} from "@/lib/supabase";
 import type { ChargeProfile, PreferredMarket } from "@/types/api";
 
 export function AuthModal({
@@ -27,12 +33,14 @@ export function AuthModal({
     signOut,
   } = useWorkspace();
 
-  const [mode, setMode] = useState<"SIGNIN" | "REGISTER">("SIGNIN");
+  const [mode, setMode] = useState<"SIGNIN" | "REGISTER" | "OTP">("SIGNIN");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [initialCapital, setInitialCapital] = useState("100000");
+  const [otpToken, setOtpToken] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [initialCapital, setInitialCapital] = useState("500000");
   const [preferredMarket, setPreferredMarket] = useState<PreferredMarket>("NSE");
   const [chargeProfile, setChargeProfile] = useState<ChargeProfile>("NSE_CNC");
 
@@ -68,7 +76,7 @@ export function AuthModal({
         display_name: displayName.trim() || username.trim(),
         email: email.trim() || null,
         password,
-        initial_capital: Number(initialCapital) || 100000,
+        initial_capital: Number(initialCapital) || 500000,
         preferred_market: preferredMarket,
         charge_profile: chargeProfile,
       });
@@ -158,6 +166,64 @@ export function AuthModal({
     }
   }
 
+  async function handleOAuth(provider: "google" | "azure") {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    const { error } = await signInWithOAuthProvider(provider);
+    if (error) {
+      setErr(error);
+      setBusy(false);
+    }
+  }
+
+  async function handleSendOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    const { error } = await sendSupabaseEmailOtp(email);
+    setBusy(false);
+    if (error) {
+      setErr(error);
+    } else {
+      setOtpSent(true);
+      setMsg("6-digit verification code sent to your email inbox.");
+    }
+  }
+
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    const { error } = await verifySupabaseEmailOtp(email, otpToken);
+    if (error) {
+      setErr(error);
+      setBusy(false);
+      return;
+    }
+    await Promise.all([refreshProfile(), refreshPortfolios()]);
+    setOtpToken("");
+    setOtpSent(false);
+    setBusy(false);
+    onClose();
+  }
+
+  async function handlePasswordReset() {
+    if (!email.trim()) {
+      setErr("Enter your email address first to receive a password reset link.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    const { error } = await resetSupabasePassword(email);
+    setBusy(false);
+    if (error) setErr(error);
+    else setMsg("Password reset link sent to your email address.");
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
@@ -223,8 +289,40 @@ export function AuthModal({
           </div>
         )}
 
+        {/* OAuth Single Sign-On (Google & Microsoft via Supabase Auth) */}
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleOAuth("google")}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-ink-primary transition hover:border-brand/50 hover:bg-surface disabled:opacity-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.57-5.17 3.57-8.82z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+            </svg>
+            Continue with Google
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleOAuth("azure")}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-ink-primary transition hover:border-brand/50 hover:bg-surface disabled:opacity-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+              <rect x="1" y="1" width="10" height="10" fill="#F25022" />
+              <rect x="13" y="1" width="10" height="10" fill="#7FBA00" />
+              <rect x="1" y="13" width="10" height="10" fill="#00A4EF" />
+              <rect x="13" y="13" width="10" height="10" fill="#FFB900" />
+            </svg>
+            Continue with Microsoft
+          </button>
+        </div>
+
         {/* Mode Tabs */}
-        <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-lg border border-subtle bg-elevated p-1 text-xs">
+        <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-lg border border-subtle bg-elevated p-1 text-xs">
           <button
             type="button"
             onClick={() => {
@@ -233,14 +331,14 @@ export function AuthModal({
               setMsg(null);
             }}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-semibold transition",
+              "inline-flex items-center justify-center gap-1 rounded-md py-1.5 font-semibold transition",
               mode === "REGISTER"
                 ? "bg-brand text-white"
                 : "text-ink-secondary hover:text-ink-primary"
             )}
           >
             <UserPlus className="h-3.5 w-3.5" />
-            Create Dedicated Account
+            Register
           </button>
           <button
             type="button"
@@ -250,18 +348,82 @@ export function AuthModal({
               setMsg(null);
             }}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-semibold transition",
+              "inline-flex items-center justify-center gap-1 rounded-md py-1.5 font-semibold transition",
               mode === "SIGNIN"
                 ? "bg-brand text-white"
                 : "text-ink-secondary hover:text-ink-primary"
             )}
           >
             <LogIn className="h-3.5 w-3.5" />
-            Sign In / Switch
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("OTP");
+              setErr(null);
+              setMsg(null);
+            }}
+            className={cn(
+              "inline-flex items-center justify-center gap-1 rounded-md py-1.5 font-semibold transition",
+              mode === "OTP"
+                ? "bg-brand text-white"
+                : "text-ink-secondary hover:text-ink-primary"
+            )}
+          >
+            <Mail className="h-3.5 w-3.5" />
+            Email OTP
           </button>
         </div>
 
-        {authMode === "SUPABASE" ? (
+        {mode === "OTP" ? (
+          <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} className="space-y-3 text-xs">
+            <div>
+              <label className="mb-1 block text-ink-secondary">Email Address</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                placeholder="trader@example.com"
+                className="input-terminal w-full px-3 py-2"
+              />
+            </div>
+            {otpSent && (
+              <div>
+                <label className="mb-1 block text-ink-secondary">6-Digit OTP Code</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={otpToken}
+                  onChange={(e) => setOtpToken(e.target.value)}
+                  required
+                  placeholder="123456"
+                  className="input-terminal num-mono w-full px-3 py-2 tracking-[0.25em]"
+                />
+              </div>
+            )}
+            {err && <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-bear">{err}</div>}
+            {msg && <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-bull">{msg}</div>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-brand py-2 font-semibold text-white disabled:opacity-50"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {busy ? "Please wait..." : otpSent ? "Verify OTP & Sign In" : "Send Verification Code"}
+            </button>
+            {otpSent && (
+              <button
+                type="button"
+                onClick={() => setOtpSent(false)}
+                className="w-full text-center text-[11px] text-ink-muted hover:text-brand"
+              >
+                Use a different email / resend code
+              </button>
+            )}
+          </form>
+        ) : authMode === "SUPABASE" ? (
           <form onSubmit={handleSupabaseSubmit} className="space-y-3 text-xs">
             {mode === "REGISTER" && (
               <div>
@@ -312,6 +474,17 @@ export function AuthModal({
                   ? "Create Cloud Account"
                   : "Sign In"}
             </button>
+
+            {mode === "SIGNIN" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handlePasswordReset()}
+                className="w-full text-center text-[11px] text-ink-muted hover:text-brand"
+              >
+                Forgot password? Send reset link
+              </button>
+            )}
           </form>
         ) : mode === "REGISTER" ? (
           <form onSubmit={handleLocalRegister} className="space-y-3 text-xs">

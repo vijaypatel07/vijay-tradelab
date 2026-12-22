@@ -80,6 +80,63 @@ export async function resetSupabasePassword(email: string): Promise<{ error: str
   return { error: error ? error.message : null };
 }
 
+export async function signInWithOAuthProvider(
+  provider: "google" | "azure"
+): Promise<{ error: string | null }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      error: `Configure Supabase Auth (and enable ${
+        provider === "google" ? "Google" : "Microsoft / Azure"
+      } OAuth in the Supabase Dashboard) to use single sign-on.`,
+    };
+  }
+  const redirectTo =
+    typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
+  const { error } = await client.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      ...(provider === "azure" ? { scopes: "email profile openid" } : {}),
+    },
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function sendSupabaseEmailOtp(
+  email: string
+): Promise<{ error: string | null }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      error: "Email OTP requires Supabase Auth to be configured.",
+    };
+  }
+  const { error } = await client.auth.signInWithOtp({
+    email: email.trim(),
+    options: {
+      shouldCreateUser: true,
+    },
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function verifySupabaseEmailOtp(
+  email: string,
+  token: string
+): Promise<{ error: string | null }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { error: "Email OTP requires Supabase Auth to be configured." };
+  }
+  const { error } = await client.auth.verifyOtp({
+    email: email.trim(),
+    token: token.trim(),
+    type: "email",
+  });
+  return { error: error ? error.message : null };
+}
+
 export function getLocalAccountToken(): string | null {
   if (typeof window === "undefined") return null;
   const token = window.localStorage.getItem(LOCAL_ACCOUNT_TOKEN_KEY);
