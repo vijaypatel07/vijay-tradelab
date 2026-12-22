@@ -1175,10 +1175,65 @@ def analyze_stock_with_ai(
 def sp1_screener(
     req: Sp1ScreenerRequest,
     request: Request,
+    response: Response,
+    repo: TradingRepository = Depends(get_repo),
 ) -> Sp1ScreenerResponse:
     rate_limiter.check(
         f"sp1-screener:{get_client_ip(request)}", limit=60, window_seconds=60
     )
+
+    # Fast Postgres snapshot cache path (populated daily by GitHub Actions EOD cron).
+    if req.universe == "nifty500" and req.offset == 0 and not req.batch_size:
+        try:
+            snap = repo.get_latest_universe_snapshot()
+            if (
+                isinstance(snap, dict)
+                and snap.get("universe") == "nifty500"
+                and isinstance(snap.get("items"), list)
+                and snap.get("items")
+            ):
+                raw_items = snap["items"]
+                filtered: list[dict[str, Any]] = []
+                swing_c = 0
+                pos_c = 0
+                both_c = 0
+                for item in raw_items:
+                    if not isinstance(item, dict):
+                        continue
+                    score = float(item.get("best_score") or 0)
+                    if score < req.min_score:
+                        continue
+                    ph = str(item.get("primary_horizon") or "")
+                    if req.mode == "swing" and not item.get("swing_buy"):
+                        continue
+                    if req.mode == "positional" and not item.get("positional_buy"):
+                        continue
+                    if ph == "BOTH":
+                        both_c += 1
+                    elif ph == "POSITIONAL":
+                        pos_c += 1
+                    else:
+                        swing_c += 1
+                    filtered.append(item)
+
+                response.headers["X-VTL-Cache"] = "POSTGRES_SNAPSHOT"
+                return Sp1ScreenerResponse.model_validate(
+                    {
+                        **snap,
+                        "mode": req.mode,
+                        "min_score": req.min_score,
+                        "buy_count": len(filtered),
+                        "swing_buy_count": swing_c,
+                        "positional_buy_count": pos_c,
+                        "both_buy_count": both_c,
+                        "data_source": f"{snap.get('data_source', 'EOD')} (cached)",
+                        "items": filtered[: req.limit],
+                    }
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    response.headers["X-VTL-Cache"] = "LIVE_SCAN"
     return run_sp1_screener(
         mode=req.mode,
         universe=req.universe,
