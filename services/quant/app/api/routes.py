@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from pydantic import Field
 
 from app.core.auth import (
@@ -334,16 +334,20 @@ def search_market_symbols(
 
 @router.get("/market/status", response_model=MarketStatusInfo, tags=["Market Data"])
 def get_market_status(
+    response: Response,
     exchange: Exchange = Exchange.NSE,
     market_service: MarketDataService = Depends(get_market_service),
 ) -> MarketStatusInfo:
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=120"
     return market_service.get_market_status(exchange=exchange)
 
 
 @router.get("/market/overview", response_model=MarketOverviewResponse, tags=["Market Data"])
 def get_market_overview(
+    response: Response,
     market_service: MarketDataService = Depends(get_market_service),
 ) -> MarketOverviewResponse:
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
     return market_service.get_market_overview()
 
 
@@ -1584,25 +1588,35 @@ def export_account_data(
 # Free-Tier Market Intelligence (Global/Macro, FII/DII, Market News)
 # ---------------------------------------------------------------------------
 @router.get("/market/global-macro", tags=["Market Intelligence"])
-def market_global_macro(refresh: bool = False) -> dict[str, Any]:
+def market_global_macro(response: Response, refresh: bool = False) -> dict[str, Any]:
     from app.market_data.intelligence import get_global_macro
 
+    response.headers["Cache-Control"] = (
+        "no-store" if refresh else "public, s-maxage=300, stale-while-revalidate=900"
+    )
     return get_global_macro(refresh=refresh)
 
 
 @router.get("/market/fii-dii", tags=["Market Intelligence"])
-def market_fii_dii(refresh: bool = False) -> dict[str, Any]:
+def market_fii_dii(response: Response, refresh: bool = False) -> dict[str, Any]:
     from app.market_data.intelligence import get_fii_dii_flows
 
+    response.headers["Cache-Control"] = (
+        "no-store" if refresh else "public, s-maxage=900, stale-while-revalidate=3600"
+    )
     return get_fii_dii_flows(refresh=refresh)
 
 
 @router.get("/market/news", tags=["Market Intelligence"])
 def market_news(
+    response: Response,
     q: str = "",
     limit: int = Query(default=18, ge=1, le=50),
     refresh: bool = False,
 ) -> dict[str, Any]:
     from app.market_data.intelligence import get_market_news
 
+    response.headers["Cache-Control"] = (
+        "no-store" if refresh else "public, s-maxage=300, stale-while-revalidate=900"
+    )
     return get_market_news(query=q, limit=limit, refresh=refresh)
