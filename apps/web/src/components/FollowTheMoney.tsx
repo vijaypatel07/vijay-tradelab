@@ -1,52 +1,92 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowRight, GitBranch } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { formatINR, toNum } from "@/lib/format";
+import { toNum } from "@/lib/format";
 import type { MarketIndexSnapshot, QuoteSnapshot, Sp1ScreenerHit } from "@/types/api";
 
 interface FollowTheMoneyProps {
   indices: MarketIndexSnapshot[];
   movers: QuoteSnapshot[];
   hits: Sp1ScreenerHit[];
-  onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE") => void;
+  asOfSession?: string | null;
+  onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE", hit?: Sp1ScreenerHit) => void;
 }
 
-interface SectorBucket {
+interface SectorFlowNode {
   sector: string;
   avgPct: number;
-  stocks: Array<{
+  turnoverCr: number;
+  relVol: number;
+  upCount: number;
+  downCount: number;
+  stockCount: number;
+  isPositive: boolean;
+  leader: {
     symbol: string;
-    exchange: "NSE" | "BSE";
     name: string;
-    price: number;
+    exchange: "NSE" | "BSE";
     pct: number;
-    score?: number;
-  }>;
+    turnoverCr: number;
+    hit?: Sp1ScreenerHit;
+  };
+}
+
+function fmtCr(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "₹0 cr";
+  if (v >= 100) return `₹${Math.round(v).toLocaleString("en-IN")} cr`;
+  return `₹${v.toFixed(1)} cr`;
 }
 
 export function FollowTheMoney({
-  indices,
   movers,
   hits,
+  asOfSession,
   onSelectSymbol,
 }: FollowTheMoneyProps) {
-  const sectors = useMemo<SectorBucket[]>(() => {
-    const map = new Map<string, SectorBucket["stocks"]>();
+  const [paused, setPaused] = useState(false);
+  const [hoverCardsOn, setHoverCardsOn] = useState(true);
+  const [hoveredSector, setHoveredSector] = useState<SectorFlowNode | null>(null);
+
+  const { nodes, totalStocks, upTotal, downTotal } = useMemo(() => {
     const seen = new Set<string>();
+    const map = new Map<
+      string,
+      Array<{
+        symbol: string;
+        name: string;
+        exchange: "NSE" | "BSE";
+        pct: number;
+        turnoverCr: number;
+        relVol: number;
+        hit?: Sp1ScreenerHit;
+      }>
+    >();
+
+    let up = 0;
+    let down = 0;
 
     for (const m of movers) {
-      const sec = m.sector?.trim() || "Large Cap";
-      const arr = map.get(sec) ?? [];
       const hit = hits.find((h) => h.symbol === m.symbol);
+      const sec = m.sector?.trim() || hit?.industry?.trim() || "Large Cap";
+      const pct = toNum(m.change_pct);
+      const tCr =
+        hit?.avg_turnover_20d_cr ??
+        (toNum(m.last_price) > 0 && (m.volume ?? 0) > 0
+          ? (toNum(m.last_price) * Number(m.volume)) / 1e7
+          : 1);
+      if (pct >= 0) up += 1;
+      else down += 1;
+      const arr = map.get(sec) ?? [];
       arr.push({
         symbol: m.symbol,
+        name: m.company_name || m.symbol,
         exchange: m.exchange,
-        name: m.company_name,
-        price: toNum(m.last_price),
-        pct: toNum(m.change_pct),
-        score: hit?.best_score,
+        pct,
+        turnoverCr: tCr,
+        relVol: hit?.rel_volume ?? 1,
+        hit,
       });
       map.set(sec, arr);
       seen.add(m.symbol);
@@ -55,163 +95,359 @@ export function FollowTheMoney({
     for (const h of hits) {
       if (seen.has(h.symbol)) continue;
       const sec = h.industry?.trim() || "Other";
+      const pct = h.return_20d_pct ? h.return_20d_pct / 20 : 0.35;
+      if (pct >= 0) up += 1;
+      else down += 1;
       const arr = map.get(sec) ?? [];
       arr.push({
         symbol: h.symbol,
+        name: h.company_name || h.symbol,
         exchange: h.exchange,
-        name: h.company_name,
-        price: h.last_price,
-        pct: h.return_20d_pct ?? 0,
-        score: h.best_score,
+        pct,
+        turnoverCr: h.avg_turnover_20d_cr ?? 1,
+        relVol: h.rel_volume ?? 1,
+        hit: h,
       });
       map.set(sec, arr);
     }
 
-    return Array.from(map.entries())
-      .map(([sector, stocks]) => ({
+    const built: SectorFlowNode[] = Array.from(map.entries()).map(([sector, list]) => {
+      const sorted = [...list].sort((a, b) => b.turnoverCr - a.turnoverCr);
+      const avgPct = list.reduce((acc, s) => acc + s.pct, 0) / Math.max(1, list.length);
+      const avgRelVol = list.reduce((acc, s) => acc + s.relVol, 0) / Math.max(1, list.length);
+      return {
         sector,
-        avgPct:
-          stocks.reduce((acc, s) => acc + s.pct, 0) / Math.max(1, stocks.length),
-        stocks: stocks.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.pct - a.pct),
-      }))
-      .sort((a, b) => b.stocks.length - a.stocks.length || b.avgPct - a.avgPct)
-      .slice(0, 8);
+        avgPct,
+        turnoverCr: list.reduce((acc, s) => acc + s.turnoverCr, 0),
+        relVol: avgRelVol,
+        upCount: list.filter((s) => s.pct >= 0).length,
+        downCount: list.filter((s) => s.pct < 0).length,
+        stockCount: list.length,
+        isPositive: avgPct >= 0,
+        leader: sorted[0],
+      };
+    });
+
+    const positives = built
+      .filter((s) => s.isPositive)
+      .sort((a, b) => b.turnoverCr - a.turnoverCr)
+      .slice(0, 3);
+    const negatives = built
+      .filter((s) => !s.isPositive)
+      .sort((a, b) => b.turnoverCr - a.turnoverCr)
+      .slice(0, 3);
+
+    // Ensure up to 6 rows even in a strongly one-sided market
+    const combined = [...positives, ...negatives];
+    if (combined.length < 6) {
+      const rest = built
+        .filter((s) => !combined.some((c) => c.sector === s.sector))
+        .sort((a, b) => b.turnoverCr - a.turnoverCr);
+      for (const r of rest) {
+        if (combined.length >= 6) break;
+        combined.push(r);
+      }
+    }
+
+    return {
+      nodes: combined.slice(0, 6),
+      totalStocks: up + down,
+      upTotal: up,
+      downTotal: down,
+    };
   }, [movers, hits]);
 
-  const [selectedSector, setSelectedSector] = useState<string>("");
-  const activeSector =
-    sectors.find((s) => s.sector === selectedSector) ?? sectors[0] ?? null;
+  if (nodes.length === 0) return null;
 
-  if (sectors.length === 0) return null;
+  // Row center Y positions in a 460px-tall viewBox (6 rows evenly distributed)
+  const rowYs = nodes.map((_, i) => {
+    const step = 420 / Math.max(1, nodes.length);
+    return 20 + step * i + step / 2;
+  });
 
   return (
-    <section className="ph-card space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section
+      className={cn(
+        "ph-card overflow-hidden p-5",
+        paused && "vtl-motion-paused"
+      )}
+      aria-label="Follow the money animated flow graph"
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="ph-kicker flex items-center gap-1.5">
-            <GitBranch className="h-3 w-3 text-brand" />
-            Market → Sectors → Stocks
-          </div>
-          <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-ink-primary">
-            Follow the Money
+          <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
+          <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-primary">
+            Follow the{" "}
+            <span className="font-serif text-[2rem] font-normal italic text-brand">
+              money.
+            </span>
           </h2>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            The {nodes.length} NSE sectors carrying the most momentum &amp; turnover, and the stock leading each
+          </p>
         </div>
-        <span className="rounded-full bg-elevated px-2.5 py-0.5 text-[10px] font-bold text-ink-muted">
-          Click a sector to inspect stocks
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-2.5 py-1 font-mono text-[10px] font-bold text-ink-secondary">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 vtl-pulse" />
+            {asOfSession ? `Session ${asOfSession}` : "Delayed/EOD"} · {totalStocks} stocks
+          </span>
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-3 py-1 text-[11px] font-semibold text-ink-primary transition hover:border-brand/50"
+          >
+            {paused ? <Play className="h-3 w-3 text-bull" /> : <Pause className="h-3 w-3 text-brand" />}
+            {paused ? "Play motion" : "Pause motion"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setHoverCardsOn((h) => !h)}
+            className={cn(
+              "rounded-full border px-3 py-1 text-[11px] font-semibold transition",
+              hoverCardsOn
+                ? "border-brand/40 bg-brand/10 text-brand"
+                : "border-subtle bg-elevated text-ink-muted"
+            )}
+          >
+            Hover cards: {hoverCardsOn ? "On" : "Off"}
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[0.85fr_1fr_1.35fr]">
-        {/* Stage 1: Broad Market */}
-        <div className="space-y-2 rounded-xl border border-subtle bg-elevated/40 p-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            1. Broad Market
-          </div>
-          {indices.slice(0, 4).map((idx) => {
-            const pct = toNum(idx.change_pct);
-            const up = pct >= 0;
-            return (
-              <div
-                key={idx.symbol}
-                className="flex items-center justify-between rounded-lg border border-subtle bg-surface px-2.5 py-2 text-xs"
-              >
-                <span className="truncate font-bold text-ink-primary">{idx.name}</span>
-                <span
-                  className={cn(
-                    "font-mono font-bold",
-                    up ? "text-bull" : "text-bear"
-                  )}
-                >
-                  {up ? "+" : "−"}
-                  {Math.abs(pct).toFixed(2)}%
-                </span>
+      {/* Blueprint Grid Flow Stage */}
+      <div className="vtl-blueprint-grid relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6">
+        <div className="relative grid items-center gap-4 lg:grid-cols-[200px_1fr]">
+          {/* LEFT: Concentric NSE MARKET Orb */}
+          <div className="flex flex-col items-center justify-center py-4">
+            <div className="vtl-market-orb relative flex h-40 w-40 items-center justify-center rounded-full border border-brand/40 bg-gradient-to-br from-brand/15 via-surface to-emerald-500/10">
+              <div className="absolute inset-2.5 rounded-full border border-subtle/80" />
+              <div className="text-center">
+                <div className="text-2xl font-extrabold tracking-tight text-ink-primary">
+                  NSE
+                </div>
+                <div className="font-mono text-[10px] font-bold tracking-[0.2em] text-ink-muted">
+                  MARKET
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-ink-secondary">
+                  {totalStocks} equity stocks
+                </div>
               </div>
-            );
-          })}
-        </div>
-
-        {/* Stage 2: Sectors */}
-        <div className="space-y-1.5 rounded-xl border border-subtle bg-elevated/40 p-3">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            <span>2. Sectors</span>
-            <ArrowRight className="h-3 w-3" />
+            </div>
+            <div className="mt-3 space-y-0.5 text-center font-mono text-[11px] font-bold">
+              <div className="text-bull">▲ {upTotal} advancing</div>
+              <div className="text-bear">▼ {downTotal} declining</div>
+            </div>
           </div>
-          <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
-            {sectors.map((sec) => {
-              const active = activeSector?.sector === sec.sector;
-              const up = sec.avgPct >= 0;
-              return (
-                <button
-                  key={sec.sector}
-                  type="button"
-                  onClick={() => setSelectedSector(sec.sector)}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition",
-                    active
-                      ? "border-brand bg-brand/12 text-ink-primary"
-                      : "border-subtle bg-surface text-ink-secondary hover:border-brand/40"
-                  )}
-                >
-                  <span className="min-w-0 truncate font-semibold">
-                    {sec.sector}{" "}
-                    <span className="font-mono text-[10px] text-ink-muted">
-                      ({sec.stocks.length})
-                    </span>
-                  </span>
-                  <span
-                    className={cn(
-                      "shrink-0 font-mono text-[11px] font-bold",
-                      up ? "text-bull" : "text-bear"
-                    )}
+
+          {/* RIGHT: Curved SVG Connectors + 6 Sector Cards + 6 Leading Stock Cards */}
+          <div className="relative">
+            {/* Desktop SVG curved particle lines connecting orb -> sectors -> stocks */}
+            <svg
+              viewBox="0 0 700 460"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
+              aria-hidden="true"
+            >
+              {nodes.map((node, i) => {
+                const y = rowYs[i];
+                const green = node.isPositive;
+                const stroke = green ? "#34d399" : "#fb7185";
+                const strokeBg = green ? "rgba(16,185,129,0.22)" : "rgba(244,63,94,0.22)";
+                const dur = Math.max(0.7, Math.min(2.4, 1.4 / Math.max(0.5, node.relVol)));
+                const dLeft = `M 0 230 C 55 230, 55 ${y}, 100 ${y}`;
+                const dRight = `M 365 ${y} L 445 ${y}`;
+                return (
+                  <g key={`curve-${node.sector}`}>
+                    <path d={dLeft} fill="none" stroke={strokeBg} strokeWidth="2.5" />
+                    <path
+                      d={dLeft}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth="3"
+                      className="vtl-flow-dotline"
+                      style={{ ["--flow-dur" as string]: `${dur}s` }}
+                    />
+                    <path d={dRight} fill="none" stroke={strokeBg} strokeWidth="2.5" />
+                    <path
+                      d={dRight}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth="3"
+                      className="vtl-flow-dotline"
+                      style={{ ["--flow-dur" as string]: `${dur}s` }}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* Aligned Sector & Stock rows */}
+            <div className="relative z-10 space-y-2.5 lg:pl-[14%]">
+              {nodes.map((node) => {
+                const green = node.isPositive;
+                const barPct = Math.max(12, Math.min(100, Math.abs(node.leader.pct) * 18 + 22));
+                const isHovered = hoveredSector?.sector === node.sector;
+                return (
+                  <div
+                    key={node.sector}
+                    className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_72px_1fr] lg:items-center"
                   >
-                    {up ? "+" : "−"}
-                    {Math.abs(sec.avgPct).toFixed(2)}%
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                    {/* Sector Card */}
+                    <button
+                      type="button"
+                      onMouseEnter={() => hoverCardsOn && setHoveredSector(node)}
+                      onMouseLeave={() => setHoveredSector(null)}
+                      onClick={() =>
+                        onSelectSymbol?.(
+                          node.leader.symbol,
+                          node.leader.exchange,
+                          node.leader.hit
+                        )
+                      }
+                      className={cn(
+                        "rounded-xl border bg-surface/95 px-3.5 py-2.5 text-left transition",
+                        green
+                          ? "border-emerald-500/45 hover:border-emerald-400"
+                          : "border-rose-500/45 hover:border-rose-400",
+                        isHovered && "ring-2 ring-brand/40"
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-extrabold text-ink-primary">
+                          {node.sector}
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs font-bold",
+                            green ? "text-bull" : "text-bear"
+                          )}
+                        >
+                          {green ? "+" : "−"}
+                          {Math.abs(node.avgPct).toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                        {node.stockCount} stocks ·{" "}
+                        <span className={green ? "text-bull" : "text-bear"}>
+                          {green ? "Inflow est." : "Outflow est."} {fmtCr(node.turnoverCr)}
+                        </span>
+                      </div>
+                    </button>
 
-        {/* Stage 3: Constituent Stocks */}
-        <div className="space-y-1.5 rounded-xl border border-subtle bg-elevated/40 p-3">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            <span>3. {activeSector?.sector ?? "Stocks"}</span>
-            <span>{activeSector?.stocks.length ?? 0} tracked</span>
-          </div>
-          <div className="grid max-h-60 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
-            {(activeSector?.stocks ?? []).slice(0, 10).map((s) => {
-              const up = s.pct >= 0;
-              return (
-                <button
-                  key={s.symbol}
-                  type="button"
-                  onClick={() => onSelectSymbol?.(s.symbol, s.exchange)}
-                  className="flex items-center justify-between rounded-lg border border-subtle bg-surface px-2.5 py-2 text-left transition hover:border-brand/50"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-bold text-ink-primary">
-                      {s.symbol}
-                    </div>
-                    <div className="truncate text-[10px] text-ink-muted">
-                      {s.score !== undefined ? `S&P1 ${s.score.toFixed(0)}` : formatINR(s.price)}
-                    </div>
+                    {/* Spacer for SVG bridge on desktop */}
+                    <div className="hidden lg:block" />
+
+                    {/* Leading Stock Card */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectSymbol?.(
+                          node.leader.symbol,
+                          node.leader.exchange,
+                          node.leader.hit
+                        )
+                      }
+                      className={cn(
+                        "overflow-hidden rounded-xl border bg-surface/95 px-3.5 py-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-md",
+                        green
+                          ? "border-emerald-500/40 hover:border-emerald-400"
+                          : "border-rose-500/40 hover:border-rose-400"
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-extrabold text-ink-primary">
+                          {node.leader.name}
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs font-bold",
+                            node.leader.pct >= 0 ? "text-bull" : "text-bear"
+                          )}
+                        >
+                          {node.leader.pct >= 0 ? "+" : "−"}
+                          {Math.abs(node.leader.pct).toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                        {node.sector} · est. {fmtCr(node.leader.turnoverCr)}
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-elevated">
+                        <div
+                          className={cn(
+                            "h-full rounded-full",
+                            green ? "bg-emerald-500" : "bg-rose-500"
+                          )}
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    </button>
                   </div>
-                  <span
-                    className={cn(
-                      "shrink-0 font-mono text-[11px] font-bold",
-                      up ? "text-bull" : "text-bear"
-                    )}
-                  >
-                    {up ? "+" : "−"}
-                    {Math.abs(s.pct).toFixed(1)}%
-                  </span>
-                </button>
-              );
-            })}
+                );
+              })}
+            </div>
+
+            {/* Interactive Hover Tooltip Card (just like the reference screenshot) */}
+            {hoverCardsOn && hoveredSector && (
+              <div className="pointer-events-none absolute left-1/2 top-4 z-30 hidden w-56 -translate-x-1/2 rounded-xl border border-subtle bg-surface/95 p-3.5 text-[11px] shadow-2xl backdrop-blur lg:block">
+                <div className="mb-2 text-xs font-extrabold text-ink-primary">
+                  {hoveredSector.sector}
+                </div>
+                <div className="space-y-1 text-[10.5px]">
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Flow est.</span>
+                    <span
+                      className={cn(
+                        "font-mono font-bold",
+                        hoveredSector.isPositive ? "text-bull" : "text-bear"
+                      )}
+                    >
+                      {hoveredSector.isPositive ? "+" : "−"}
+                      {fmtCr(hoveredSector.turnoverCr)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Price change</span>
+                    <span
+                      className={cn(
+                        "font-mono font-bold",
+                        hoveredSector.avgPct >= 0 ? "text-bull" : "text-bear"
+                      )}
+                    >
+                      {hoveredSector.avgPct >= 0 ? "+" : "−"}
+                      {Math.abs(hoveredSector.avgPct).toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Speed</span>
+                    <span className="font-mono text-ink-primary">
+                      {hoveredSector.relVol.toFixed(1)}× normal
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Breadth</span>
+                    <span className="font-mono">
+                      <span className="text-bull">{hoveredSector.upCount} up</span> ·{" "}
+                      <span className="text-bear">{hoveredSector.downCount} down</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Stocks</span>
+                    <span className="font-mono text-ink-primary">
+                      {hoveredSector.stockCount}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      <p className="mt-2.5 text-[10px] text-ink-muted">
+        Stocks only (no F&amp;O). Estimated turnover figures are computed from NSE delayed quote volume × price or 20-day average traded value.
+      </p>
     </section>
   );
 }

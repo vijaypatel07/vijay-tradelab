@@ -364,3 +364,107 @@ html.amoled {
     transform: rotate(var(--needle-deg, 0deg));
   }
 }
+
+/* =====================================================================
+ * Money Flow, Fastest Movers Bubbles & Follow the Money SVG Animations
+ * ===================================================================== */
+
+.vtl-blueprint-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--border-subtle) 42%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border-subtle) 42%, transparent) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+@keyframes vtl-flow-dots {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.vtl-flow-dotline {
+  stroke-dasharray: 2.5 15.5;
+  stroke-linecap: round;
+  animation: vtl-flow-dots var(--flow-dur, 1.3s) linear infinite;
+}
+
+@keyframes vtl-flow-glow {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.vtl-flow-spine {
+  animation: vtl-flow-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes vtl-bubble-bob {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(var(--bob-y, -5px)) scale(1.025);
+  }
+}
+
+.vtl-bubble-float {
+  animation: vtl-bubble-bob var(--bob-dur, 4.2s) ease-in-out infinite;
+  animation-delay: var(--bob-delay, 0s);
+}
+
+@keyframes vtl-halo-pulse {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+.vtl-halo-ring {
+  animation: vtl-halo-pulse 2.8s ease-out infinite;
+  animation-delay: var(--bob-delay, 0s);
+}
+
+@keyframes vtl-orb-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.25), 0 0 28px rgba(59, 130, 246, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(59, 130, 246, 0), 0 0 42px rgba(16, 185, 129, 0.22);
+  }
+}
+
+.vtl-market-orb {
+  animation: vtl-orb-breathe 3.6s ease-in-out infinite;
+}
+
+.vtl-motion-paused .vtl-flow-dotline,
+.vtl-motion-paused .vtl-flow-spine,
+.vtl-motion-paused .vtl-bubble-float,
+.vtl-motion-paused .vtl-halo-ring,
+.vtl-motion-paused .vtl-market-orb {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vtl-flow-dotline,
+  .vtl-flow-spine,
+  .vtl-bubble-float,
+  .vtl-halo-ring,
+  .vtl-market-orb {
+    animation: none !important;
+  }
+}

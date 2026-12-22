@@ -782,13 +782,15 @@ export default function HomePage() {
         <MoneyFlowAndMovers
           movers={movers}
           hits={scan?.items ?? []}
-          onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+          asOfSession={asOfSession}
+          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
         <FollowTheMoney
           indices={indices}
           movers={movers}
           hits={scan?.items ?? []}
-          onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+          asOfSession={asOfSession}
+          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 
         {/* Detected EOD Market Events */}
