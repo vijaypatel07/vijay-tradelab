@@ -107,6 +107,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [menuQuery, setMenuQuery] = useState("");
+  const menuSearchRef = useRef<HTMLInputElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -209,14 +210,31 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {/* Sidebar quick menu filter matching reference terminal */}
         {!sidebarCollapsed && (
           <div className="shrink-0 px-2.5 pt-2.5">
-            <input
-              type="text"
-              value={menuQuery}
-              onChange={(e) => setMenuQuery(e.target.value)}
-              placeholder="Search menus…"
-              aria-label="Search sidebar menus"
-              className="w-full rounded-lg border border-subtle bg-elevated/80 px-2.5 py-1.5 text-[11px] text-ink-primary placeholder:text-ink-muted focus:border-brand/60 focus:outline-none"
-            />
+            <div className="relative">
+              <input
+                ref={menuSearchRef}
+                type="text"
+                value={menuQuery}
+                onChange={(e) => setMenuQuery(e.target.value)}
+                placeholder="Search menus…"
+                aria-label="Search sidebar menus"
+                className="w-full rounded-lg border border-subtle bg-elevated/80 py-1.5 pl-2.5 pr-11 text-[11px] text-ink-primary placeholder:text-ink-muted focus:border-brand/60 focus:outline-none"
+              />
+              {menuQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setMenuQuery("")}
+                  aria-label="Clear menu search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-ink-muted hover:text-ink-primary"
+                >
+                  ×
+                </button>
+              ) : (
+                <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded border border-subtle bg-surface px-1 py-0.5 font-mono text-[9px] font-semibold text-ink-muted">
+                  Ctrl K
+                </span>
+              )}
+            </div>
           </div>
         )}
 

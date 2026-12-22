@@ -3,20 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  Activity,
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   BookOpen,
   CandlestickChart,
   CheckCircle2,
   Clock,
   FlaskConical,
-  Globe2,
-  LineChart,
   Loader2,
-  Radar,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   Star,
@@ -51,7 +45,7 @@ import { TickerMarquee } from "@/components/TickerMarquee";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { formatCompactINR, formatINR, toNum } from "@/lib/format";
+import { formatINR, toNum } from "@/lib/format";
 import type {
   GlobalMacroQuote,
   MarketIndexSnapshot,
@@ -109,100 +103,6 @@ function pickIndices(indices: MarketIndexSnapshot[]): MarketIndexSnapshot[] {
   }
   return picked.slice(0, 4);
 }
-
-interface ScreenTile {
-  href: string;
-  title: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  tileBg: string;
-  tileText: string;
-  iconGradient: string;
-  badge: string;
-}
-
-const SCREEN_TILES: ScreenTile[] = [
-  {
-    href: "/sp1",
-    title: "S&P1 AI Stock Screener",
-    description: "Scan Nifty 500 for swing + positional BUY signals with entry, stop-loss and targets.",
-    icon: Sparkles,
-    tileBg: "bg-[#E8F1FE] dark:bg-sky-950/40",
-    tileText: "text-[#1D62C6] dark:text-sky-300",
-    iconGradient: "from-[#4C9BFF] to-[#1D62C6]",
-    badge: "Nifty 500",
-  },
-  {
-    href: "/sp2",
-    title: "S&P2 Signals",
-    description: "Deterministic swing & positional checklist with regime gate, trade plan and stats.",
-    icon: ShieldCheck,
-    tileBg: "bg-[#E5F8F0] dark:bg-emerald-950/40",
-    tileText: "text-[#047857] dark:text-emerald-300",
-    iconGradient: "from-[#34D399] to-[#047857]",
-    badge: "Per stock",
-  },
-  {
-    href: "/scanner",
-    title: "Custom Scanner",
-    description: "Filter stocks by RSI, EMA20, relative volume and MACD on your own watchlist.",
-    icon: Radar,
-    tileBg: "bg-[#F2EDFE] dark:bg-violet-950/40",
-    tileText: "text-[#6D3BD6] dark:text-violet-300",
-    iconGradient: "from-[#A78BFA] to-[#6D3BD6]",
-    badge: "Rule based",
-  },
-  {
-    href: "/backtest",
-    title: "Backtesting",
-    description: "Test swing and positional rules on NSE daily bars, with brokerage, STT and slippage.",
-    icon: FlaskConical,
-    tileBg: "bg-[#FFF1E6] dark:bg-orange-950/40",
-    tileText: "text-[#C2410C] dark:text-orange-300",
-    iconGradient: "from-[#FB923C] to-[#C2410C]",
-    badge: "Costs included",
-  },
-  {
-    href: "/chart",
-    title: "Live Charts",
-    description: "NSE charts with S&P1 / S&P2 overlays, indicators and trade planning levels.",
-    icon: LineChart,
-    tileBg: "bg-[#FDECF4] dark:bg-pink-950/40",
-    tileText: "text-[#BE185D] dark:text-pink-300",
-    iconGradient: "from-[#F472B6] to-[#BE185D]",
-    badge: "Daily & intraday",
-  },
-  {
-    href: "/desk",
-    title: "Paper Trading",
-    description: "Practise swing and positional entries with virtual money, real NSE prices and costs.",
-    icon: CandlestickChart,
-    tileBg: "bg-[#E3F7FB] dark:bg-cyan-950/40",
-    tileText: "text-[#0E7490] dark:text-cyan-300",
-    iconGradient: "from-[#22D3EE] to-[#0E7490]",
-    badge: "Virtual ₹",
-  },
-  {
-    href: "/watchlist",
-    title: "Watchlist",
-    description: "Keep a focused list of swing and positional candidates with live quotes.",
-    icon: Star,
-    tileBg: "bg-[#E8F1FE] dark:bg-sky-950/40",
-    tileText: "text-[#1D62C6] dark:text-sky-300",
-    iconGradient: "from-[#4C9BFF] to-[#1D62C6]",
-    badge: "Your picks",
-  },
-  {
-    href: "/markets",
-    title: "Market Overview",
-    description: "Benchmark indices, liquid movers and market status in one place.",
-    icon: Globe2,
-    tileBg: "bg-[#E5F8F0] dark:bg-emerald-950/40",
-    tileText: "text-[#047857] dark:text-emerald-300",
-    iconGradient: "from-[#34D399] to-[#047857]",
-    badge: "NSE pulse",
-  },
-];
 
 export default function HomePage() {
   const { activePortfolio, marketStatus } = useWorkspace();
@@ -431,25 +331,6 @@ export default function HomePage() {
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5);
-  }, [scan]);
-
-  const scanSummary = useMemo(() => {
-    const scanned = scan?.scanned_count ?? 0;
-    const swing = scan?.swing_buy_count ?? 0;
-    const positional = scan?.positional_buy_count ?? 0;
-    const both = scan?.both_buy_count ?? 0;
-    const denom = Math.max(1, scanned);
-    return {
-      scanned,
-      universe: scan?.universe_size ?? 0,
-      buy: scan?.buy_count ?? 0,
-      swing,
-      positional,
-      both,
-      swingPct: clamp(Math.round((swing / denom) * 100), 0, 100),
-      posPct: clamp(Math.round((positional / denom) * 100), 0, 100),
-      bothPct: clamp(Math.round((both / denom) * 100), 0, 100),
-    };
   }, [scan]);
 
   return (

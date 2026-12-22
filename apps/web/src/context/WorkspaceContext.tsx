@@ -335,7 +335,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
       return persistToAccount(next, options?.displayName);
     },
-    [applyThemeClass, persistToAccount]
+    [amoledEnabled, applyThemeClass, persistToAccount]
   );
 
   const resetPreferences = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
