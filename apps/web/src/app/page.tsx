@@ -23,10 +23,16 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { FiiDiiPanel } from "@/components/FiiDiiPanel";
+import { FollowTheMoney } from "@/components/FollowTheMoney";
 import { GlidingTabs } from "@/components/GlidingTabs";
+import { GlobalMacroPanel } from "@/components/GlobalMacroPanel";
+import { LiveEventsCard } from "@/components/LiveEventsCard";
+import { LiveMarketNews } from "@/components/LiveMarketNews";
 import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGauge";
 import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
 import { MiniSparkline } from "@/components/MiniSparkline";
+import { MoneyFlowAndMovers } from "@/components/MoneyFlowAndMovers";
 import {
   PositionSizeCalculator,
   type PositionCalcPrefill,
@@ -771,6 +777,33 @@ export default function HomePage() {
             onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
           />
         </div>
+
+        {/* Animated Money Flow & Fastest Movers + Follow the Money */}
+        <MoneyFlowAndMovers
+          movers={movers}
+          hits={scan?.items ?? []}
+          onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+        />
+        <FollowTheMoney
+          indices={indices}
+          movers={movers}
+          hits={scan?.items ?? []}
+          onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
+        />
+
+        {/* Detected EOD Market Events */}
+        <LiveEventsCard
+          hits={scan?.items ?? []}
+          asOfSession={asOfSession}
+          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
+        />
+
+        {/* FII/DII Flows + Global Indices & Macro */}
+        <FiiDiiPanel />
+        <GlobalMacroPanel />
+
+        {/* Permitted Market & Stock News */}
+        <LiveMarketNews limit={8} />
 
         {/* Top screens */}
         <section>

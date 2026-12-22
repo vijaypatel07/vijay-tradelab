@@ -17,8 +17,11 @@ import type {
   BacktestRunResult,
   CandleSeriesResponse,
   Exchange,
+  FiiDiiResponse,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
+  GlobalMacroResponse,
+  MarketNewsResponse,
   FundsAdjustmentRequest,
   FundsLedgerItem,
   HealthStatus,
@@ -970,6 +973,31 @@ export const quantApi = {
   exportAccountData(): Promise<Record<string, unknown>> {
     return apiFetch<Record<string, unknown>>("/api/v1/account/export", {
       timeoutMs: 30000,
+    });
+  },
+
+  // --- Free-Tier Market Intelligence ---
+  getGlobalMacro(refresh = false): Promise<GlobalMacroResponse> {
+    const qs = refresh ? "?refresh=true" : "";
+    return apiFetch<GlobalMacroResponse>(`/api/v1/market/global-macro${qs}`, {
+      timeoutMs: 25000,
+    });
+  },
+
+  getFiiDii(refresh = false): Promise<FiiDiiResponse> {
+    const qs = refresh ? "?refresh=true" : "";
+    return apiFetch<FiiDiiResponse>(`/api/v1/market/fii-dii${qs}`, {
+      timeoutMs: 15000,
+    });
+  },
+
+  getMarketNews(q = "", limit = 18, refresh = false): Promise<MarketNewsResponse> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    params.set("limit", String(limit));
+    if (refresh) params.set("refresh", "true");
+    return apiFetch<MarketNewsResponse>(`/api/v1/market/news?${params.toString()}`, {
+      timeoutMs: 15000,
     });
   },
 };

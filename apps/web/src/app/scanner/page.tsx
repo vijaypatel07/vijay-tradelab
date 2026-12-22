@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, Bookmark, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
+import { CustomScreenBuilder } from "@/components/CustomScreenBuilder";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
@@ -240,6 +241,8 @@ export default function ScannerAlertsPage() {
 
       <ErrorBanner error={scanError} onRetry={runScan} />
       <ErrorBanner error={metaError} />
+
+      <CustomScreenBuilder hits={hits} />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* Main Technical Scanner */}

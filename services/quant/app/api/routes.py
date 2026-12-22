@@ -1585,3 +1585,31 @@ def export_account_data(
         "profile": profile,
         **bundle,
     }
+
+
+# ---------------------------------------------------------------------------
+# Free-Tier Market Intelligence (Global/Macro, FII/DII, Market News)
+# ---------------------------------------------------------------------------
+@router.get("/market/global-macro", tags=["Market Intelligence"])
+def market_global_macro(refresh: bool = False) -> dict[str, Any]:
+    from app.market_data.intelligence import get_global_macro
+
+    return get_global_macro(refresh=refresh)
+
+
+@router.get("/market/fii-dii", tags=["Market Intelligence"])
+def market_fii_dii(refresh: bool = False) -> dict[str, Any]:
+    from app.market_data.intelligence import get_fii_dii_flows
+
+    return get_fii_dii_flows(refresh=refresh)
+
+
+@router.get("/market/news", tags=["Market Intelligence"])
+def market_news(
+    q: str = "",
+    limit: int = Query(default=18, ge=1, le=50),
+    refresh: bool = False,
+) -> dict[str, Any]:
+    from app.market_data.intelligence import get_market_news
+
+    return get_market_news(query=q, limit=limit, refresh=refresh)

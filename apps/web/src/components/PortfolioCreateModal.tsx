@@ -15,7 +15,7 @@ export function PortfolioCreateModal({
   const { createPortfolio } = useWorkspace();
   const [name, setName] = useState("NSE Core Sandbox");
   const [market, setMarket] = useState<Exchange>("NSE");
-  const [initialCapital, setInitialCapital] = useState("100000");
+  const [initialCapital, setInitialCapital] = useState("500000");
   const [chargeProfile, setChargeProfile] = useState<ChargeProfile>("NSE_CNC");
   const [maxTradeRiskPct, setMaxTradeRiskPct] = useState("1.0");
   const [dailyLossLimitPct, setDailyLossLimitPct] = useState("3.0");

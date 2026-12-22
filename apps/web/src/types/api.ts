@@ -1376,3 +1376,63 @@ export interface Sp1ScreenerResponse {
   disclaimer: string;
   items: Sp1ScreenerHit[];
 }
+
+// --- Free-Tier Market Intelligence (Global/Macro, FII/DII, News) ---
+
+export interface GlobalMacroQuote {
+  group: "Americas" | "Europe" | "Asia" | "Macro" | string;
+  symbol: string;
+  name: string;
+  price: number | null;
+  prev_close: number | null;
+  change: number | null;
+  change_pct: number | null;
+  freshness: "DELAYED" | "UNAVAILABLE" | string;
+  source: string;
+  updated_at: string;
+}
+
+export interface GlobalMacroResponse {
+  generated_at: string;
+  freshness: string;
+  disclaimer: string;
+  groups: Record<string, GlobalMacroQuote[]>;
+  items: GlobalMacroQuote[];
+}
+
+export interface FiiDiiRow {
+  category: string;
+  date: string | null;
+  buy_value: number | null;
+  sell_value: number | null;
+  net_value: number | null;
+}
+
+export interface FiiDiiResponse {
+  status: "OK" | "UNAVAILABLE" | string;
+  freshness: "PROVISIONAL_EOD" | "UNAVAILABLE" | string;
+  source: string;
+  reporting_date: string | null;
+  fii: FiiDiiRow | null;
+  dii: FiiDiiRow | null;
+  raw: FiiDiiRow[];
+  note: string;
+  fetched_at: string;
+}
+
+export interface MarketNewsItem {
+  title: string;
+  publisher: string;
+  url: string;
+  published_at: string | null;
+  source: string;
+}
+
+export interface MarketNewsResponse {
+  status: "OK" | "EMPTY" | "UNAVAILABLE" | string;
+  query: string;
+  source: string;
+  fetched_at: string;
+  items: MarketNewsItem[];
+  note?: string;
+}
