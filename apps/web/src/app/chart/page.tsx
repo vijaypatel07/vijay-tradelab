@@ -7,6 +7,8 @@ import {
   BookmarkPlus,
   CandlestickChart,
   LineChart,
+  Maximize2,
+  Minimize2,
   Minus,
   RefreshCw,
   Trash2,
@@ -98,9 +100,15 @@ function DedicatedChartInner() {
   const [showSma50, setShowSma50] = useState(false);
   const [showSma200, setShowSma200] = useState(false);
   const [showBollinger, setShowBollinger] = useState(false);
+  const [showSupertrend, setShowSupertrend] = useState(false);
   const [showVolume, setShowVolume] = useState(true);
   const [showRsi, setShowRsi] = useState(true);
   const [showMacd, setShowMacd] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [drawPreset, setDrawPreset] = useState<{ label: string; color: string }>({
+    label: "S/R",
+    color: "#f59e0b",
+  });
 
   const [drawingLineMode, setDrawingLineMode] = useState(false);
   const [allHLines, setAllHLines] = useState<Record<string, HorizontalPriceLine[]>>({});
@@ -159,12 +167,56 @@ function DedicatedChartInner() {
     [allHLines, symbol]
   );
 
+  const adxSnapshot = useMemo(() => {
+    const bars = candles?.bars ?? [];
+    if (bars.length < 30) return null;
+    const period = 14;
+    const trs: number[] = [];
+    const plusDMs: number[] = [];
+    const minusDMs: number[] = [];
+    for (let i = 1; i < bars.length; i += 1) {
+      const h = toNum(bars[i].high);
+      const l = toNum(bars[i].low);
+      const pc = toNum(bars[i - 1].close);
+      const ph = toNum(bars[i - 1].high);
+      const pl = toNum(bars[i - 1].low);
+      trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      const upMove = h - ph;
+      const downMove = pl - l;
+      plusDMs.push(upMove > downMove && upMove > 0 ? upMove : 0);
+      minusDMs.push(downMove > upMove && downMove > 0 ? downMove : 0);
+    }
+    let trS = trs.slice(0, period).reduce((a, b) => a + b, 0);
+    let pS = plusDMs.slice(0, period).reduce((a, b) => a + b, 0);
+    let mS = minusDMs.slice(0, period).reduce((a, b) => a + b, 0);
+    const dxs: number[] = [];
+    let lastPlusDI = 0;
+    let lastMinusDI = 0;
+    for (let i = period; i < trs.length; i += 1) {
+      trS = trS - trS / period + trs[i];
+      pS = pS - pS / period + plusDMs[i];
+      mS = mS - mS / period + minusDMs[i];
+      const pDI = trS > 0 ? (100 * pS) / trS : 0;
+      const mDI = trS > 0 ? (100 * mS) / trS : 0;
+      lastPlusDI = pDI;
+      lastMinusDI = mDI;
+      const sum = pDI + mDI;
+      dxs.push(sum > 0 ? (100 * Math.abs(pDI - mDI)) / sum : 0);
+    }
+    if (dxs.length < period) return null;
+    let adx = dxs.slice(0, period).reduce((a, b) => a + b, 0) / period;
+    for (let i = period; i < dxs.length; i += 1) {
+      adx = (adx * (period - 1) + dxs[i]) / period;
+    }
+    return { adx, plusDI: lastPlusDI, minusDI: lastMinusDI };
+  }, [candles?.bars]);
+
   function handleAddHorizontalLine(price: number) {
     const line: HorizontalPriceLine = {
       id: `${Date.now()}`,
       price,
-      label: `S/R ₹${price.toFixed(0)}`,
-      color: "#f59e0b",
+      label: `${drawPreset.label} ₹${price.toFixed(0)}`,
+      color: drawPreset.color,
     };
     persistHLines({
       ...allHLines,
@@ -518,6 +570,7 @@ function DedicatedChartInner() {
               { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-700 dark:text-yellow-400" },
               { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-bear" },
               { label: "BB(20)", active: showBollinger, toggle: () => setShowBollinger((v) => !v), cls: "border-slate-400/40 bg-slate-400/15 text-ink-primary" },
+              { label: "Supertrend", active: showSupertrend, toggle: () => setShowSupertrend((v) => !v), cls: "border-teal-500/40 bg-teal-500/15 text-teal-600 dark:text-teal-300" },
               { label: "Volume", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-bull" },
               { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-300" },
               { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300" },
@@ -536,7 +589,45 @@ function DedicatedChartInner() {
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {adxSnapshot && (
+              <span
+                title="+DI vs -DI trend strength (Wilder ADX 14)"
+                className={cn(
+                  "rounded border px-2 py-0.5 font-mono text-[10px] font-bold",
+                  adxSnapshot.adx >= 25
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-bull"
+                    : adxSnapshot.adx >= 20
+                      ? "border-amber-500/40 bg-amber-500/10 text-warn"
+                      : "border-subtle bg-elevated text-ink-muted"
+                )}
+              >
+                ADX(14) {adxSnapshot.adx.toFixed(1)} ·{" "}
+                {adxSnapshot.plusDI >= adxSnapshot.minusDI ? "+DI" : "-DI"}
+              </span>
+            )}
+            <select
+              aria-label="Drawing line type"
+              value={drawPreset.label}
+              onChange={(e) => {
+                const map: Record<string, string> = {
+                  Support: "#22c55e",
+                  Resistance: "#ef4444",
+                  Entry: "#3b82f6",
+                  "Stop-Loss": "#f59e0b",
+                  "S/R": "#f59e0b",
+                };
+                const lbl = e.target.value;
+                setDrawPreset({ label: lbl, color: map[lbl] ?? "#f59e0b" });
+              }}
+              className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10.5px] text-ink-primary"
+            >
+              <option value="S/R">S/R</option>
+              <option value="Support">Support</option>
+              <option value="Resistance">Resistance</option>
+              <option value="Entry">Entry</option>
+              <option value="Stop-Loss">Stop-Loss</option>
+            </select>
             <button
               type="button"
               onClick={() => setDrawingLineMode((v) => !v)}
@@ -548,7 +639,15 @@ function DedicatedChartInner() {
               )}
             >
               <Minus className="h-3 w-3" />
-              {drawingLineMode ? "Click Price to Draw S/R" : "Draw S/R H-Line"}
+              {drawingLineMode ? `Click Price (${drawPreset.label})` : "Draw Line"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((f) => !f)}
+              title={isFullscreen ? "Exit full screen" : "Full screen chart"}
+              className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-ink-secondary hover:border-brand/50 hover:text-brand"
+            >
+              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             </button>
             {symbolHLines.length > 0 && (
               <button
@@ -562,6 +661,26 @@ function DedicatedChartInner() {
           </div>
         </div>
 
+        <div
+          className={cn(
+            isFullscreen &&
+              "fixed inset-0 z-50 flex flex-col bg-canvas p-4"
+          )}
+        >
+          {isFullscreen && (
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-mono text-sm font-extrabold text-ink-primary">
+                {symbol} · {timeframe} · Full Screen
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-3 py-1 text-xs font-bold text-ink-primary hover:border-brand/50"
+              >
+                <Minimize2 className="h-3.5 w-3.5" /> Exit
+              </button>
+            </div>
+          )}
         {candles && candles.bars.length > 0 ? (
           <PriceChart
             bars={candles.bars}
@@ -575,6 +694,7 @@ function DedicatedChartInner() {
             showSma50={showSma50}
             showSma200={showSma200}
             showBollinger={showBollinger}
+            showSupertrend={showSupertrend}
             showVolume={showVolume}
             showRsi={showRsi}
             showMacd={showMacd}
@@ -584,13 +704,14 @@ function DedicatedChartInner() {
             drawingLineMode={drawingLineMode}
             onAddHorizontalLine={handleAddHorizontalLine}
             onSelectTrade={setSelectedTradeMarker}
-            height={500}
+            height={isFullscreen ? 680 : 500}
           />
         ) : (
           <div className="flex h-[500px] items-center justify-center rounded-lg border border-dashed border-subtle text-xs text-ink-muted">
             {loading ? `Loading ${symbol} (${timeframe}) OHLCV chart...` : "No candle bars available."}
           </div>
         )}
+        </div>
 
         {selectedTradeMarker && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/40 bg-brand/10 px-3 py-2 text-xs">

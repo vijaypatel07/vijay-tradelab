@@ -75,6 +75,7 @@ interface NormalizedChartData {
   bbUpperSeries: LineData<UTCTimestamp>[];
   bbMiddleSeries: LineData<UTCTimestamp>[];
   bbLowerSeries: LineData<UTCTimestamp>[];
+  supertrendSeries: LineData<UTCTimestamp>[];
   rsiSeries: LineData<UTCTimestamp>[];
   macdSeries: LineData<UTCTimestamp>[];
   macdSigSeries: LineData<UTCTimestamp>[];
@@ -110,6 +111,7 @@ function buildChartData(
       bbUpper?: LineData<UTCTimestamp>;
       bbMiddle?: LineData<UTCTimestamp>;
       bbLower?: LineData<UTCTimestamp>;
+      supertrend?: LineData<UTCTimestamp>;
       rsi14?: LineData<UTCTimestamp>;
       macd?: LineData<UTCTimestamp>;
       macdSig?: LineData<UTCTimestamp>;
@@ -156,6 +158,7 @@ function buildChartData(
       bbUpper: makeLine(ind?.bb_upper),
       bbMiddle: makeLine(ind?.bb_middle),
       bbLower: makeLine(ind?.bb_lower),
+      supertrend: makeLine(ind?.supertrend),
       rsi14: makeLine(ind?.rsi14),
       macd: makeLine(ind?.macd),
       macdSig: makeLine(ind?.macd_signal),
@@ -187,6 +190,7 @@ function buildChartData(
   const bbUpperSeries: LineData<UTCTimestamp>[] = [];
   const bbMiddleSeries: LineData<UTCTimestamp>[] = [];
   const bbLowerSeries: LineData<UTCTimestamp>[] = [];
+  const supertrendSeries: LineData<UTCTimestamp>[] = [];
   const rsiSeries: LineData<UTCTimestamp>[] = [];
   const macdSeries: LineData<UTCTimestamp>[] = [];
   const macdSigSeries: LineData<UTCTimestamp>[] = [];
@@ -207,6 +211,7 @@ function buildChartData(
     if (item.bbUpper) bbUpperSeries.push(item.bbUpper);
     if (item.bbMiddle) bbMiddleSeries.push(item.bbMiddle);
     if (item.bbLower) bbLowerSeries.push(item.bbLower);
+    if (item.supertrend) supertrendSeries.push(item.supertrend);
     if (item.rsi14) rsiSeries.push(item.rsi14);
     if (item.macd) macdSeries.push(item.macd);
     if (item.macdSig) macdSigSeries.push(item.macdSig);
@@ -265,6 +270,7 @@ function buildChartData(
     bbUpperSeries,
     bbMiddleSeries,
     bbLowerSeries,
+    supertrendSeries,
     rsiSeries,
     macdSeries,
     macdSigSeries,
@@ -323,6 +329,7 @@ export function PriceChart({
   showSma50 = false,
   showSma200 = false,
   showBollinger = false,
+  showSupertrend = false,
   showVolume = true,
   showRsi = false,
   showMacd = false,
@@ -345,6 +352,7 @@ export function PriceChart({
   showSma50?: boolean;
   showSma200?: boolean;
   showBollinger?: boolean;
+  showSupertrend?: boolean;
   showVolume?: boolean;
   showRsi?: boolean;
   showMacd?: boolean;
@@ -565,6 +573,9 @@ export function PriceChart({
       addOverlay(true, normalized.bbUpperSeries, "rgba(148, 163, 184, 0.75)", "BB Upper", LineStyle.Dashed);
       addOverlay(true, normalized.bbMiddleSeries, "rgba(148, 163, 184, 0.45)", "BB Mid", LineStyle.Dotted);
       addOverlay(true, normalized.bbLowerSeries, "rgba(148, 163, 184, 0.75)", "BB Lower", LineStyle.Dashed);
+    }
+    if (showSupertrend && normalized.supertrendSeries.length > 0) {
+      addOverlay(true, normalized.supertrendSeries, "#14b8a6", "Supertrend", LineStyle.Solid);
     }
 
     chart.timeScale().fitContent();
@@ -798,6 +809,7 @@ export function PriceChart({
     showSma50,
     showSma200,
     showBollinger,
+    showSupertrend,
     showVolume,
     showRsi,
     showMacd,
