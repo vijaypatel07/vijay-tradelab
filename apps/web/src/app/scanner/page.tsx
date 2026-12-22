@@ -394,7 +394,7 @@ export default function ScannerAlertsPage() {
                 type="button"
                 onClick={() => void runScan()}
                 disabled={scanning}
-                className="inline-flex items-center gap-1.5 rounded bg-brand px-3.5 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-brand px-3.5 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 <RefreshCw className={cn("h-3.5 w-3.5", scanning && "animate-spin")} />
                 {scanning ? "Scanning NSE..." : "Run Scanner"}
@@ -571,7 +571,7 @@ export default function ScannerAlertsPage() {
                   <button
                     type="submit"
                     disabled={savingMeta}
-                    className="rounded bg-brand px-2.5 py-1 font-semibold text-slate-950"
+                    className="rounded bg-brand px-2.5 py-1 font-semibold text-white"
                   >
                     Add
                   </button>
@@ -697,7 +697,7 @@ export default function ScannerAlertsPage() {
                 <button
                   type="submit"
                   disabled={savingMeta}
-                  className="rounded bg-brand px-3 py-1.5 font-semibold text-slate-950"
+                  className="rounded bg-brand px-3 py-1.5 font-semibold text-white"
                 >
                   Set Alert
                 </button>

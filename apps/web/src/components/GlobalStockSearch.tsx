@@ -397,7 +397,7 @@ export function GlobalStockSearch({
                     className={cn(
                       "rounded px-1.5 py-0.5 font-semibold transition",
                       exchangeFilter === ex
-                        ? "bg-brand text-slate-950"
+                        ? "bg-brand text-white"
                         : "text-ink-muted hover:text-ink-primary"
                     )}
                   >
@@ -517,13 +517,13 @@ export function GlobalStockSearch({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Search NSE/BSE stocks or indices"
-          className="flex h-8 w-[min(42vw,16rem)] shrink-0 items-center justify-between gap-2 rounded-md border border-subtle bg-elevated px-2.5 text-xs text-ink-muted transition hover:border-brand/50 hover:text-ink-primary sm:w-56 lg:w-64"
+          className="flex h-9 w-[min(42vw,15rem)] shrink-0 items-center justify-between gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 text-xs text-[#D5E1F5] transition hover:border-white/30 hover:bg-white/15 hover:text-white sm:w-52 lg:w-60"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
+            <Search className="h-3.5 w-3.5 shrink-0 text-gold" />
             <span className="truncate">Search NSE / BSE...</span>
           </span>
-          <kbd className="hidden shrink-0 rounded border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-ink-muted sm:inline-block">
+          <kbd className="hidden shrink-0 rounded border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-[#D5E1F5] sm:inline-block">
             Ctrl K
           </kbd>
         </button>

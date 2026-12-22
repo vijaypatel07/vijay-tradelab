@@ -717,7 +717,7 @@ export default function BacktestLabPage() {
               <button
                 type="submit"
                 disabled={running}
-                className="flex flex-1 items-center justify-center gap-2 rounded-md bg-brand py-2 font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+                className="flex flex-1 items-center justify-center gap-2 rounded-md bg-brand py-2 font-bold text-white transition hover:opacity-90 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" />
                 {running ? "Running Historical Simulation..." : "Run Backtest"}
@@ -1054,7 +1054,7 @@ export default function BacktestLabPage() {
                           className={cn(
                             "rounded px-2 py-0.5 font-medium",
                             tradeSplitFilter === sp
-                              ? "bg-brand text-slate-950"
+                              ? "bg-brand text-white"
                               : "text-ink-secondary"
                           )}
                         >

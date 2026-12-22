@@ -414,7 +414,7 @@ export default function JournalPlaybookPage() {
               className={cn(
                 "flex items-center gap-1.5 rounded px-3 py-1 font-medium",
                 tab === "JOURNAL"
-                  ? "bg-brand text-slate-950"
+                  ? "bg-brand text-white"
                   : "text-ink-secondary hover:text-ink-primary"
               )}
             >
@@ -427,7 +427,7 @@ export default function JournalPlaybookPage() {
               className={cn(
                 "flex items-center gap-1.5 rounded px-3 py-1 font-medium",
                 tab === "PLAYBOOK"
-                  ? "bg-brand text-slate-950"
+                  ? "bg-brand text-white"
                   : "text-ink-secondary hover:text-ink-primary"
               )}
             >
@@ -550,7 +550,7 @@ export default function JournalPlaybookPage() {
                   className={cn(
                     "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium",
                     journalView === "LIST"
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-secondary hover:text-ink-primary"
                   )}
                 >
@@ -563,7 +563,7 @@ export default function JournalPlaybookPage() {
                   className={cn(
                     "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium",
                     journalView === "CALENDAR"
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-secondary hover:text-ink-primary"
                   )}
                 >
@@ -582,7 +582,7 @@ export default function JournalPlaybookPage() {
               <button
                 type="button"
                 onClick={() => setNewEntryOpen(true)}
-                className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90"
+                className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-white hover:opacity-90"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Log Entry
@@ -959,7 +959,7 @@ export default function JournalPlaybookPage() {
               <button
                 type="submit"
                 disabled={creatingStrat}
-                className="w-full rounded bg-brand py-2 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="w-full rounded bg-brand py-2 font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 {creatingStrat ? "Saving Playbook..." : "Save Playbook"}
               </button>
@@ -1370,7 +1370,7 @@ export default function JournalPlaybookPage() {
                 <button
                   type="submit"
                   disabled={savingDrawer}
-                  className="rounded bg-brand px-4 py-1.5 font-semibold text-slate-950 disabled:opacity-50"
+                  className="rounded bg-brand px-4 py-1.5 font-semibold text-white disabled:opacity-50"
                 >
                   {savingDrawer ? "Saving..." : "Save Reflection"}
                 </button>
@@ -1559,7 +1559,7 @@ export default function JournalPlaybookPage() {
                 <button
                   type="submit"
                   disabled={creatingEntry}
-                  className="rounded bg-brand px-4 py-1.5 font-semibold text-slate-950"
+                  className="rounded bg-brand px-4 py-1.5 font-semibold text-white"
                 >
                   {creatingEntry ? "Saving..." : "Log Entry"}
                 </button>

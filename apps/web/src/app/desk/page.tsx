@@ -798,7 +798,7 @@ function TradeDeskInner() {
             className={cn(
               "rounded-md border py-2 font-bold tracking-wide transition",
               side === "BUY"
-                ? "border-emerald-500 bg-emerald-500 text-slate-950 shadow-sm"
+                ? "border-emerald-500 bg-emerald-500 text-white shadow-sm"
                 : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
             )}
           >
@@ -1357,7 +1357,7 @@ function TradeDeskInner() {
           className={cn(
             "w-full rounded-md py-2.5 text-xs font-bold tracking-wide transition disabled:opacity-50",
             side === "BUY"
-              ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+              ? "bg-emerald-500 text-white hover:bg-emerald-400"
               : "bg-rose-500 text-white hover:bg-rose-400"
           )}
         >
@@ -1490,7 +1490,7 @@ function TradeDeskInner() {
                 <button
                   type="button"
                   onClick={() => openChartAction("BUY")}
-                  className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+                  className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-400"
                 >
                   BUY
                 </button>
@@ -1585,7 +1585,7 @@ function TradeDeskInner() {
                     className={cn(
                       "rounded px-2 py-0.5 font-mono font-semibold transition",
                       activeRange === preset.id
-                        ? "bg-brand text-slate-950"
+                        ? "bg-brand text-white"
                         : "text-ink-secondary hover:text-ink-primary"
                     )}
                   >
@@ -1620,7 +1620,7 @@ function TradeDeskInner() {
                   className={cn(
                     "rounded px-1.5 py-0.5",
                     chartType === "candlestick"
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-muted hover:text-ink-primary"
                   )}
                 >
@@ -1633,7 +1633,7 @@ function TradeDeskInner() {
                   className={cn(
                     "rounded px-1.5 py-0.5",
                     chartType === "line"
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-muted hover:text-ink-primary"
                   )}
                 >
@@ -1646,7 +1646,7 @@ function TradeDeskInner() {
                   className={cn(
                     "rounded px-1.5 py-0.5",
                     chartType === "area"
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-muted hover:text-ink-primary"
                   )}
                 >

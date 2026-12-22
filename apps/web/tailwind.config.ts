@@ -11,8 +11,27 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "-apple-system", "sans-serif"],
-        mono: ["var(--font-jetbrains-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
+        sans: [
+          "var(--font-jakarta)",
+          "Plus Jakarta Sans",
+          "Segoe UI",
+          "system-ui",
+          "-apple-system",
+          "sans-serif",
+        ],
+        mono: [
+          "var(--font-jetbrains-mono)",
+          "JetBrains Mono",
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
+        serif: [
+          "var(--font-instrument-serif)",
+          "Instrument Serif",
+          "Georgia",
+          "serif",
+        ],
       },
       colors: {
         canvas: "var(--bg-canvas)",
@@ -28,6 +47,8 @@ const config: Config = {
         bear: "var(--accent-bear)",
         brand: "var(--accent-brand)",
         warn: "var(--accent-warn)",
+        navy: "var(--accent-navy)",
+        gold: "var(--accent-gold)",
       },
       boxShadow: {
         terminal: "var(--panel-shadow)",

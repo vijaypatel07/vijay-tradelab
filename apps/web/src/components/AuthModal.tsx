@@ -235,7 +235,7 @@ export function AuthModal({
             className={cn(
               "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-semibold transition",
               mode === "REGISTER"
-                ? "bg-brand text-slate-950"
+                ? "bg-brand text-white"
                 : "text-ink-secondary hover:text-ink-primary"
             )}
           >
@@ -252,7 +252,7 @@ export function AuthModal({
             className={cn(
               "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-semibold transition",
               mode === "SIGNIN"
-                ? "bg-brand text-slate-950"
+                ? "bg-brand text-white"
                 : "text-ink-secondary hover:text-ink-primary"
             )}
           >
@@ -304,7 +304,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-md bg-brand py-2 font-semibold text-slate-950 disabled:opacity-50"
+              className="w-full rounded-md bg-brand py-2 font-semibold text-white disabled:opacity-50"
             >
               {busy
                 ? "Please wait..."
@@ -446,7 +446,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-md bg-brand py-2 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="w-full rounded-md bg-brand py-2 font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
               {busy ? "Creating Account..." : "Create Account & Enter Terminal"}
             </button>
@@ -519,7 +519,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-md bg-brand py-2 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="w-full rounded-md bg-brand py-2 font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 {busy ? "Signing In..." : "Sign In to Account"}
               </button>

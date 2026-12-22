@@ -310,7 +310,10 @@ export function Sp1ScreenerPanel() {
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-brand" />
-              <h1 className="text-base font-bold text-ink-primary">
+              <span className="ph-kicker">Swing &amp; Positional · NSE</span>
+            </div>
+            <div className="mt-1">
+              <h1 className="text-lg font-extrabold tracking-tight text-ink-primary">
                 S&amp;P1 · AI Stock Analyst Screener
               </h1>
             </div>
@@ -322,7 +325,7 @@ export function Sp1ScreenerPanel() {
           <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px] font-semibold">
             <Link
               href={`/sp1${selectedSymbol ? `?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}` : ""}`}
-              className="rounded bg-brand px-2.5 py-1 text-slate-950"
+              className="rounded bg-brand px-2.5 py-1 text-white"
             >
               S&amp;P1
             </Link>
@@ -381,7 +384,7 @@ export function Sp1ScreenerPanel() {
                     className={cn(
                       "rounded px-3 py-1 transition",
                       mode === val
-                        ? "bg-brand text-slate-950"
+                        ? "bg-brand text-white"
                         : "text-ink-secondary hover:text-ink-primary"
                     )}
                   >
@@ -438,7 +441,7 @@ export function Sp1ScreenerPanel() {
               <button
                 type="button"
                 onClick={() => void runScreener()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+                className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#175BB5]"
               >
                 {hasScanned ? (
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -861,7 +864,7 @@ export function Sp1ScreenerPanel() {
                 </Link>
                 <Link
                   href={`/desk?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}&side=BUY`}
-                  className="rounded bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400"
+                  className="rounded bg-brand px-3 py-1 font-bold text-white hover:bg-[#175BB5]"
                 >
                   BUY on Desk
                 </Link>

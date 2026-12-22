@@ -344,7 +344,7 @@ function DedicatedChartInner() {
             <div className="flex items-center gap-1.5">
               <Link
                 href={`/desk?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&side=BUY`}
-                className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400"
               >
                 BUY
               </Link>
@@ -438,7 +438,7 @@ function DedicatedChartInner() {
                   className={cn(
                     "rounded px-2.5 py-0.5 font-mono font-semibold transition",
                     activeRange === p.id
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-secondary hover:text-ink-primary"
                   )}
                 >
@@ -474,7 +474,7 @@ function DedicatedChartInner() {
                 onClick={() => setChartType("candlestick")}
                 className={cn(
                   "rounded px-2 py-1",
-                  chartType === "candlestick" ? "bg-brand text-slate-950" : "text-ink-muted"
+                  chartType === "candlestick" ? "bg-brand text-white" : "text-ink-muted"
                 )}
                 title="Candlestick"
               >
@@ -485,7 +485,7 @@ function DedicatedChartInner() {
                 onClick={() => setChartType("line")}
                 className={cn(
                   "rounded px-2 py-1",
-                  chartType === "line" ? "bg-brand text-slate-950" : "text-ink-muted"
+                  chartType === "line" ? "bg-brand text-white" : "text-ink-muted"
                 )}
                 title="Line"
               >
@@ -496,7 +496,7 @@ function DedicatedChartInner() {
                 onClick={() => setChartType("area")}
                 className={cn(
                   "rounded px-2 py-1",
-                  chartType === "area" ? "bg-brand text-slate-950" : "text-ink-muted"
+                  chartType === "area" ? "bg-brand text-white" : "text-ink-muted"
                 )}
                 title="Area"
               >
@@ -645,7 +645,7 @@ function DedicatedChartInner() {
               className={cn(
                 "rounded-md px-3 py-1 transition",
                 activeStrategy === "sp1"
-                  ? "bg-brand text-slate-950 shadow-sm"
+                  ? "bg-brand text-white shadow-sm"
                   : "text-ink-secondary hover:text-ink-primary"
               )}
             >
@@ -657,7 +657,7 @@ function DedicatedChartInner() {
               className={cn(
                 "rounded-md px-3 py-1 transition",
                 activeStrategy === "sp2"
-                  ? "bg-brand text-slate-950 shadow-sm"
+                  ? "bg-brand text-white shadow-sm"
                   : "text-ink-secondary hover:text-ink-primary"
               )}
             >

@@ -256,7 +256,7 @@ export function PortfolioCreateModal({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded bg-brand px-4 py-1.5 font-semibold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+              className="rounded bg-brand px-4 py-1.5 font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
             >
               {submitting ? "Creating..." : "Create Portfolio"}
             </button>

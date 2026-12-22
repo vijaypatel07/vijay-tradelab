@@ -219,7 +219,7 @@ export default function WatchlistPage() {
             <button
               type="submit"
               disabled={busy || !newWlName.trim()}
-              className="inline-flex h-8 items-center gap-1 rounded bg-brand px-3 text-xs font-semibold text-slate-950 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               Create List
@@ -243,7 +243,7 @@ export default function WatchlistPage() {
                 />
                 <button
                   type="submit"
-                  className="inline-flex h-8 items-center rounded bg-emerald-500 px-2.5 text-xs font-semibold text-slate-950"
+                  className="inline-flex h-8 items-center rounded bg-emerald-500 px-2.5 text-xs font-semibold text-white"
                 >
                   <Check className="h-3.5 w-3.5" />
                 </button>

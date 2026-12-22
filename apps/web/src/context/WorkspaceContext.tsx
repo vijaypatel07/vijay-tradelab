@@ -38,7 +38,7 @@ import type {
   UserProfileSettingsResponse,
 } from "@/types/api";
 
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "dark" | "light" | "amoled";
 export type AccountSessionKind = "SUPABASE" | "LOCAL_ACCOUNT" | "LOCAL_SANDBOX";
 
 interface WorkspaceContextValue {
@@ -96,6 +96,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefi
 
 const ACTIVE_PORTFOLIO_PREFIX = "nse_quantlab_active_portfolio_";
 const THEME_STORAGE_KEY = "nse_quantlab_theme";
+const AMOLED_STORAGE_KEY = "nse_quantlab_amoled";
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [preferences, setPreferences] = useState<UserPreferences>(
@@ -106,6 +107,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [prefsSavedAt, setPrefsSavedAt] = useState<string | null>(null);
   const [prefsError, setPrefsError] = useState<string | null>(null);
 
+  const [amoledEnabled, setAmoledEnabled] = useState<boolean>(false);
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
   const [activePortfolioId, setActivePortfolioIdState] = useState<string>("");
   const [portfoliosLoading, setPortfoliosLoading] = useState<boolean>(true);
@@ -145,11 +147,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const applyThemeClass = useCallback((next: ThemeMode) => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      window.localStorage.setItem(AMOLED_STORAGE_KEY, next === "amoled" ? "1" : "0");
     }
     if (typeof document === "undefined") return;
     const html = document.documentElement;
-    html.classList.remove("dark", "light");
-    html.classList.add(next);
+    html.classList.remove("dark", "light", "amoled");
+    if (next === "amoled") {
+      // Keep Tailwind `dark:` variants active alongside pure-black AMOLED variables.
+      html.classList.add("dark", "amoled");
+    } else {
+      html.classList.add(next);
+    }
   }, []);
 
   const refreshLocalAccounts = useCallback(async () => {
@@ -188,7 +196,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const normalized = normalizeUserPreferences(fetched.preferences);
       setProfile({ ...fetched, preferences: normalized });
       setPreferences(normalized);
-      applyThemeClass(normalized.theme);
+      const savedAmoled =
+        typeof window !== "undefined" &&
+        window.localStorage.getItem(AMOLED_STORAGE_KEY) === "1";
+      applyThemeClass(savedAmoled && normalized.theme === "dark" ? "amoled" : normalized.theme);
       if (fetched.email) {
         setUserEmail(fetched.email);
       }
@@ -312,7 +323,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...patch,
       });
       setPreferences(next);
-      if (patch.theme) {
+      if (patch.theme && !amoledEnabled) {
         applyThemeClass(next.theme);
       }
       if (options?.displayName && profileRef.current) {
@@ -339,14 +350,29 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback(
     (nextTheme: ThemeMode) => {
-      void updatePreferences({ theme: nextTheme });
+      const isAmoled = nextTheme === "amoled";
+      setAmoledEnabled(isAmoled);
+      applyThemeClass(nextTheme);
+      const backendTheme: "light" | "dark" = nextTheme === "light" ? "light" : "dark";
+      // Persist backend light/dark without clobbering local AMOLED class
+      setPreferences((prev) => normalizeUserPreferences({ ...prev, theme: backendTheme }));
+      void persistToAccount(
+        normalizeUserPreferences({ ...prefsRef.current, theme: backendTheme })
+      );
     },
-    [updatePreferences]
+    [applyThemeClass, persistToAccount]
   );
 
   const toggleTheme = useCallback(() => {
-    setTheme(prefsRef.current.theme === "dark" ? "light" : "dark");
-  }, [setTheme]);
+    const current: ThemeMode = amoledEnabled
+      ? "amoled"
+      : prefsRef.current.theme === "dark"
+        ? "dark"
+        : "light";
+    const next: ThemeMode =
+      current === "light" ? "dark" : current === "dark" ? "amoled" : "light";
+    setTheme(next);
+  }, [amoledEnabled, setTheme]);
 
   const setExplainMode = useCallback(
     (enabled: boolean) => {
@@ -494,10 +520,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setDevUserId(getLocalDevUserId());
       setHasLocalToken(Boolean(getLocalAccountToken()));
       const cachedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (cachedTheme === "light" || cachedTheme === "dark") {
+      if (cachedTheme === "amoled") {
+        setAmoledEnabled(true);
+        setPreferences((prev) => ({ ...prev, theme: "dark" }));
+        applyThemeClass("amoled");
+      } else if (cachedTheme === "light" || cachedTheme === "dark") {
+        setAmoledEnabled(false);
         setPreferences((prev) => ({ ...prev, theme: cachedTheme }));
         applyThemeClass(cachedTheme);
       } else {
+        setAmoledEnabled(false);
         applyThemeClass("light");
       }
     } else {
@@ -601,9 +633,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [portfolios, activePortfolioId]
   );
 
+  const activeTheme: ThemeMode = amoledEnabled
+    ? "amoled"
+    : preferences.theme === "dark"
+      ? "dark"
+      : "light";
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
-      theme: preferences.theme,
+      theme: activeTheme,
       toggleTheme,
       setTheme,
       explainMode: preferences.beginner_explain_mode,
@@ -650,6 +688,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       refreshAlerts,
     }),
     [
+      activeTheme,
       preferences,
       toggleTheme,
       setTheme,

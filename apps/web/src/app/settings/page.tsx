@@ -346,7 +346,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
             >
               <UserPlus className="h-3.5 w-3.5" />
               Create New Account / Switch User
@@ -467,7 +467,7 @@ export default function SettingsPage() {
                 type="button"
                 disabled={authBusy}
                 onClick={() => void handleSupabaseAuth("SIGNIN")}
-                className="rounded bg-brand px-4 py-1.5 font-semibold text-slate-950 disabled:opacity-50"
+                className="rounded bg-brand px-4 py-1.5 font-semibold text-white disabled:opacity-50"
               >
                 Sign In
               </button>
@@ -682,7 +682,7 @@ export default function SettingsPage() {
                 <span className="inline-flex items-center gap-1">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90"
+                    className="inline-flex items-center gap-1 rounded bg-brand px-3 py-1.5 font-semibold text-white hover:opacity-90"
                   >
                     <Save className="h-3.5 w-3.5" />
                     Save
@@ -880,7 +880,7 @@ export default function SettingsPage() {
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded bg-brand px-2.5 py-1 font-semibold text-slate-950"
+                  className="inline-flex items-center gap-1 rounded bg-brand px-2.5 py-1 font-semibold text-white"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Pin
@@ -1161,7 +1161,7 @@ export default function SettingsPage() {
                   className={cn(
                     "rounded px-2.5 py-1 font-medium",
                     guideTab === key
-                      ? "bg-brand text-slate-950"
+                      ? "bg-brand text-white"
                       : "text-ink-secondary"
                   )}
                 >

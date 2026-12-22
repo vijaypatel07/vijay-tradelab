@@ -232,7 +232,7 @@ export default function MyHoldingsPage() {
           </button>
           <Link
             href="/desk"
-            className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             Buy New Stock
@@ -415,7 +415,7 @@ export default function MyHoldingsPage() {
                     className={cn(
                       "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition",
                       viewMode === "table"
-                        ? "bg-brand text-slate-950"
+                        ? "bg-brand text-white"
                         : "text-ink-secondary hover:text-ink-primary"
                     )}
                   >
@@ -428,7 +428,7 @@ export default function MyHoldingsPage() {
                     className={cn(
                       "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition",
                       viewMode === "cards"
-                        ? "bg-brand text-slate-950"
+                        ? "bg-brand text-white"
                         : "text-ink-secondary hover:text-ink-primary"
                     )}
                   >

@@ -199,7 +199,7 @@ export function AddMoneyModal({ open, onClose, onSuccess }: AddMoneyModalProps) 
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Add {Number(amountInput) > 0 ? formatCompactINR(Number(amountInput)) : "Money"}

@@ -45,16 +45,17 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
 
   return (
     <div className="space-y-3">
-      <div className="panel p-3.5">
+      <div className="ph-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <span className="ph-kicker">Swing &amp; Positional · NSE</span>
+            <div className="mt-1 flex items-center gap-2">
               {isSp1 ? (
                 <Sparkles className="h-4 w-4 text-brand" />
               ) : (
                 <ShieldCheck className="h-4 w-4 text-brand" />
               )}
-              <h1 className="text-base font-bold text-ink-primary">
+              <h1 className="text-lg font-extrabold tracking-tight text-ink-primary">
                 {isSp1
                   ? "S&P1 — AI Stock Analyst (Swing & Positional)"
                   : "S&P2 — Swing & Positional Signals"}
@@ -109,7 +110,7 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
                 className={cn(
                   "rounded px-2.5 py-1 transition",
                   isSp1
-                    ? "bg-brand text-slate-950"
+                    ? "bg-brand text-white"
                     : "text-ink-secondary hover:text-ink-primary"
                 )}
               >
@@ -120,7 +121,7 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
                 className={cn(
                   "rounded px-2.5 py-1 transition",
                   !isSp1
-                    ? "bg-brand text-slate-950"
+                    ? "bg-brand text-white"
                     : "text-ink-secondary hover:text-ink-primary"
                 )}
               >

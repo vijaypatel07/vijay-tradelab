@@ -4,47 +4,63 @@
 
 :root,
 html.light {
-  --font-inter: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-jakarta: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-jetbrains-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-instrument-serif: "Instrument Serif", Georgia, serif;
   color-scheme: light;
-  --bg-canvas: #f8fafc;
+  --bg-canvas: #f5f7fb;
   --bg-surface: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --accent-bull: #059669;
-  --accent-bear: #e11d48;
-  --accent-brand: #059669;
-  --accent-warn: #d97706;
-  --panel-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
-  --modal-backdrop: rgba(15, 23, 42, 0.55);
+  --bg-elevated: #f8fafd;
+  --border-subtle: #e3e8f2;
+  --text-primary: #0a1f44;
+  --text-secondary: #42526e;
+  --text-muted: #55637d;
+  --accent-bull: #15803d;
+  --accent-bear: #c81e1e;
+  --accent-brand: #1e6fd9;
+  --accent-warn: #b45309;
+  --accent-navy: #0a1f44;
+  --accent-gold: #ffc95c;
+  --panel-shadow: 0 1px 2px 0 rgba(10, 31, 68, 0.04);
+  --modal-backdrop: rgba(10, 31, 68, 0.55);
 }
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #020617;
-  --bg-surface: #0f172a;
-  --bg-elevated: #1e293b;
-  --border-subtle: #1e293b;
+  --bg-canvas: #071226;
+  --bg-surface: #0c1b37;
+  --bg-elevated: #12264a;
+  --border-subtle: #1e3358;
   --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent-bull: #4ade9b;
+  --accent-bear: #ff9aa5;
+  --accent-brand: #4c9bff;
+  --accent-warn: #fbbf24;
+  --accent-navy: #081733;
+  --accent-gold: #ffc95c;
+  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+  --modal-backdrop: rgba(4, 14, 38, 0.72);
+}
+
+html.amoled {
+  color-scheme: dark;
+  --bg-canvas: #000000;
+  --bg-surface: #0c0d10;
+  --bg-elevated: #14161c;
+  --border-subtle: #232732;
+  --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
   --accent-bull: #34d399;
   --accent-bear: #fb7185;
-  --accent-brand: #10b981;
+  --accent-brand: #60a5fa;
   --accent-warn: #fbbf24;
-  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --modal-backdrop: rgba(2, 6, 23, 0.7);
-}
-
-.card-hover {
-  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
-}
-
-.card-hover:hover {
-  transform: translateY(-2px);
+  --accent-navy: #050608;
+  --accent-gold: #ffc95c;
+  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.65);
+  --modal-backdrop: rgba(0, 0, 0, 0.82);
 }
 
 @layer base {
@@ -57,8 +73,8 @@ html.dark {
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+    font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -79,7 +95,7 @@ html.dark {
   font-variant-numeric: tabular-nums;
 }
 
-/* Modern dashboard card surface (Slate + Emerald theme) */
+/* Card surface */
 .panel {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -91,7 +107,22 @@ html.dark {
 .panel-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: 0.85rem;
+}
+
+/* Phoenix-style card */
+.ph-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+  padding: 1.15rem 1.3rem;
+  box-shadow: var(--panel-shadow);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.ph-card-hover:hover {
+  border-color: color-mix(in srgb, var(--accent-brand) 45%, var(--border-subtle));
+  box-shadow: 0 10px 28px rgba(10, 31, 68, 0.09);
 }
 
 .card-hover {
@@ -100,6 +131,25 @@ html.dark {
 
 .card-hover:hover {
   transform: translateY(-2px);
+}
+
+.ph-hero {
+  background:
+    radial-gradient(60% 90% at 88% 0, rgba(27, 143, 224, 0.85) 0, transparent 70%),
+    radial-gradient(45% 80% at 60% 110%, rgba(14, 154, 167, 0.75) 0, transparent 70%),
+    linear-gradient(120deg, #0a1f44, #123c86 60%, #1650b5);
+}
+
+.ph-join-band {
+  background: linear-gradient(110deg, #0a1f44, #1650b5 70%, #0e7490);
+}
+
+.ph-kicker {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .range-track {
@@ -129,7 +179,7 @@ html.dark {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-brand) 25%, transparent);
 }
 
-/* Subtle dashboard scrollbars */
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -157,10 +207,160 @@ html.dark {
     color: #000000 !important;
   }
   .panel,
-  .panel-elevated {
+  .panel-elevated,
+  .ph-card {
     border-color: #cbd5e1 !important;
     background: #ffffff !important;
     box-shadow: none !important;
     break-inside: avoid;
+  }
+}
+
+/* =====================================================================
+ * Pure-CSS motion & micro-interactions (stock-only Swing & Positional)
+ * ===================================================================== */
+
+@keyframes vtl-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vtl-enter {
+  animation: vtl-card-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--d, 0) * 40ms);
+}
+
+@keyframes vtl-live-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+  }
+}
+
+.vtl-pulse {
+  animation: vtl-live-pulse 2s ease-out infinite;
+}
+
+@keyframes vtl-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.vtl-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: vtl-marquee 38s linear infinite;
+  will-change: transform;
+}
+
+.vtl-marquee-wrap:hover .vtl-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes vtl-needle-sweep {
+  0% {
+    transform: rotate(-90deg);
+  }
+  72% {
+    transform: rotate(calc(var(--needle-deg, 0deg) + 5deg));
+  }
+  100% {
+    transform: rotate(var(--needle-deg, 0deg));
+  }
+}
+
+.vtl-needle {
+  transform-origin: 100px 96px;
+  transform: rotate(var(--needle-deg, 0deg));
+  animation: vtl-needle-sweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes vtl-progress-indeterminate {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(40%) scaleX(0.55);
+  }
+  100% {
+    transform: translateX(220%) scaleX(0.35);
+  }
+}
+
+.vtl-progress-bar {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.vtl-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), var(--accent-brand), transparent);
+  animation: vtl-progress-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes vtl-drawer-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.vtl-drawer-panel {
+  animation: vtl-drawer-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.vtl-stories-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(270px, 1fr);
+  gap: 0.9rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding-bottom: 0.25rem;
+}
+
+.vtl-stories-track::-webkit-scrollbar {
+  display: none;
+}
+
+.vtl-story-card {
+  scroll-snap-align: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vtl-enter,
+  .vtl-pulse,
+  .vtl-marquee-track,
+  .vtl-needle,
+  .vtl-progress-bar::after,
+  .vtl-drawer-panel {
+    animation: none !important;
+    transition: none !important;
+  }
+  .vtl-needle {
+    transform: rotate(var(--needle-deg, 0deg));
   }
 }
