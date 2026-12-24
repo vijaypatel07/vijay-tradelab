@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LineChart, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { StockAIReport } from "@/components/StockAIReport";
+import { StockMetricsBadges } from "@/components/StockMetricsBadges";
 import { StockSignalCard } from "@/components/StockSignalCard";
 import { cn } from "@/lib/cn";
 import type { Exchange } from "@/types/api";
@@ -66,6 +67,9 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
                 ? "Multi-factor AI research report with swing & positional suggestions for the selected stock."
                 : "Deterministic rule-checklist engine with regime gate, trade plan, backtest stats & downgrade-only context."}
             </p>
+            <div className="mt-2">
+              <StockMetricsBadges symbol={symbol} />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -135,6 +139,12 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
             >
               <LineChart className="h-3.5 w-3.5" />
               Open Chart
+            </Link>
+            <Link
+              href={`/tools/position-size?symbol=${encodeURIComponent(symbol)}`}
+              className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 text-xs font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
+            >
+              Size Position
             </Link>
             <Link
               href={`/${otherVariant}?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}`}

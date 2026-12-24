@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { StockAIReport } from "@/components/StockAIReport";
+import { StockMetricsBadges } from "@/components/StockMetricsBadges";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatINR } from "@/lib/format";
@@ -844,6 +845,7 @@ export function Sp1ScreenerPanel() {
                     </span>
                   </>
                 )}
+                <StockMetricsBadges symbol={selectedSymbol} />
                 <span className="text-ink-muted">
                   Complete Live Stock Info &amp; S&amp;P1 Analysis
                 </span>
@@ -861,6 +863,12 @@ export function Sp1ScreenerPanel() {
                   className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
                 >
                   Check S&amp;P2
+                </Link>
+                <Link
+                  href={`/tools/position-size?symbol=${encodeURIComponent(selectedSymbol)}${selectedHit ? `&entry=${selectedHit.entry_high}&stop=${selectedHit.stop_loss}` : ""}`}
+                  className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
+                >
+                  Size Position
                 </Link>
                 <Link
                   href={`/desk?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}&side=BUY`}

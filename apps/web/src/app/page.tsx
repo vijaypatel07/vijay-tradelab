@@ -31,6 +31,7 @@ import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGaug
 import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
 import { MiniSparkline } from "@/components/MiniSparkline";
 import { MoneyFlowAndMovers } from "@/components/MoneyFlowAndMovers";
+import { MorningBriefCard } from "@/components/MorningBriefCard";
 import {
   PositionSizeCalculator,
   type PositionCalcPrefill,
@@ -450,6 +451,11 @@ export default function HomePage() {
             );
           })}
         </div>
+      </section>
+
+      {/* Morning Brief: Nifty regime, market health & screen counts */}
+      <section className="mx-auto max-w-[1280px]" aria-label="Morning Brief">
+        <MorningBriefCard compact />
       </section>
 
       {/* Row 3: 3 Free Highlight Banner Cards */}

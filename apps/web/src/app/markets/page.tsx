@@ -13,6 +13,7 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { GlobalStockSearch } from "@/components/GlobalStockSearch";
+import { MorningBriefCard } from "@/components/MorningBriefCard";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -166,6 +167,8 @@ export default function MarketsPage() {
       </div>
 
       <ErrorBanner error={error} onRetry={loadOverview} />
+
+      <MorningBriefCard compact />
 
       {loading && !overview ? (
         <div className="space-y-4">

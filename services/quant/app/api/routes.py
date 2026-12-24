@@ -36,12 +36,27 @@ from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
 from app.quant.scanner import scan_universe
+from app.quant.screens import (
+    compare_stocks,
+    get_morning_brief,
+    get_screen_result,
+    get_screens_overview,
+    get_stock_metrics,
+)
 from app.quant.sp1_screener import run_sp1_screener
 from app.schemas.analysis import (
     Sp1ScreenerRequest,
     Sp1ScreenerResponse,
+    Sp1UniverseId,
     StockAnalysisRequest,
     StockAnalysisResponse,
+)
+from app.schemas.screens import (
+    CompareResponse,
+    MorningBriefResponse,
+    ScreenResultResponse,
+    ScreensOverviewResponse,
+    StockMetricsResponse,
 )
 from app.schemas.backtest import (
     BacktestRunRequest,
@@ -1245,6 +1260,108 @@ def sp1_screener(
         offset=req.offset,
         batch_size=req.batch_size,
     )
+
+
+# ------------------------------------------------------------------
+# Daily Swing & Positional Screens (Tier 1: cached daily OHLCV only)
+# ------------------------------------------------------------------
+_SCREENS_TAG = "Swing & Positional Screens"
+
+
+@router.get(
+    "/screens",
+    response_model=ScreensOverviewResponse,
+    tags=[_SCREENS_TAG],
+    summary="All daily swing & positional screen counts",
+)
+def screens_overview(
+    request: Request,
+    universe: Sp1UniverseId = Query(default="nifty500"),
+) -> ScreensOverviewResponse:
+    rate_limiter.check(
+        f"screens:{get_client_ip(request)}", limit=120, window_seconds=60
+    )
+    return get_screens_overview(universe=universe)
+
+
+@router.get(
+    "/screens/brief",
+    response_model=MorningBriefResponse,
+    tags=[_SCREENS_TAG],
+    summary="Morning Brief: Nifty regime, market health and new screen entries",
+)
+def screens_morning_brief(
+    request: Request,
+    universe: Sp1UniverseId = Query(default="nifty500"),
+) -> MorningBriefResponse:
+    rate_limiter.check(
+        f"screens-brief:{get_client_ip(request)}", limit=120, window_seconds=60
+    )
+    return get_morning_brief(universe=universe)
+
+
+@router.get(
+    "/screens/{screen_id}",
+    response_model=ScreenResultResponse,
+    tags=[_SCREENS_TAG],
+    summary="One daily swing & positional screen",
+)
+def screen_detail(
+    screen_id: str,
+    request: Request,
+    universe: Sp1UniverseId = Query(default="nifty500"),
+    limit: int = Query(default=150, ge=1, le=500),
+) -> ScreenResultResponse:
+    rate_limiter.check(
+        f"screens-detail:{get_client_ip(request)}", limit=120, window_seconds=60
+    )
+    try:
+        return get_screen_result(screen_id, universe=universe, limit=limit)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown screen: {screen_id}",
+        ) from exc
+
+
+@router.get(
+    "/stocks/compare",
+    response_model=CompareResponse,
+    tags=[_SCREENS_TAG],
+    summary="Side-by-side comparison of up to 4 NSE stocks",
+)
+def stocks_compare(
+    request: Request,
+    symbols: str = Query(..., min_length=1, max_length=120),
+    universe: Sp1UniverseId = Query(default="nifty500"),
+) -> CompareResponse:
+    rate_limiter.check(
+        f"stocks-compare:{get_client_ip(request)}", limit=120, window_seconds=60
+    )
+    raw = [s for s in symbols.replace(" ", ",").split(",") if s.strip()][:4]
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide at least one symbol (comma separated, up to 4).",
+        )
+    return compare_stocks(raw, universe=universe)
+
+
+@router.get(
+    "/stocks/{symbol}/metrics",
+    response_model=StockMetricsResponse,
+    tags=[_SCREENS_TAG],
+    summary="Swing/positional metrics badges for one stock",
+)
+def stock_metrics(
+    symbol: str,
+    request: Request,
+    universe: Sp1UniverseId = Query(default="nifty500"),
+) -> StockMetricsResponse:
+    rate_limiter.check(
+        f"stock-metrics:{get_client_ip(request)}", limit=120, window_seconds=60
+    )
+    return get_stock_metrics(symbol, universe=universe)
 
 
 # ------------------------------------------------------------------

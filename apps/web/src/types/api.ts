@@ -1377,6 +1377,231 @@ export interface Sp1ScreenerResponse {
   items: Sp1ScreenerHit[];
 }
 
+// --- Daily Swing & Positional Screens (`app/schemas/screens.py`) ---
+
+export type ScreenId =
+  | "stage2"
+  | "swing_pullback"
+  | "breakout_55d"
+  | "vcp_base"
+  | "high_52w"
+  | "volume_shockers"
+  | "rs_leaders"
+  | "rsi_screen"
+  | "supertrend"
+  | "macd_cross"
+  | "ma_cross"
+  | "breakdown"
+  | "convergence";
+
+export interface ScreenStock {
+  symbol: string;
+  company_name: string;
+  industry: string;
+  cap_tier: string;
+  exchange: Exchange;
+  as_of_session?: string | null;
+  last_price: number;
+  day_change_pct?: number | null;
+  stage?: number | null;
+  stage_label: string;
+  stage2: boolean;
+  stage2_since?: string | null;
+  rs_rating?: number | null;
+  return_1m_pct?: number | null;
+  return_3m_pct?: number | null;
+  return_6m_pct?: number | null;
+  return_9m_pct?: number | null;
+  return_12m_pct?: number | null;
+  rsi14?: number | null;
+  rsi_state?: string | null;
+  ema20?: number | null;
+  ema50?: number | null;
+  ema200?: number | null;
+  dist_from_ema20_pct?: number | null;
+  dist_from_ema50_pct?: number | null;
+  atr_pct?: number | null;
+  adr20_pct?: number | null;
+  macd?: number | null;
+  macd_hist?: number | null;
+  macd_cross_recent: boolean;
+  supertrend_dir?: number | null;
+  supertrend_flip_recent: boolean;
+  ma_cross_signal?: string | null;
+  high52?: number | null;
+  low52?: number | null;
+  dist_from_52w_high_pct?: number | null;
+  dist_from_52w_low_pct?: number | null;
+  touched_52w_high: boolean;
+  closed_above_old_high: boolean;
+  near_52w_high: boolean;
+  rel_volume_50d?: number | null;
+  traded_value_cr?: number | null;
+  avg_turnover_20d_cr?: number | null;
+  vol_surge_2d: boolean;
+  volume_dryup: boolean;
+  breakout_55d: boolean;
+  breakout_high?: number | null;
+  breakout_above_pct?: number | null;
+  breakout_strong_volume: boolean;
+  swing_low_10d?: number | null;
+  vcp_contractions: number;
+  vcp_last_fall_pct?: number | null;
+  vcp_pivot?: number | null;
+  dist_from_pivot_pct?: number | null;
+  base_quality_score?: number | null;
+  failed_breakout: boolean;
+  matched_screens: ScreenId[];
+  screen_reason: string;
+}
+
+export interface ScreenMeta {
+  id: string;
+  title: string;
+  tagline: string;
+  description: string;
+  rules: string[];
+}
+
+export interface ScreenSummary extends ScreenMeta {
+  count: number;
+  top_symbols: string[];
+}
+
+export interface ScreensOverviewResponse {
+  as_of_session?: string | null;
+  universe: Sp1UniverseId;
+  universe_label: string;
+  universe_size: number;
+  scanned_count: number;
+  data_source: string;
+  cache_available: boolean;
+  note: string;
+  screens: ScreenSummary[];
+  disclaimer: string;
+}
+
+export interface ScreenResultResponse {
+  screen: ScreenMeta;
+  as_of_session?: string | null;
+  universe: Sp1UniverseId;
+  universe_label: string;
+  universe_size: number;
+  scanned_count: number;
+  match_count: number;
+  data_source: string;
+  cache_available: boolean;
+  note: string;
+  items: ScreenStock[];
+}
+
+export interface NiftyWeekPoint {
+  week_start: string;
+  open: number;
+  close: number;
+  change_pct: number;
+  up: boolean;
+}
+
+export interface SectorLeader {
+  industry: string;
+  count: number;
+  avg_change_1m_pct?: number | null;
+  stage2_count: number;
+  stage2_share_pct: number;
+}
+
+export interface MorningBriefResponse {
+  as_of_session?: string | null;
+  universe: Sp1UniverseId;
+  universe_label: string;
+  universe_size: number;
+  scanned_count: number;
+  cache_available: boolean;
+  data_source: string;
+  note: string;
+  nifty_close?: number | null;
+  nifty_change_pct?: number | null;
+  nifty_sma50?: number | null;
+  nifty_sma200?: number | null;
+  nifty_above_sma50?: boolean | null;
+  nifty_above_sma200?: boolean | null;
+  nifty_dist_from_52w_high_pct?: number | null;
+  regime_label: string;
+  regime_note: string;
+  pct_above_sma200: number;
+  pct_above_sma50: number;
+  stage2_count: number;
+  new_stage2_count: number;
+  breakouts_55d_count: number;
+  high_52w_count: number;
+  volume_shockers_count: number;
+  vcp_count: number;
+  swing_pullback_count: number;
+  rs_leaders_count: number;
+  new_stage2: ScreenStock[];
+  breakouts: ScreenStock[];
+  leading_sectors: SectorLeader[];
+  weekly_timeline: NiftyWeekPoint[];
+}
+
+export interface CompareStock {
+  symbol: string;
+  company_name: string;
+  industry: string;
+  cap_tier: string;
+  as_of_session?: string | null;
+  last_price?: number | null;
+  day_change_pct?: number | null;
+  return_1m_pct?: number | null;
+  return_3m_pct?: number | null;
+  return_6m_pct?: number | null;
+  return_12m_pct?: number | null;
+  rsi14?: number | null;
+  rs_rating?: number | null;
+  stage?: number | null;
+  stage_label: string;
+  dist_from_52w_high_pct?: number | null;
+  rel_volume_50d?: number | null;
+  atr_pct?: number | null;
+  matched_screens: ScreenId[];
+  sparkline: number[];
+}
+
+export interface CompareResponse {
+  as_of_session?: string | null;
+  scanned_count: number;
+  cache_available: boolean;
+  note: string;
+  benchmark_symbol: string;
+  benchmark_sparkline: number[];
+  benchmark_return_1y_pct?: number | null;
+  stocks: CompareStock[];
+}
+
+export interface StockMetricsResponse {
+  found: boolean;
+  symbol: string;
+  company_name: string;
+  industry: string;
+  cap_tier: string;
+  as_of_session?: string | null;
+  last_price?: number | null;
+  day_change_pct?: number | null;
+  rs_rating?: number | null;
+  stage?: number | null;
+  stage_label: string;
+  stage2_since?: string | null;
+  rsi14?: number | null;
+  vcp_contractions: number;
+  base_quality_score?: number | null;
+  dist_from_52w_high_pct?: number | null;
+  dist_from_pivot_pct?: number | null;
+  volume_dryup: boolean;
+  rel_volume_50d?: number | null;
+  matched_screens: ScreenId[];
+}
+
 // --- Free-Tier Market Intelligence (Global/Macro, FII/DII, News) ---
 
 export interface GlobalMacroQuote {

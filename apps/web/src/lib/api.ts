@@ -16,6 +16,7 @@ import type {
   BacktestRunRequest,
   BacktestRunResult,
   CandleSeriesResponse,
+  CompareResponse,
   Exchange,
   FiiDiiResponse,
   ForgotPasswordRequest,
@@ -31,6 +32,7 @@ import type {
   MarketDepthResponse,
   MarketOverviewResponse,
   MarketStatusInfo,
+  MorningBriefResponse,
   OrderModifyRequest,
   OrderPlaceRequest,
   OrderPreviewRequest,
@@ -51,12 +53,16 @@ import type {
   ResetPasswordRequest,
   ScannerHit,
   ScannerRequest,
+  ScreenResultResponse,
+  ScreensOverviewResponse,
   SignalMode,
   SignalResponse,
   Sp1ScreenerRequest,
   Sp1ScreenerResponse,
+  Sp1UniverseId,
   StockAnalysisRequest,
   StockAnalysisResponse,
+  StockMetricsResponse,
   StrategyCreateRequest,
   StrategyRecord,
   StrategyUpdateRequest,
@@ -885,6 +891,63 @@ export const quantApi = {
       body: payload,
       timeoutMs: 90000,
     });
+  },
+
+  // --- Daily Swing & Positional Screens (Tier 1: cached daily OHLCV) ---
+  getScreensOverview(
+    universe: Sp1UniverseId = "nifty500"
+  ): Promise<ScreensOverviewResponse> {
+    const qs = new URLSearchParams({ universe }).toString();
+    return apiFetch<ScreensOverviewResponse>(`/api/v1/screens?${qs}`, {
+      timeoutMs: 90000,
+    });
+  },
+
+  getScreen(
+    screenId: string,
+    options: { universe?: Sp1UniverseId; limit?: number } = {}
+  ): Promise<ScreenResultResponse> {
+    const qs = new URLSearchParams({
+      universe: options.universe ?? "nifty500",
+      limit: String(options.limit ?? 150),
+    }).toString();
+    return apiFetch<ScreenResultResponse>(
+      `/api/v1/screens/${encodeURIComponent(screenId)}?${qs}`,
+      { timeoutMs: 90000 }
+    );
+  },
+
+  getMorningBrief(
+    universe: Sp1UniverseId = "nifty500"
+  ): Promise<MorningBriefResponse> {
+    const qs = new URLSearchParams({ universe }).toString();
+    return apiFetch<MorningBriefResponse>(`/api/v1/screens/brief?${qs}`, {
+      timeoutMs: 90000,
+    });
+  },
+
+  compareStocks(
+    symbols: string[],
+    universe: Sp1UniverseId = "nifty500"
+  ): Promise<CompareResponse> {
+    const qs = new URLSearchParams({
+      symbols: symbols.join(","),
+      universe,
+    }).toString();
+    return apiFetch<CompareResponse>(`/api/v1/stocks/compare?${qs}`, {
+      timeoutMs: 90000,
+    });
+  },
+
+  getStockMetrics(
+    symbol: string,
+    universe: Sp1UniverseId = "nifty500"
+  ): Promise<StockMetricsResponse> {
+    const qs = new URLSearchParams({ universe }).toString();
+    return apiFetch<StockMetricsResponse>(
+      `/api/v1/stocks/${encodeURIComponent(symbol)}/metrics?${qs}`,
+      { timeoutMs: 60000 }
+    );
   },
 
   // --- Deterministic Swing & Positional Signals ---

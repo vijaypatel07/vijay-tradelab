@@ -5,8 +5,10 @@ import Link from "next/link";
 import {
   BarChart3,
   BookOpen,
+  Calculator,
   CandlestickChart,
   FlaskConical,
+  GitCompare,
   Layers,
   LayoutGrid,
   LineChart,
@@ -15,9 +17,11 @@ import {
   Sliders,
   Sparkles,
   Star,
+  Target,
 } from "lucide-react";
 
 const TOOL_TILES = [
+  { href: "/screens", label: "Screens", icon: Target, cls: "bg-emerald-500/15 text-emerald-400" },
   { href: "/sp1", label: "Swing Screener", icon: Sparkles, cls: "bg-sky-500/15 text-sky-400" },
   { href: "/treemap", label: "Heatmap", icon: LayoutGrid, cls: "bg-orange-500/15 text-orange-400" },
   { href: "/chart", label: "Charts", icon: LineChart, cls: "bg-blue-500/15 text-blue-400" },
@@ -30,6 +34,8 @@ const TOOL_TILES = [
   { href: "/journal", label: "Journal", icon: BookOpen, cls: "bg-pink-500/15 text-pink-400" },
   { href: "/analytics", label: "Analytics", icon: BarChart3, cls: "bg-indigo-500/15 text-indigo-400" },
   { href: "/strategy-lab", label: "Strategy Lab", icon: Sliders, cls: "bg-emerald-500/15 text-emerald-300" },
+  { href: "/compare", label: "Compare", icon: GitCompare, cls: "bg-sky-500/15 text-sky-300" },
+  { href: "/tools/position-size", label: "Position Size", icon: Calculator, cls: "bg-orange-500/15 text-orange-400" },
 ];
 
 export function AllToolsCompactCard() {
