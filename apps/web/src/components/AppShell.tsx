@@ -202,7 +202,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             {!sidebarCollapsed && (
               <span className="min-w-0 leading-tight">
                 <span className="block truncate text-[14px] font-extrabold tracking-tight text-ink-primary">
-                  VIJAY TRADELAB
+                  Vijay TradeLab
                 </span>
                 <span className="block truncate text-[9px] font-bold uppercase tracking-[0.16em] text-brand">
                   Swing · Positional
