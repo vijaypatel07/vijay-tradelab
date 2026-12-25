@@ -332,7 +332,7 @@ export default function HomePage() {
   }, [scan]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {(loadingOverview || loadingScan) && (
         <div className="vtl-progress-bar -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8" />
       )}
@@ -403,7 +403,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {pulseCards.map((card) => {
             const avail = card.price !== null && Number.isFinite(card.price);
             const pct = card.pct ?? 0;
@@ -412,7 +412,7 @@ export default function HomePage() {
               <Link
                 key={card.label}
                 href={card.href}
-                className="ph-card ph-card-hover flex items-end justify-between gap-3 p-4"
+                className="ph-card ph-card-hover flex h-full items-end justify-between gap-3 p-4"
               >
                 <div className="min-w-0">
                   <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">

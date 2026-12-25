@@ -265,9 +265,11 @@ def get_system_telemetry(
 @router.get("/market/quote/{symbol}", response_model=QuoteSnapshot, tags=["Market Data"])
 def get_market_quote(
     symbol: str,
+    response: Response,
     exchange: Exchange = Exchange.NSE,
     market_service: MarketDataService = Depends(get_market_service),
 ) -> QuoteSnapshot:
+    response.headers["Cache-Control"] = "public, s-maxage=30, stale-while-revalidate=120"
     return market_service.get_quote(symbol, exchange=exchange)
 
 
@@ -284,6 +286,7 @@ def get_market_depth(
 @router.get("/market/candles/{symbol}", response_model=CandleSeriesResponse, tags=["Market Data"])
 def get_market_candles(
     symbol: str,
+    response: Response,
     exchange: Exchange = Exchange.NSE,
     timeframe: str = "1d",
     bars: int = Query(default=120, ge=1, le=2000),
@@ -291,6 +294,7 @@ def get_market_candles(
     end_date: Optional[date] = None,
     market_service: MarketDataService = Depends(get_market_service),
 ) -> CandleSeriesResponse:
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=1800"
     return market_service.get_candles(
         symbol,
         exchange=exchange,

@@ -286,13 +286,13 @@ export function MoneyFlowAndMovers({
   return (
     <section
       className={cn(
-        "grid gap-4 xl:grid-cols-[1.55fr_0.9fr]",
+        "grid items-stretch gap-4 xl:grid-cols-[1.55fr_0.9fr]",
         paused && "vtl-motion-paused"
       )}
       aria-label="Animated Money Flow and Fastest Movers"
     >
       {/* ==================== LEFT: MONEY FLOW ==================== */}
-      <div className="ph-card relative flex flex-col justify-between overflow-hidden p-5">
+      <div className="ph-card relative flex h-full flex-col justify-between overflow-hidden p-5">
         {/* Clean benchmark header bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-subtle/60 pb-3">
           <p className="text-[11px] font-medium text-ink-muted">
@@ -651,7 +651,7 @@ export function MoneyFlowAndMovers({
       </div>
 
       {/* ==================== RIGHT: FASTEST MOVERS BUBBLES ==================== */}
-      <div className="ph-card relative flex flex-col justify-between overflow-hidden p-5">
+      <div className="ph-card relative flex h-full flex-col justify-between overflow-hidden p-5">
         {/* Clean benchmark top controls */}
         <div className="flex items-center justify-end gap-1.5">
           <button

@@ -30,14 +30,14 @@ const HIGHLIGHTS = [
 
 export function DashboardHighlights() {
   return (
-    <section className="grid gap-3 md:grid-cols-3" aria-label="Free trading tools highlights">
+    <section className="grid items-stretch gap-3 md:grid-cols-3" aria-label="Free trading tools highlights">
       {HIGHLIGHTS.map((item) => {
         const Icon = item.icon;
         return (
           <Link
             key={item.href}
             href={item.href}
-            className="group relative flex items-center gap-3.5 overflow-hidden rounded-2xl border border-subtle bg-gradient-to-r from-[#1c2330] via-[#1b2230] to-[#1d2838] px-4 py-3.5 transition hover:border-sky-400/50 hover:shadow-[0_0_24px_rgba(56,189,248,0.12)] [.light_&]:from-[#eef6ff] [.light_&]:via-[#f4f8ff] [.light_&]:to-[#e9f5ff]"
+            className="group relative flex h-full items-center gap-3.5 overflow-hidden rounded-2xl border border-subtle bg-gradient-to-r from-[#1c2330] via-[#1b2230] to-[#1d2838] px-4 py-3.5 transition hover:border-sky-400/50 hover:shadow-[0_0_24px_rgba(56,189,248,0.12)] [.light_&]:from-[#eef6ff] [.light_&]:via-[#f4f8ff] [.light_&]:to-[#e9f5ff]"
           >
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-cyan-600 text-white shadow-[0_0_18px_rgba(56,189,248,0.35)]">
               <Icon className="h-5 w-5" />

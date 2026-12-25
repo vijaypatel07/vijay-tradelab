@@ -212,75 +212,168 @@ function parseFastApiErrorDetail(payload: unknown, fallbackStatusText: string): 
 interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   timeoutMs?: number;
+  /** Skip client-side GET cache & force a fresh network call. */
+  bypassCache?: boolean;
+}
+
+const SESSION_CACHE_PREFIX = "vtl_http_cache_v1:";
+const memoryCache = new Map<string, { expiresAt: number; data: unknown }>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+
+function getPublicCacheTtlMs(path: string, method: string): number {
+  if (method !== "GET") return 0;
+  if (path.includes("refresh=true")) return 0;
+  if (path.startsWith("/api/v1/market/fii-dii")) return 15 * 60_000;
+  if (path.startsWith("/api/v1/market/global-macro")) return 5 * 60_000;
+  if (path.startsWith("/api/v1/market/news")) return 5 * 60_000;
+  if (path.startsWith("/api/v1/market/candles/")) return 5 * 60_000;
+  if (path.startsWith("/api/v1/market/search")) return 2 * 60_000;
+  if (path.startsWith("/api/v1/market/overview")) return 60_000;
+  if (path.startsWith("/api/v1/market/status")) return 60_000;
+  if (path.startsWith("/api/v1/market/quote/")) return 30_000;
+  return 0;
+}
+
+function readCachedGet<T>(key: string): T | null {
+  const now = Date.now();
+  const mem = memoryCache.get(key);
+  if (mem) {
+    if (mem.expiresAt > now) return mem.data as T;
+    memoryCache.delete(key);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { expiresAt: number; data: T };
+        if (parsed && parsed.expiresAt > now) {
+          memoryCache.set(key, parsed);
+          return parsed.data;
+        }
+        window.sessionStorage.removeItem(`${SESSION_CACHE_PREFIX}${key}`);
+      }
+    } catch {
+      /* ignore quota / privacy mode errors */
+    }
+  }
+  return null;
+}
+
+function writeCachedGet(key: string, data: unknown, ttlMs: number): void {
+  const entry = { expiresAt: Date.now() + ttlMs, data };
+  memoryCache.set(key, entry);
+  if (memoryCache.size > 150) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey) memoryCache.delete(oldestKey);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const serialized = JSON.stringify(entry);
+      if (serialized.length < 400_000) {
+        window.sessionStorage.setItem(`${SESSION_CACHE_PREFIX}${key}`, serialized);
+      }
+    } catch {
+      /* ignore sessionStorage quota errors */
+    }
+  }
 }
 
 export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { body, timeoutMs = 45000, headers: customHeaders, signal: externalSignal, ...rest } = options;
+  const {
+    body,
+    timeoutMs = 45000,
+    headers: customHeaders,
+    signal: externalSignal,
+    bypassCache = false,
+    ...rest
+  } = options;
 
-  const headers = new Headers(customHeaders);
-  if (body !== undefined && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  const supabaseToken = isSupabaseConfigured()
-    ? await getSupabaseAccessToken()
-    : null;
-  if (supabaseToken) {
-    headers.set("Authorization", `Bearer ${supabaseToken}`);
-  } else {
-    const localToken = getLocalAccountToken();
-    if (localToken) {
-      headers.set("Authorization", `Bearer ${localToken}`);
-    } else if (!isSupabaseConfigured()) {
-      headers.set("X-Dev-User-Id", getLocalDevUserId());
-    }
-  }
-
-  const controller = new AbortController();
-  let abortedByTimeout = false;
-  let abortedByCaller = false;
-
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      abortedByCaller = true;
-      controller.abort();
-    } else {
-      externalSignal.addEventListener(
-        "abort",
-        () => {
-          abortedByCaller = true;
-          controller.abort();
-        },
-        { once: true }
-      );
-    }
-  }
-
-  const timeoutTimer = setTimeout(() => {
-    abortedByTimeout = true;
-    controller.abort();
-  }, timeoutMs);
-  let coldStartMarked = false;
-  const coldStartTimer = setTimeout(() => {
-    coldStartMarked = true;
-    notifyColdStart(true);
-  }, 2200);
-
-  const baseUrl = getApiBaseUrl();
+  const method = (rest.method ?? "GET").toUpperCase();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const url = `${baseUrl}${normalizedPath}`;
+  const cacheTtlMs = bypassCache ? 0 : getPublicCacheTtlMs(normalizedPath, method);
 
-  try {
-    const response = await fetch(url, {
-      ...rest,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-      cache: "no-store",
-    });
+  // Return fast cached value for public read-only market endpoints
+  if (cacheTtlMs > 0) {
+    const cached = readCachedGet<T>(normalizedPath);
+    if (cached !== null) {
+      return cached;
+    }
+    // Deduplicate concurrent identical GET requests (shared across widgets)
+    if (!externalSignal) {
+      const pending = inFlightGets.get(normalizedPath);
+      if (pending) {
+        return pending as Promise<T>;
+      }
+    }
+  }
+
+  const runRequest = async (): Promise<T> => {
+    const headers = new Headers(customHeaders);
+    if (body !== undefined && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    // Only attach Authorization on private/non-cached routes so CDN public cache hits cleanly
+    if (cacheTtlMs === 0) {
+      const supabaseToken = isSupabaseConfigured()
+        ? await getSupabaseAccessToken()
+        : null;
+      if (supabaseToken) {
+        headers.set("Authorization", `Bearer ${supabaseToken}`);
+      } else {
+        const localToken = getLocalAccountToken();
+        if (localToken) {
+          headers.set("Authorization", `Bearer ${localToken}`);
+        } else if (!isSupabaseConfigured()) {
+          headers.set("X-Dev-User-Id", getLocalDevUserId());
+        }
+      }
+    }
+
+    const controller = new AbortController();
+    let abortedByTimeout = false;
+    let abortedByCaller = false;
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        abortedByCaller = true;
+        controller.abort();
+      } else {
+        externalSignal.addEventListener(
+          "abort",
+          () => {
+            abortedByCaller = true;
+            controller.abort();
+          },
+          { once: true }
+        );
+      }
+    }
+
+    const timeoutTimer = setTimeout(() => {
+      abortedByTimeout = true;
+      controller.abort();
+    }, timeoutMs);
+    let coldStartMarked = false;
+    const coldStartTimer = setTimeout(() => {
+      coldStartMarked = true;
+      notifyColdStart(true);
+    }, 2200);
+
+    const baseUrl = getApiBaseUrl();
+    const url = `${baseUrl}${normalizedPath}`;
+
+    try {
+      const response = await fetch(url, {
+        ...rest,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+        cache: cacheTtlMs > 0 ? "default" : "no-store",
+      });
 
     if (coldStartMarked) {
       coldStartMarked = false;
@@ -349,56 +442,70 @@ export async function apiFetch<T>(
       });
     }
 
-    return parsed as T;
-  } catch (err) {
-    if (coldStartMarked) {
-      coldStartMarked = false;
-      notifyColdStart(false);
+      if (cacheTtlMs > 0) {
+        writeCachedGet(normalizedPath, parsed, cacheTtlMs);
+      }
+      return parsed as T;
+    } catch (err) {
+      if (coldStartMarked) {
+        coldStartMarked = false;
+        notifyColdStart(false);
+      }
+      if (err instanceof ApiError) {
+        throw err;
+      }
+      if (abortedByCaller) {
+        throw err instanceof Error ? err : new DOMException("Aborted", "AbortError");
+      }
+      if (
+        abortedByTimeout ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        throw new ApiError(
+          "Quant Engine took too long to respond (possible cloud cold start). Please retry.",
+          {
+            status: 504,
+            code: "QUANT_ENGINE_COLD_START",
+            detail: "Request timed out while waking the FastAPI Quant Engine.",
+            retryable: true,
+          }
+        );
+      }
+      const originLabel =
+        baseUrl ||
+        (typeof window !== "undefined" ? `${window.location.origin}/api/v1` : "/api/v1");
+      const rawMsg = err instanceof Error ? err.message : "";
+      const isGenericFetch =
+        !rawMsg ||
+        rawMsg === "Failed to fetch" ||
+        rawMsg === "Load failed" ||
+        rawMsg.startsWith("NetworkError");
+      const msg = isGenericFetch
+        ? baseUrl
+          ? `Cannot connect to Quant Engine at ${baseUrl}. Ensure FastAPI is running or check NEXT_PUBLIC_QUANT_API_URL.`
+          : `Cannot reach Vijay TradeLab API (${originLabel}). Ensure the FastAPI backend service and PostgreSQL database are deployed.`
+        : rawMsg;
+      throw new ApiError(msg, {
+        status: 0,
+        code: "NETWORK_ERROR",
+        detail: `${msg} (Target: ${originLabel})`,
+        retryable: true,
+      });
+    } finally {
+      clearTimeout(timeoutTimer);
+      clearTimeout(coldStartTimer);
     }
-    if (err instanceof ApiError) {
-      throw err;
-    }
-    if (abortedByCaller) {
-      throw err instanceof Error ? err : new DOMException("Aborted", "AbortError");
-    }
-    if (
-      abortedByTimeout ||
-      (err instanceof DOMException && err.name === "AbortError")
-    ) {
-      throw new ApiError(
-        "Quant Engine took too long to respond (possible cloud cold start). Please retry.",
-        {
-          status: 504,
-          code: "QUANT_ENGINE_COLD_START",
-          detail: "Request timed out while waking the FastAPI Quant Engine.",
-          retryable: true,
-        }
-      );
-    }
-    const originLabel =
-      baseUrl ||
-      (typeof window !== "undefined" ? `${window.location.origin}/api/v1` : "/api/v1");
-    const rawMsg = err instanceof Error ? err.message : "";
-    const isGenericFetch =
-      !rawMsg ||
-      rawMsg === "Failed to fetch" ||
-      rawMsg === "Load failed" ||
-      rawMsg.startsWith("NetworkError");
-    const msg = isGenericFetch
-      ? baseUrl
-        ? `Cannot connect to Quant Engine at ${baseUrl}. Ensure FastAPI is running or check NEXT_PUBLIC_QUANT_API_URL.`
-        : `Cannot reach Vijay TradeLab API (${originLabel}). Ensure the FastAPI backend service and PostgreSQL database are deployed.`
-      : rawMsg;
-    throw new ApiError(msg, {
-      status: 0,
-      code: "NETWORK_ERROR",
-      detail: `${msg} (Target: ${originLabel})`,
-      retryable: true,
+  };
+
+  if (cacheTtlMs > 0 && !externalSignal) {
+    const promise = runRequest().finally(() => {
+      inFlightGets.delete(normalizedPath);
     });
-  } finally {
-    clearTimeout(timeoutTimer);
-    clearTimeout(coldStartTimer);
+    inFlightGets.set(normalizedPath, promise);
+    return promise;
   }
+
+  return runRequest();
 }
 
 export const quantApi = {
