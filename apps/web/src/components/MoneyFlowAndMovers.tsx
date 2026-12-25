@@ -279,9 +279,9 @@ export function MoneyFlowAndMovers({
   const hasIn = inflows.length > 0;
   const hasOut = outflows.length > 0;
   const greenSpineTop = 18;
-  const greenSpineHeight = hasOut ? 205 : 420;
+  const greenSpineHeight = hasOut ? 205 : 365;
   const redSpineTop = hasIn ? 237 : 18;
-  const redSpineHeight = hasIn ? 205 : 420;
+  const redSpineHeight = hasIn ? 205 : 365;
 
   return (
     <section

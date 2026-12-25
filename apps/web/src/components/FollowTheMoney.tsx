@@ -198,8 +198,8 @@ export function FollowTheMoney({
 
   // Row center Y positions in a 460px-tall viewBox (6 rows evenly distributed)
   const rowYs = nodes.map((_, i) => {
-    const step = 420 / Math.max(1, nodes.length);
-    return 20 + step * i + step / 2;
+    const step = 380 / Math.max(1, nodes.length);
+    return 15 + step * i + step / 2;
   });
 
   return (
@@ -282,7 +282,7 @@ export function FollowTheMoney({
           <div className="relative">
             {/* Desktop SVG curved particle lines connecting orb -> sectors -> stocks */}
             <svg
-              viewBox="0 0 700 460"
+              viewBox="0 0 700 400"
               preserveAspectRatio="none"
               className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
               aria-hidden="true"
@@ -293,7 +293,7 @@ export function FollowTheMoney({
                 const stroke = green ? "#34d399" : "#fb7185";
                 const strokeBg = green ? "rgba(16,185,129,0.22)" : "rgba(244,63,94,0.22)";
                 const dur = Math.max(0.7, Math.min(2.4, 1.4 / Math.max(0.5, node.relVol)));
-                const dLeft = `M 0 230 C 55 230, 55 ${y}, 100 ${y}`;
+                const dLeft = `M 0 215 C 55 215, 55 ${y}, 100 ${y}`;
                 const dRight = `M 365 ${y} L 445 ${y}`;
                 return (
                   <g key={`curve-${node.sector}`}>
