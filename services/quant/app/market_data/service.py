@@ -682,6 +682,21 @@ class MarketDataService:
             "LT",
             "BAJFINANCE",
             "SUNPHARMA",
+            "AXISBANK",
+            "KOTAKBANK",
+            "MARUTI",
+            "M&M",
+            "HINDUNILVR",
+            "TATASTEEL",
+            "JSWSTEEL",
+            "ULTRACEMCO",
+            "NTPC",
+            "POWERGRID",
+            "DRREDDY",
+            "TITAN",
+            "ASIANPAINT",
+            "BEL",
+            "DLF",
         )
         batch_targets: list[tuple[str, Exchange]] = [
             (idx.symbol, idx.exchange) for idx in INDIAN_INDICES

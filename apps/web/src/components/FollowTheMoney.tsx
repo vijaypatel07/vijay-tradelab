@@ -366,7 +366,7 @@ export function FollowTheMoney({
                         </span>
                       </div>
                       <div className="mt-0.5 truncate text-[10px] text-ink-muted">
-                        {node.stockCount} stocks ·{" "}
+                        {node.stockCount} {node.stockCount === 1 ? "stock" : "stocks"} ·{" "}
                         <span className={green ? "text-bull" : "text-bear"}>
                           {green ? "Inflow est." : "Outflow est."} {fmtCr(node.turnoverCr)}
                         </span>
