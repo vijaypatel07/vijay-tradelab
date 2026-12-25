@@ -12,6 +12,7 @@ import React, {
 import { ApiError, quantApi, subscribeColdStart } from "@/lib/api";
 import {
   clearLocalAccountToken,
+  consumeOAuthErrorFromUrl,
   DEFAULT_DEV_USER_ID,
   getLocalAccountToken,
   getLocalDevUserId,
@@ -83,6 +84,10 @@ interface WorkspaceContextValue {
   registerLocalAccount: (payload: AccountRegisterRequest) => Promise<void>;
   loginLocalAccount: (payload: AccountLoginRequest) => Promise<void>;
   authModalOpen: boolean;
+  authModalMode: "SIGNIN" | "SIGNUP";
+  authModalError: string | null;
+  clearAuthModalError: () => void;
+  openAuthModal: (mode?: "SIGNIN" | "SIGNUP") => void;
   setAuthModalOpen: (open: boolean) => void;
   signOut: () => Promise<void>;
   benchmarkQuote: QuoteSnapshot | null;
@@ -121,6 +126,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [hasLocalToken, setHasLocalToken] = useState<boolean>(false);
   const [localAccounts, setLocalAccounts] = useState<PublicAccountSummary[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalMode, setAuthModalMode] = useState<"SIGNIN" | "SIGNUP">("SIGNIN");
+  const [authModalError, setAuthModalError] = useState<string | null>(null);
+
+  const openAuthModal = useCallback((mode: "SIGNIN" | "SIGNUP" = "SIGNIN") => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const clearAuthModalError = useCallback(() => {
+    setAuthModalError(null);
+  }, []);
   const [benchmarkQuote, setBenchmarkQuote] = useState<QuoteSnapshot | null>(null);
   const [marketStatus, setMarketStatus] = useState<MarketStatusInfo | null>(null);
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
@@ -532,6 +548,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setAmoledEnabled(false);
         applyThemeClass("light");
       }
+
+      const oauthErr = consumeOAuthErrorFromUrl();
+      if (oauthErr) {
+        setAuthModalError(oauthErr);
+        setAuthModalMode("SIGNIN");
+        setAuthModalOpen(true);
+      }
     } else {
       applyThemeClass("light");
     }
@@ -679,6 +702,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       registerLocalAccount,
       loginLocalAccount,
       authModalOpen,
+      authModalMode,
+      authModalError,
+      clearAuthModalError,
+      openAuthModal,
       setAuthModalOpen,
       signOut,
       benchmarkQuote,
@@ -725,6 +752,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       registerLocalAccount,
       loginLocalAccount,
       authModalOpen,
+      authModalMode,
+      authModalError,
+      clearAuthModalError,
+      openAuthModal,
       signOut,
       benchmarkQuote,
       marketStatus,

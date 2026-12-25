@@ -67,74 +67,112 @@ export function setLocalDevUserId(userId: string): void {
   window.localStorage.setItem(DEV_USER_STORAGE_KEY, cleaned);
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEmail(value: string): boolean {
+  return EMAIL_RE.test(value.trim());
+}
+
+/**
+ * Convert raw Supabase / OAuth error messages into clear, user-friendly text.
+ */
+export function mapAuthErrorMessage(raw: string | null | undefined): string {
+  const msg = (raw ?? "").trim();
+  if (!msg) return "Authentication failed. Please try again.";
+  const lower = msg.toLowerCase();
+  if (lower.includes("provider is not enabled") || lower.includes("unsupported provider")) {
+    return "Google sign-in is not enabled yet. Please enable the Google provider in Supabase Dashboard → Authentication → Providers → Google, or sign in with Email.";
+  }
+  if (lower.includes("invalid login credentials")) {
+    return "Incorrect email or password. Please check and try again.";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "Please confirm your email address first using the link sent to your inbox.";
+  }
+  if (lower.includes("user already registered") || lower.includes("already been registered")) {
+    return "An account with this email already exists. Try signing in instead.";
+  }
+  if (lower.includes("unable to validate email address")) {
+    return "Please enter a valid email address (for example, name@example.com).";
+  }
+  if (lower.includes("password should be at least")) {
+    return "Password must be at least 6 characters long.";
+  }
+  if (lower.includes("rate limit") || lower.includes("too many requests")) {
+    return "Too many attempts. Please wait a minute and try again.";
+  }
+  return msg;
+}
+
+/**
+ * Read any OAuth callback error returned by Supabase in the URL query or hash,
+ * and clear it from the address bar so it doesn't persist across refreshes.
+ */
+export function consumeOAuthErrorFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const url = new URL(window.location.href);
+    const hashRaw = url.hash.startsWith("#") ? url.hash.slice(1) : url.hash;
+    const hashParams = new URLSearchParams(hashRaw);
+    const rawError =
+      url.searchParams.get("error_description") ||
+      hashParams.get("error_description") ||
+      url.searchParams.get("error") ||
+      hashParams.get("error");
+    if (!rawError) return null;
+
+    // Clean error params from URL without reloading
+    ["error", "error_code", "error_description"].forEach((k) => {
+      url.searchParams.delete(k);
+      hashParams.delete(k);
+    });
+    const nextHash = hashParams.toString();
+    const cleaned = `${url.pathname}${url.search}${nextHash ? `#${nextHash}` : ""}`;
+    window.history.replaceState({}, document.title, cleaned);
+
+    return mapAuthErrorMessage(decodeURIComponent(rawError.replace(/\+/g, " ")));
+  } catch {
+    return null;
+  }
+}
+
 export async function resetSupabasePassword(email: string): Promise<{ error: string | null }> {
+  const cleaned = email.trim();
+  if (!isValidEmail(cleaned)) {
+    return { error: "Please enter a valid email address." };
+  }
   const client = getSupabaseClient();
   if (!client) {
-    return { error: "Supabase Auth is not configured in this environment." };
+    return { error: "Password reset requires Supabase Auth to be configured." };
   }
   const redirectTo =
     typeof window !== "undefined" ? `${window.location.origin}/settings` : undefined;
-  const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+  const { error } = await client.auth.resetPasswordForEmail(cleaned, {
     redirectTo,
   });
-  return { error: error ? error.message : null };
+  return { error: error ? mapAuthErrorMessage(error.message) : null };
 }
 
-export async function signInWithOAuthProvider(
-  provider: "google" | "azure"
-): Promise<{ error: string | null }> {
+export async function signInWithGoogle(): Promise<{ error: string | null }> {
   const client = getSupabaseClient();
   if (!client) {
     return {
-      error: `Configure Supabase Auth (and enable ${
-        provider === "google" ? "Google" : "Microsoft / Azure"
-      } OAuth in the Supabase Dashboard) to use single sign-on.`,
+      error:
+        "Google sign-in is not configured yet. Please enable Google OAuth in Supabase Dashboard or continue with Email.",
     };
   }
   const redirectTo =
     typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
   const { error } = await client.auth.signInWithOAuth({
-    provider,
+    provider: "google",
     options: {
       redirectTo,
-      ...(provider === "azure" ? { scopes: "email profile openid" } : {}),
+      queryParams: {
+        prompt: "select_account",
+      },
     },
   });
-  return { error: error ? error.message : null };
-}
-
-export async function sendSupabaseEmailOtp(
-  email: string
-): Promise<{ error: string | null }> {
-  const client = getSupabaseClient();
-  if (!client) {
-    return {
-      error: "Email OTP requires Supabase Auth to be configured.",
-    };
-  }
-  const { error } = await client.auth.signInWithOtp({
-    email: email.trim(),
-    options: {
-      shouldCreateUser: true,
-    },
-  });
-  return { error: error ? error.message : null };
-}
-
-export async function verifySupabaseEmailOtp(
-  email: string,
-  token: string
-): Promise<{ error: string | null }> {
-  const client = getSupabaseClient();
-  if (!client) {
-    return { error: "Email OTP requires Supabase Auth to be configured." };
-  }
-  const { error } = await client.auth.verifyOtp({
-    email: email.trim(),
-    token: token.trim(),
-    type: "email",
-  });
-  return { error: error ? error.message : null };
+  return { error: error ? mapAuthErrorMessage(error.message) : null };
 }
 
 export function getLocalAccountToken(): string | null {

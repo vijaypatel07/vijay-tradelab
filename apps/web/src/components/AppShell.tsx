@@ -107,6 +107,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     profile,
     marketStatus,
     authModalOpen,
+    authModalMode,
+    openAuthModal,
     setAuthModalOpen,
   } = useWorkspace();
 
@@ -551,7 +553,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <>
                   <button
                     type="button"
-                    onClick={() => setAuthModalOpen(true)}
+                    onClick={() => openAuthModal("SIGNIN")}
                     className="hidden h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#D5E1F5] transition hover:text-gold sm:inline-flex"
                   >
                     <LogIn className="h-3.5 w-3.5" />
@@ -559,7 +561,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAuthModalOpen(true)}
+                    onClick={() => openAuthModal("SIGNUP")}
                     className="inline-flex h-9 items-center rounded-lg bg-gold px-3.5 text-xs font-extrabold text-navy transition hover:bg-[#ffd87f]"
                   >
                     Sign up free
@@ -719,6 +721,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       />
       <AuthModal
         open={authModalOpen}
+        initialMode={authModalMode}
         onClose={() => setAuthModalOpen(false)}
       />
     </div>
