@@ -265,21 +265,16 @@ function TradeDeskInner() {
     if (paramSide === "BUY" || paramSide === "SELL") {
       setSide(paramSide);
     }
-    if (paramSegment === "CNC" || paramSegment === "MIS") {
+    if (paramSegment === "CNC") {
       segmentTouchedRef.current = true;
-      setSegment(paramSegment);
+      setSegment("CNC");
     }
   }, [searchParams]);
 
-  // Default the delivery/intraday selector to the active portfolio's charge profile
-  // until the trader picks one manually (or a segment is passed via the URL).
+  // Delivery-only (CNC) mode for Swing & Positional trading.
   useEffect(() => {
     if (segmentTouchedRef.current) return;
-    if (activePortfolio?.charge_profile === "NSE_MIS") {
-      setSegment("MIS");
-    } else if (activePortfolio?.charge_profile === "NSE_CNC") {
-      setSegment("CNC");
-    }
+    setSegment("CNC");
   }, [activePortfolio?.charge_profile]);
 
   useEffect(() => {
@@ -846,31 +841,11 @@ function TradeDeskInner() {
         <div>
           <div className="mb-1 flex items-center gap-1">
             <label className="text-[11px] font-medium text-ink-secondary">
-              Delivery / Intraday
+              Order Type (Delivery Only)
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              ["CNC", "Delivery"],
-              ["MIS", "Intraday"],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  segmentTouchedRef.current = true;
-                  setSegment(value);
-                }}
-                className={cn(
-                  "rounded-md border py-1.5 text-[11px] font-semibold transition",
-                  segment === value
-                    ? "border-brand bg-brand/15 text-brand"
-                    : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
-                )}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="rounded-md border border-brand/40 bg-brand/10 px-3 py-1.5 text-[11px] font-semibold text-brand">
+            CNC · Cash Delivery (Swing &amp; Positional)
           </div>
         </div>
 
@@ -1604,8 +1579,6 @@ function TradeDeskInner() {
                 }
                 className="input-terminal py-0.5 pl-2 pr-5 font-mono text-[11px]"
               >
-                <option value="5m">5m</option>
-                <option value="15m">15m</option>
                 <option value="1h">1h</option>
                 <option value="1d">1D</option>
                 <option value="1wk">1W</option>

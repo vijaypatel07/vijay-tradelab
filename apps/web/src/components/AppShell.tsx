@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Award,
   BarChart3,
   BookOpen,
   Briefcase,
@@ -72,6 +73,7 @@ const SIDEBAR_NAV: NavItem[] = [
   { id: "history", href: "/history", label: "Trade History", icon: History, section: "Trading" },
   { id: "journal", href: "/journal", label: "Journal", icon: BookOpen, section: "Trading" },
   { id: "analytics", href: "/analytics", label: "Analytics", icon: BarChart3, section: "Research" },
+  { id: "verdict", href: "/verdict", label: "Stock Verdict", icon: Award, section: "Research" },
   { id: "treemap", href: "/treemap", label: "Treemap", icon: LayoutGrid, section: "Research" },
   { id: "strategylab", href: "/strategy-lab", label: "Strategy Lab", icon: Sliders, section: "Research" },
   { id: "compare", href: "/compare", label: "Compare Stocks", icon: GitCompare, section: "Research" },
@@ -318,8 +320,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       {/* Right column: Topbar + Main Canvas + Footer */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Frosted navy topbar */}
-        <header className="no-print sticky top-0 z-20 h-16 shrink-0 bg-navy/95 text-white shadow-[0_6px_20px_rgba(10,31,68,0.16)] backdrop-blur-md">
-          <div className="flex h-full items-center gap-3 px-4 sm:px-6">
+        <header className="no-print sticky top-0 z-20 min-h-16 shrink-0 bg-navy/95 text-white shadow-[0_6px_20px_rgba(10,31,68,0.16)] backdrop-blur-md">
+          <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
             <button
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}

@@ -55,12 +55,12 @@ export const EXPLAIN_LIBRARY = {
   stt: {
     title: "STT & Indian Statutory Taxes",
     summary:
-      "Securities Transaction Tax (0.1% CNC buy+sell, 0.025% MIS sell-only), NSE exchange fee, SEBI turnover fee, stamp duty, and 18% GST.",
+      "Securities Transaction Tax (0.1% CNC delivery buy+sell), NSE exchange fee, SEBI turnover fee, stamp duty, and 18% GST.",
   },
   cnc_mis: {
-    title: "CNC (Delivery) vs MIS (Intraday)",
+    title: "CNC (Cash Delivery)",
     summary:
-      "CNC simulates multi-day investing (0 discount brokerage, higher STT). MIS simulates intraday trading (min ₹20 or 0.03% brokerage, lower STT).",
+      "Simulates multi-day swing and positional equity delivery investing (₹0 discount brokerage, 0.1% STT on buy and sell).",
   },
   r_multiple: {
     title: "R-Multiple",
@@ -214,7 +214,7 @@ export const CONTEXTUAL_HELP_LIBRARY = {
   chart_candle_timeframe: {
     title: "Candle Timeframe",
     summary:
-      "Sets each candle's duration from 5m to 1M. Intraday views request 180 bars; daily uses 260, and weekly or monthly use 240. Choosing an interval clears the active range preset.",
+      "Sets each candle's duration from 1h to 1M for swing and positional analysis. Daily uses 260 bars, and weekly or monthly use 240. Choosing an interval clears the active range preset.",
   },
   chart_indicator_toggles: {
     title: "Indicator Toggles",
@@ -251,12 +251,12 @@ export const CONTEXTUAL_HELP_LIBRARY = {
   backtest_timeframe: {
     title: "Bar Timeframe",
     summary:
-      "Bar size used for signals and indicators. Indicator periods count bars, and Sharpe/Sortino are annualised for this timeframe (252 daily bars, 52 weekly, 12 monthly, or session bars for intraday).",
+      "Bar size used for signals and indicators. Indicator periods count bars, and Sharpe/Sortino are annualised for this timeframe (252 daily bars, 52 weekly, 12 monthly).",
   },
   backtest_fee_profile: {
     title: "Fee & Charge Profile",
     summary:
-      "NSE_CNC models delivery (₹0 brokerage, 0.1% STT both sides). NSE_MIS models intraday (lower of ₹20 or 0.03% brokerage, 0.025% sell-side STT). RAW applies zero statutory fees; slippage is separate.",
+      "NSE_CNC models equity delivery (₹0 brokerage, 0.1% STT both sides). RAW applies zero statutory fees; slippage is separate.",
   },
   backtest_size_pct: {
     title: "Position Size %",
@@ -405,7 +405,7 @@ export const CONTEXTUAL_HELP_LIBRARY = {
   settings_default_segment: {
     title: "Default Charge Profile",
     summary:
-      "Fee model for paper trades: CNC delivery has ₹0 brokerage and 0.1% STT on both sides; MIS intraday uses 0.03% capped at ₹20 and 0.025% sell STT; RAW charges no statutory fees.",
+      "Fee model for paper trades: CNC delivery has ₹0 brokerage and 0.1% STT on both sides; RAW charges no statutory fees.",
   },
   settings_default_slippage: {
     title: "Default Slippage (bps)",
@@ -465,9 +465,9 @@ export const CONTEXTUAL_HELP_LIBRARY = {
       "MARKET fills immediately at the current quote with slippage. LIMIT fills if the quote is at your price or better; otherwise it stays OPEN until prices reach it and you run a resting-order check.",
   },
   desk_segment: {
-    title: "Delivery vs Intraday",
+    title: "Cash Delivery (CNC)",
     summary:
-      "CNC is delivery (₹0 brokerage, 0.1% STT on buy and sell). MIS is intraday (0.03% brokerage capped at ₹20, 0.025% sell STT). The selector follows your active portfolio's charge profile until you change it.",
+      "Vijay TradeLab runs strictly in CNC cash delivery mode for swing and positional trades (₹0 brokerage, 0.1% STT on buy and sell).",
   },
   desk_max_qty: {
     title: "Max Affordable Shares",
@@ -729,7 +729,7 @@ export const CONTEXTUAL_HELP_LIBRARY = {
   scanner_timeframe: {
     title: "Scan Timeframe",
     summary:
-      "Candle size used to compute RSI, EMA20/50, RVOL, and MACD. Weekly and monthly bars are resampled from daily history; intraday timeframes need an intraday data feed.",
+      "Candle size used to compute RSI, EMA20/50, RVOL, and MACD. Weekly and monthly bars are resampled from daily history for swing and positional scans.",
   },
   scanner_rsi_above: {
     title: "RSI Above Filter",

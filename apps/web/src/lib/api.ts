@@ -412,7 +412,7 @@ export const quantApi = {
     });
   },
 
-  // --- Market Data & Derivatives ---
+  // --- Market Data ---
   getQuote(
     symbol: string,
     exchange: Exchange = "NSE",

@@ -180,7 +180,6 @@ export function PortfolioCreateModal({
               className="input-terminal w-full px-3 py-2"
             >
               <option value="NSE_CNC">NSE_CNC (Delivery · 0 Brokerage + 0.1% STT)</option>
-              <option value="NSE_MIS">NSE_MIS (Intraday · ₹20/0.03% + 0.025% STT)</option>
               <option value="RAW">RAW (Zero-Fee Math Isolation)</option>
             </select>
           </div>

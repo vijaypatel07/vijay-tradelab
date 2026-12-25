@@ -636,7 +636,6 @@ export default function SettingsPage() {
                 className="input-terminal w-full px-2.5 py-1.5"
               >
                 <option value="NSE_CNC">Equity Delivery (CNC)</option>
-                <option value="NSE_MIS">Intraday (MIS)</option>
                 <option value="RAW">Raw Zero-Fee</option>
               </select>
             </div>
@@ -655,8 +654,6 @@ export default function SettingsPage() {
                 }
                 className="input-terminal w-full px-2.5 py-1.5"
               >
-                <option value="5m">5m Intraday</option>
-                <option value="15m">15m Intraday</option>
                 <option value="1h">1h Swing</option>
                 <option value="1d">1d Daily</option>
                 <option value="1wk">1wk Weekly</option>

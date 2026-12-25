@@ -521,8 +521,6 @@ function DedicatedChartInner() {
               }}
               className="input-terminal py-1 pl-2 pr-6 font-mono text-xs"
             >
-              <option value="5m">5m</option>
-              <option value="15m">15m</option>
               <option value="1h">1h</option>
               <option value="1d">1D</option>
               <option value="1wk">1W</option>

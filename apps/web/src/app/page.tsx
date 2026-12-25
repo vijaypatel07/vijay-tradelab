@@ -17,15 +17,12 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { AllToolsCompactCard } from "@/components/AllToolsCompactCard";
 import { CompactGlobalIndicesCard } from "@/components/CompactGlobalIndicesCard";
 import { CompactTopMoversCard } from "@/components/CompactTopMoversCard";
 import { DashboardHighlights } from "@/components/DashboardHighlights";
 import { FiiDiiPanel } from "@/components/FiiDiiPanel";
 import { FollowTheMoney } from "@/components/FollowTheMoney";
 import { GlidingTabs } from "@/components/GlidingTabs";
-import { LiveMarketNews } from "@/components/LiveMarketNews";
-import { LiveUpdatesCard } from "@/components/LiveUpdatesCard";
 import { MarketBreadthBar } from "@/components/MarketBreadthBar";
 import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGauge";
 import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
@@ -461,18 +458,6 @@ export default function HomePage() {
       {/* Row 3: 3 Free Highlight Banner Cards */}
       <div className="mx-auto max-w-[1280px] space-y-5">
         <DashboardHighlights />
-
-        {/* Row 4: 3-Column Grid (Live News | All Tools | Live Updates) */}
-        <section className="grid gap-4 lg:grid-cols-3" aria-label="News, Tools and Live Updates">
-          <LiveMarketNews limit={5} />
-          <AllToolsCompactCard />
-          <LiveUpdatesCard
-            isOpen={marketStatus?.is_open ?? false}
-            hits={scan?.items ?? []}
-            asOfSession={asOfSession}
-            onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
-          />
-        </section>
 
         {/* Row 5: Money Flow (fan curves + spines) & Fastest Movers (pulsing bubbles) */}
         <MoneyFlowAndMovers

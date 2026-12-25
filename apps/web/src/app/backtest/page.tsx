@@ -541,8 +541,7 @@ export default function BacktestLabPage() {
                   <option value="1d">1d (Daily Positional)</option>
                   <option value="1wk">1wk (Weekly Multi-Month)</option>
                   <option value="1mo">1mo (Monthly Long-Term)</option>
-                  <option value="1h">1h</option>
-                  <option value="15m">15m</option>
+                  <option value="1h">1h (Swing)</option>
                 </select>
               </div>
               <div>
@@ -557,9 +556,8 @@ export default function BacktestLabPage() {
                   }
                   className="input-terminal w-full px-2 py-1.5"
                 >
-                  <option value="NSE_CNC">NSE_CNC</option>
-                  <option value="NSE_MIS">NSE_MIS</option>
-                  <option value="RAW">RAW</option>
+                  <option value="NSE_CNC">NSE_CNC (Delivery)</option>
+                  <option value="RAW">RAW (Zero-Fee)</option>
                 </select>
               </div>
             </div>

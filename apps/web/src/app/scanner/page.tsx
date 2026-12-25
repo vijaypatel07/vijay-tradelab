@@ -315,8 +315,7 @@ export default function ScannerAlertsPage() {
                   <option value="1d">1d (Daily)</option>
                   <option value="1wk">1wk (Weekly)</option>
                   <option value="1mo">1mo (Monthly)</option>
-                  <option value="1h">1h</option>
-                  <option value="15m">15m</option>
+                  <option value="1h">1h (Swing)</option>
                 </select>
               </div>
               <div>

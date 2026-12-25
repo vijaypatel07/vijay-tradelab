@@ -61,7 +61,6 @@ const COMMON_MISTAKE_TAGS = [
 
 const CATEGORIES: StrategyCategory[] = [
   "SWING",
-  "INTRADAY",
   "POSITIONAL",
   "MOMENTUM",
   "MEAN_REVERSION",
@@ -935,10 +934,10 @@ export default function JournalPlaybookPage() {
                     onChange={(e) => setStratTimeframe(e.target.value)}
                     className="input-terminal w-full px-2 py-1.5"
                   >
-                    <option value="5m">5m</option>
-                    <option value="15m">15m</option>
-                    <option value="1h">1h</option>
-                    <option value="1d">1d</option>
+                    <option value="1h">1h (Swing)</option>
+                    <option value="1d">1d (Daily)</option>
+                    <option value="1wk">1wk (Weekly)</option>
+                    <option value="1mo">1mo (Monthly)</option>
                   </select>
                 </div>
               </div>
