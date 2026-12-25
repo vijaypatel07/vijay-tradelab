@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  ArrowUpDown,
   ChevronDown,
   ChevronUp,
   LineChart,
@@ -38,7 +39,36 @@ const UNIVERSE_OPTIONS: Array<{ id: Sp1UniverseId; label: string }> = [
   { id: "all_nse_eq", label: "All NSE Equity (EQ)" },
 ];
 
-type SortBy = "score" | "volume_surge";
+type SortKey =
+  | "symbol"
+  | "cap_tier"
+  | "primary_horizon"
+  | "score"
+  | "close"
+  | "entry"
+  | "stop_loss"
+  | "target_1"
+  | "target_2"
+  | "rel_volume"
+  | "rsi14"
+  | "rs_50d";
+
+type SortDir = "asc" | "desc";
+
+const TEXT_SORT_KEYS: SortKey[] = ["symbol", "cap_tier", "primary_horizon"];
+
+function compareNullable(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  dir: SortDir
+): number {
+  const av = a ?? null;
+  const bv = b ?? null;
+  if (av === null && bv === null) return 0;
+  if (av === null) return 1; // nulls always last
+  if (bv === null) return -1;
+  return dir === "asc" ? av - bv : bv - av;
+}
 
 function horizonBadgeClass(h: Sp1ScreenerHit["primary_horizon"]): string {
   if (h === "BOTH") {
@@ -107,7 +137,20 @@ export function Sp1ScreenerPanel() {
 
   const [filterText, setFilterText] = useState("");
   const [sectorFilter, setSectorFilter] = useState("ALL");
-  const [sortBy, setSortBy] = useState<SortBy>("score");
+  const [sortKey, setSortKey] = useState<SortKey>("score");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const toggleSort = useCallback(
+    (key: SortKey) => {
+      if (key === sortKey) {
+        setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+      } else {
+        setSortKey(key);
+        setSortDir(TEXT_SORT_KEYS.includes(key) ? "asc" : "desc");
+      }
+    },
+    [sortKey]
+  );
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(initialSym);
   const [selectedExchange, setSelectedExchange] = useState<Exchange>(initialExch);
@@ -277,21 +320,59 @@ export function Sp1ScreenerPanel() {
         (item.cap_tier || "").toLowerCase().includes(q)
       );
     });
-    if (sortBy === "volume_surge") {
-      return [...list].sort(
-        (a, b) => (b.rel_volume ?? -1) - (a.rel_volume ?? -1) || b.best_score - a.best_score
-      );
-    }
-    return [...list].sort((a, b) => {
-      if (mode === "swing") return b.swing_score - a.swing_score || a.symbol.localeCompare(b.symbol);
-      if (mode === "positional") {
-        return b.positional_score - a.positional_score || a.symbol.localeCompare(b.symbol);
+
+    const numericValue = (item: Sp1ScreenerHit): number | null | undefined => {
+      switch (sortKey) {
+        case "score":
+          if (mode === "swing") return item.swing_score;
+          if (mode === "positional") return item.positional_score;
+          return item.best_score;
+        case "close":
+          return item.last_price;
+        case "entry":
+          return (item.entry_low + item.entry_high) / 2;
+        case "stop_loss":
+          return item.stop_loss;
+        case "target_1":
+          return item.target_1;
+        case "target_2":
+          return item.target_2;
+        case "rel_volume":
+          return item.rel_volume;
+        case "rsi14":
+          return item.rsi14;
+        case "rs_50d":
+          return item.rs_vs_nifty_50d_pct;
+        default:
+          return null;
       }
-      const rankA = a.primary_horizon === "BOTH" ? 0 : 1;
-      const rankB = b.primary_horizon === "BOTH" ? 0 : 1;
-      return rankA - rankB || b.best_score - a.best_score || a.symbol.localeCompare(b.symbol);
+    };
+
+    const stringValue = (item: Sp1ScreenerHit): string => {
+      switch (sortKey) {
+        case "symbol":
+          return item.symbol;
+        case "cap_tier":
+          return item.cap_tier || "";
+        case "primary_horizon":
+          return item.primary_horizon || "";
+        default:
+          return "";
+      }
+    };
+
+    return [...list].sort((a, b) => {
+      let base: number;
+      if (TEXT_SORT_KEYS.includes(sortKey)) {
+        const av = stringValue(a);
+        const bv = stringValue(b);
+        base = sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
+      } else {
+        base = compareNullable(numericValue(a), numericValue(b), sortDir);
+      }
+      return base || a.symbol.localeCompare(b.symbol);
     });
-  }, [hits, filterText, sectorFilter, sortBy, mode]);
+  }, [hits, filterText, sectorFilter, sortKey, sortDir, mode]);
 
   const selectedHit = useMemo(
     () => hits.find((x) => x.symbol === selectedSymbol) ?? null,
@@ -302,6 +383,43 @@ export function Sp1ScreenerPanel() {
     progress && progress.total > 0
       ? Math.min(100, Math.round((progress.done / progress.total) * 100))
       : 0;
+
+  const sortHeader = (
+    label: string,
+    key: SortKey,
+    align: "left" | "right",
+    padding: string
+  ) => {
+    const active = sortKey === key;
+    return (
+      <th
+        className={cn("py-2", padding)}
+        aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSort(key)}
+          aria-label={`Sort by ${label}`}
+          className={cn(
+            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+            active && "text-brand",
+            align === "right" && "w-full justify-end"
+          )}
+        >
+          <span>{label}</span>
+          {active ? (
+            sortDir === "asc" ? (
+              <ChevronUp className="h-3 w-3 shrink-0" />
+            ) : (
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            )
+          ) : (
+            <ArrowUpDown className="h-2.5 w-2.5 shrink-0 opacity-40" />
+          )}
+        </button>
+      </th>
+    );
+  };
 
   return (
     <div className="space-y-3">
@@ -671,10 +789,24 @@ export function Sp1ScreenerPanel() {
               </select>
               <select
                 aria-label="Sort results by"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortBy)}
+                value={
+                  sortKey === "score"
+                    ? "score"
+                    : sortKey === "rel_volume"
+                      ? "volume_surge"
+                      : "custom"
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "custom") return;
+                  setSortKey(val === "volume_surge" ? "rel_volume" : "score");
+                  setSortDir("desc");
+                }}
                 className="input-terminal py-1 pl-2 pr-6 text-xs font-medium"
               >
+                <option value="custom" disabled hidden>
+                  Sort: Column
+                </option>
                 <option value="score">Sort: S&amp;P1 Score</option>
                 <option value="volume_surge">Sort: Volume Surge</option>
               </select>
@@ -700,18 +832,18 @@ export function Sp1ScreenerPanel() {
             <table className="w-full min-w-[900px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-subtle text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="py-2 pr-3">Stock</th>
-                  <th className="py-2 px-2">Tier</th>
-                  <th className="py-2 px-2">Signal</th>
-                  <th className="py-2 px-2 text-right">Score</th>
-                  <th className="py-2 px-2 text-right">Close</th>
-                  <th className="py-2 px-2 text-right">Entry Zone</th>
-                  <th className="py-2 px-2 text-right">Stop-Loss</th>
-                  <th className="py-2 px-2 text-right">Target 1</th>
-                  <th className="py-2 px-2 text-right">Target 2</th>
-                  <th className="py-2 px-2 text-right">Vol Surge</th>
-                  <th className="py-2 px-2 text-right">RSI(14)</th>
-                  <th className="py-2 pl-2 text-right">RS 50d</th>
+                  {sortHeader("Stock", "symbol", "left", "pr-3")}
+                  {sortHeader("Tier", "cap_tier", "left", "px-2")}
+                  {sortHeader("Signal", "primary_horizon", "left", "px-2")}
+                  {sortHeader("Score", "score", "right", "px-2")}
+                  {sortHeader("Close", "close", "right", "px-2")}
+                  {sortHeader("Entry Zone", "entry", "right", "px-2")}
+                  {sortHeader("Stop-Loss", "stop_loss", "right", "px-2")}
+                  {sortHeader("Target 1", "target_1", "right", "px-2")}
+                  {sortHeader("Target 2", "target_2", "right", "px-2")}
+                  {sortHeader("Vol Surge", "rel_volume", "right", "px-2")}
+                  {sortHeader("RSI(14)", "rsi14", "right", "px-2")}
+                  {sortHeader("RS 50d", "rs_50d", "right", "pl-2")}
                 </tr>
               </thead>
               <tbody>
