@@ -18,7 +18,6 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { AddMoneyModal } from "@/components/AddMoneyModal";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge, OrderStatusBadge } from "@/components/FreshnessBadge";
@@ -26,11 +25,6 @@ import {
   PriceChart,
   type HorizontalPriceLine,
 } from "@/components/LightweightChart";
-import {
-  TradeLabHeader,
-  type TradeLabTabId,
-} from "@/components/TradeLabHeader";
-import { TradeLabTabPanels } from "@/components/TradeLabTabPanels";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -54,7 +48,6 @@ import type {
   ChartTimeframe,
   EmotionalState,
   Exchange,
-  FundsLedgerItem,
   OrderPreviewResponse,
   OrderRecord,
   OrderSide,
@@ -113,14 +106,10 @@ function TradeDeskInner() {
   const {
     activePortfolioId,
     activePortfolio,
-    marketStatus,
     refreshPortfolios,
     preferences,
     updatePreferences,
   } = useWorkspace();
-
-  const [activeTab, setActiveTab] = useState<TradeLabTabId>("dashboard");
-  const [addMoneyOpen, setAddMoneyOpen] = useState(false);
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(initialSymbol);
   const [selectedExchange, setSelectedExchange] = useState<Exchange>(initialExchange);
@@ -161,9 +150,6 @@ function TradeDeskInner() {
     useState<TradeHistoryItem | null>(null);
   const [openPositions, setOpenPositions] = useState<PositionView[]>([]);
   const [openOrders, setOpenOrders] = useState<OrderRecord[]>([]);
-  const [allOrders, setAllOrders] = useState<OrderRecord[]>([]);
-  const [ledgerItems, setLedgerItems] = useState<FundsLedgerItem[]>([]);
-  const [closedTrades, setClosedTrades] = useState<TradeHistoryItem[]>([]);
   const [strategies, setStrategies] = useState<StrategyRecord[]>([]);
   const [watchlists, setWatchlists] = useState<WatchlistRecord[]>([]);
   const [watchlistSavedMsg, setWatchlistSavedMsg] = useState<string | null>(null);
@@ -307,8 +293,6 @@ function TradeDeskInner() {
         quantApi.getSymbolTradeHistory(selectedSymbol, activePortfolioId),
       ]);
       setOpenPositions(ws.positions);
-      setAllOrders(ws.orders);
-      setLedgerItems(ws.ledger ?? []);
       setOpenOrders(
         ws.orders.filter(
           (o) => o.status === "OPEN" || o.status === "PARTIAL"
@@ -319,14 +303,6 @@ function TradeDeskInner() {
       /* non-fatal auxiliary context */
     }
   }, [activePortfolioId, selectedSymbol]);
-
-  useEffect(() => {
-    if (activeTab !== "closed" || !activePortfolioId) return;
-    quantApi
-      .getTradeHistory(activePortfolioId, { side: "SELL" })
-      .then((res) => setClosedTrades(res.trades ?? []))
-      .catch(() => setClosedTrades([]));
-  }, [activeTab, activePortfolioId]);
 
   useEffect(() => {
     void loadPortfolioSymbolContext();
@@ -1350,33 +1326,7 @@ function TradeDeskInner() {
   }
 
   return (
-    <div className="space-y-4">
-      <TradeLabHeader
-        portfolio={activePortfolio}
-        marketStatus={marketStatus}
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-      />
-
-      {activeTab !== "dashboard" ? (
-        <TradeLabTabPanels
-          tab={activeTab}
-          portfolio={activePortfolio}
-          positions={openPositions}
-          orders={allOrders}
-          closedTrades={closedTrades}
-          ledger={ledgerItems}
-          watchlists={watchlists}
-          onSelectSymbol={(sym, ex) => {
-            setSelectedSymbol(sym);
-            setSelectedExchange(ex);
-            setActiveTab("dashboard");
-          }}
-          onCancelOrder={(id) => void handleCancelResting(id)}
-          onOpenAddMoney={() => setAddMoneyOpen(true)}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
       {/* Center Stock Telemetry + Interactive TradingView Chart */}
       <section className="space-y-3 xl:col-span-8">
         <ErrorBanner error={marketError} onRetry={loadMarketData} />
@@ -1894,13 +1844,6 @@ function TradeDeskInner() {
           </div>
         </div>
       )}
-        </div>
-      )}
-
-      <AddMoneyModal
-        open={addMoneyOpen}
-        onClose={() => setAddMoneyOpen(false)}
-      />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CandlestickChart,
   CheckCircle2,
@@ -22,6 +23,11 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { FreshnessBadge, SegmentBadge } from "@/components/FreshnessBadge";
 import { PortfolioAnalyticsDonuts } from "@/components/PortfolioAnalyticsDonuts";
 import { CardGridSkeleton, TableSkeleton } from "@/components/Skeleton";
+import {
+  TradeLabHeader,
+  type TradeLabTabId,
+} from "@/components/TradeLabHeader";
+import { TradeLabTabPanels } from "@/components/TradeLabTabPanels";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -34,12 +40,26 @@ import {
   generateIdempotencyKey,
   toNum,
 } from "@/lib/format";
-import type { PortfolioWorkspaceResponse, PositionView } from "@/types/api";
+import type {
+  PortfolioWorkspaceResponse,
+  PositionView,
+  TradeHistoryItem,
+  WatchlistRecord,
+} from "@/types/api";
 
 type ViewMode = "table" | "cards";
 
 export default function MyHoldingsPage() {
-  const { activePortfolioId, activePortfolio, refreshPortfolios } = useWorkspace();
+  const router = useRouter();
+  const {
+    activePortfolioId,
+    activePortfolio,
+    marketStatus,
+    refreshPortfolios,
+  } = useWorkspace();
+  const [activeTab, setActiveTab] = useState<TradeLabTabId>("holdings");
+  const [closedTrades, setClosedTrades] = useState<TradeHistoryItem[]>([]);
+  const [watchlists, setWatchlists] = useState<WatchlistRecord[]>([]);
   const [workspace, setWorkspace] = useState<PortfolioWorkspaceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -76,6 +96,31 @@ export default function MyHoldingsPage() {
   useEffect(() => {
     void loadHoldings();
   }, [loadHoldings]);
+
+  useEffect(() => {
+    if (activeTab !== "watchlist") return;
+    quantApi
+      .listWatchlists(false)
+      .then(setWatchlists)
+      .catch(() => setWatchlists([]));
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "closed" || !activePortfolioId) return;
+    quantApi
+      .getTradeHistory(activePortfolioId, { side: "SELL" })
+      .then((res) => setClosedTrades(res.trades ?? []))
+      .catch(() => setClosedTrades([]));
+  }, [activeTab, activePortfolioId]);
+
+  async function handleCancelOrder(orderId: string) {
+    try {
+      await quantApi.cancelOrder(orderId);
+      await Promise.all([loadHoldings(), refreshPortfolios()]);
+    } catch (err) {
+      setError(err);
+    }
+  }
 
   async function handleExitAll(pos: PositionView) {
     if (!activePortfolioId) return;
@@ -196,6 +241,50 @@ export default function MyHoldingsPage() {
 
   return (
     <div className="space-y-4">
+      <TradeLabHeader
+        portfolio={summary ?? null}
+        marketStatus={marketStatus}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          if (tab === "dashboard") {
+            router.push("/desk");
+            return;
+          }
+          setActiveTab(tab);
+        }}
+      />
+
+      {activeTab !== "holdings" && activeTab !== "dashboard" ? (
+        <>
+          <ErrorBanner error={error} onRetry={loadHoldings} />
+          {actionMsg && (
+            <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-bull">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4" />
+                {actionMsg}
+              </span>
+              <button type="button" onClick={() => setActionMsg(null)}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <TradeLabTabPanels
+            tab={activeTab}
+            portfolio={summary ?? null}
+            positions={positions}
+            orders={workspace?.orders ?? []}
+            closedTrades={closedTrades}
+            ledger={workspace?.ledger ?? []}
+            watchlists={watchlists}
+            onSelectSymbol={(sym, ex) =>
+              router.push(`/desk?symbol=${encodeURIComponent(sym)}&exchange=${ex}`)
+            }
+            onCancelOrder={(id) => void handleCancelOrder(id)}
+            onOpenAddMoney={() => setAddMoneyOpen(true)}
+          />
+        </>
+      ) : (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="flex items-center gap-2 text-base font-bold text-ink-primary">
@@ -260,100 +349,6 @@ export default function MyHoldingsPage() {
         </div>
       ) : (
         <>
-          {/* Compact Portfolio & Holdings KPI Strip */}
-          {summary && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              <div className="panel px-3 py-2">
-                <div className="text-[10px] text-ink-muted">Net Portfolio Value</div>
-                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
-                  {formatINR(summary.net_equity)}
-                </div>
-                <div className="text-[10px] text-ink-muted">
-                  Init {formatINR(summary.initial_capital)} ·{" "}
-                  <span
-                    className={cn(
-                      "num-mono font-semibold",
-                      toNum(summary.net_return_pct) >= 0 ? "text-bull" : "text-bear"
-                    )}
-                  >
-                    {formatPct(summary.net_return_pct)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="panel px-3 py-2">
-                <div className="text-[10px] text-ink-muted">Invested Value</div>
-                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
-                  {formatINR(summary.invested_cost)}
-                </div>
-                <div className="text-[10px] text-ink-muted">
-                  {positions.length} active holding{positions.length === 1 ? "" : "s"}
-                </div>
-              </div>
-
-              <div className="panel px-3 py-2">
-                <div className="text-[10px] text-ink-muted">Current Holdings</div>
-                <div className="mt-0.5 num-mono text-base font-bold text-ink-primary">
-                  {formatINR(summary.market_value)}
-                </div>
-                <div className="text-[10px] text-ink-muted">
-                  Cash:{" "}
-                  <span className="num-mono text-ink-secondary">{formatINR(availableCash)}</span>
-                </div>
-              </div>
-
-              <div className="panel px-3 py-2">
-                <div className="text-[10px] text-ink-muted">Unrealized G/L</div>
-                <div
-                  className={cn(
-                    "mt-0.5 num-mono text-base font-bold",
-                    toNum(summary.unrealized_pnl) >= 0 ? "text-bull" : "text-bear"
-                  )}
-                >
-                  {formatSignedINR(summary.unrealized_pnl)}
-                </div>
-                <div className="text-[10px] text-ink-muted">
-                  <span
-                    className={cn(
-                      "num-mono font-semibold",
-                      holdingsPctReturn >= 0 ? "text-bull" : "text-bear"
-                    )}
-                  >
-                    {formatPct(holdingsPctReturn)}
-                  </span>{" "}
-                  · Realized{" "}
-                  <span className="num-mono">{formatSignedINR(summary.realized_pnl)}</span>
-                </div>
-              </div>
-
-              <div className="panel px-3 py-2 col-span-2 sm:col-span-1">
-                <div className="text-[10px] text-ink-muted">Winners vs Losers</div>
-                <div className="mt-0.5 flex items-center gap-2.5 text-sm font-bold num-mono">
-                  <span className="inline-flex items-center gap-1 text-bull">
-                    <TrendingUp className="h-3.5 w-3.5" /> {gainersCount}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-bear">
-                    <TrendingDown className="h-3.5 w-3.5" /> {losersCount}
-                  </span>
-                </div>
-                {bestPos ? (
-                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-ink-muted">
-                    <span className="truncate font-mono text-bull">
-                      Best {bestPos.symbol} {formatSignedINR(bestPos.unrealized_pnl)}
-                    </span>
-                    {worstPos && worstPos.id !== bestPos.id && (
-                      <span className="truncate font-mono text-bear">
-                        Weak {worstPos.symbol} {formatSignedINR(worstPos.unrealized_pnl)}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="mt-0.5 text-[10px] text-ink-muted">No open holdings</div>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Filter Toolbar + View Toggle */}
           <div className="panel space-y-2.5 p-3 text-xs">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -838,6 +833,8 @@ export default function MyHoldingsPage() {
 
           {/* Zerodha-Style Portfolio Analytics Donut Charts (Bottom) */}
           <PortfolioAnalyticsDonuts positions={positions} />
+        </>
+      )}
         </>
       )}
       <AddMoneyModal
