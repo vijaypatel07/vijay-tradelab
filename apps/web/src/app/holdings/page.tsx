@@ -245,16 +245,10 @@ export default function MyHoldingsPage() {
         portfolio={summary ?? null}
         marketStatus={marketStatus}
         activeTab={activeTab}
-        onTabChange={(tab) => {
-          if (tab === "dashboard") {
-            router.push("/desk");
-            return;
-          }
-          setActiveTab(tab);
-        }}
+        onTabChange={setActiveTab}
       />
 
-      {activeTab !== "holdings" && activeTab !== "dashboard" ? (
+      {activeTab !== "holdings" ? (
         <>
           <ErrorBanner error={error} onRetry={loadHoldings} />
           {actionMsg && (

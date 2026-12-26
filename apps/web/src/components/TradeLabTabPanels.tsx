@@ -17,7 +17,7 @@ import type {
 import type { TradeLabTabId } from "@/components/TradeLabHeader";
 
 interface TradeLabTabPanelsProps {
-  tab: Exclude<TradeLabTabId, "dashboard">;
+  tab: Exclude<TradeLabTabId, "holdings">;
   portfolio: PortfolioSummary | null;
   positions: PositionView[];
   orders: OrderRecord[];
@@ -88,8 +88,8 @@ export function TradeLabTabPanels({
     );
   }
 
-  if (tab === "positions" || tab === "holdings") {
-    const title = tab === "positions" ? "Open Positions" : "Holdings";
+  if (tab === "positions") {
+    const title = "Open Positions";
     return (
       <div className="panel space-y-3 p-4">
         <div className="flex items-center justify-between">
@@ -105,7 +105,7 @@ export function TradeLabTabPanels({
         </div>
         {positions.length === 0 ? (
           <p className="py-6 text-center text-xs text-ink-muted">
-            No open {tab === "positions" ? "positions" : "holdings"} yet. Place a BUY order from the Dashboard tab to get started.
+            No open positions yet. Place a BUY order from Trade Lab to get started.
           </p>
         ) : (
           <div className="overflow-x-auto">

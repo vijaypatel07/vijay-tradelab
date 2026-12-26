@@ -6,20 +6,18 @@ import { formatINR, toNum } from "@/lib/format";
 import type { MarketStatusInfo, PortfolioSummary } from "@/types/api";
 
 export type TradeLabTabId =
-  | "dashboard"
+  | "holdings"
   | "watchlist"
   | "positions"
-  | "holdings"
   | "orders"
   | "closed"
   | "funds"
   | "reports";
 
 export const TRADE_LAB_TABS: Array<{ id: TradeLabTabId; label: string }> = [
-  { id: "dashboard", label: "Dashboard" },
+  { id: "holdings", label: "Holdings" },
   { id: "watchlist", label: "Watchlist" },
   { id: "positions", label: "Positions" },
-  { id: "holdings", label: "Holdings" },
   { id: "orders", label: "Orders" },
   { id: "closed", label: "Closed trades" },
   { id: "funds", label: "Funds" },
