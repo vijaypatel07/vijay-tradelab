@@ -40,3 +40,6 @@ Thumbs.db
 
 # Local conversation log (never commit)
 .conversation
+
+# Local reference mirror (never commit)
+ph web/
