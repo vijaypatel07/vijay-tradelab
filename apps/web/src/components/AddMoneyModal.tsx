@@ -147,7 +147,7 @@ export function AddMoneyModal({ open, onClose, onSuccess }: AddMoneyModalProps) 
               id="add-money-amount"
               type="number"
               min={1}
-              step={100}
+              step={1}
               value={amountInput}
               onChange={(e) => setAmountInput(e.target.value)}
               placeholder="Enter amount"

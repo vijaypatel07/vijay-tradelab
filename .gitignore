@@ -43,3 +43,6 @@ Thumbs.db
 
 # Local reference mirror (never commit)
 ph web/
+
+# Repomix generated pack output (never commit)
+repomix-output.*
