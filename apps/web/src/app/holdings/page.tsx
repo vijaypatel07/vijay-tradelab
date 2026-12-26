@@ -4,18 +4,16 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CandlestickChart,
   CheckCircle2,
   Clock,
   Layers,
-  LayoutGrid,
   LineChart,
   Plus,
   RefreshCw,
-  Search,
-  Table2,
-  TrendingDown,
-  TrendingUp,
   X,
 } from "lucide-react";
 import { AddMoneyModal } from "@/components/AddMoneyModal";
@@ -47,7 +45,15 @@ import type {
   WatchlistRecord,
 } from "@/types/api";
 
-type ViewMode = "table" | "cards";
+type SortKey =
+  | "symbol"
+  | "quantity"
+  | "avg_entry_price"
+  | "current_price"
+  | "market_value"
+  | "unrealized_pct"
+  | "unrealized_pnl"
+  | "days_held";
 
 export default function MyHoldingsPage() {
   const router = useRouter();
@@ -66,14 +72,28 @@ export default function MyHoldingsPage() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [addMoneyOpen, setAddMoneyOpen] = useState(false);
   const [closingId, setClosingId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("table");
+  const [sortKey, setSortKey] = useState<SortKey>("market_value");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
-  const [query, setQuery] = useState("");
-  const [sectorFilter, setSectorFilter] = useState("ALL");
-  const [pnlFilter, setPnlFilter] = useState<"ALL" | "GAIN" | "LOSS">("ALL");
-  const [sortBy, setSortBy] = useState<
-    "market_value" | "unrealized_pnl" | "unrealized_pct" | "days_held"
-  >("market_value");
+  function handleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "symbol" ? "asc" : "desc");
+    }
+  }
+
+  function renderSortIcon(key: SortKey) {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="h-3 w-3 opacity-45" aria-hidden="true" />;
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-brand" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-brand" aria-hidden="true" />
+    );
+  }
 
   const loadHoldings = useCallback(async () => {
     if (!activePortfolioId) {
@@ -155,75 +175,19 @@ export default function MyHoldingsPage() {
 
   const summary = workspace?.summary ?? activePortfolio;
   const positions = useMemo(() => workspace?.positions ?? [], [workspace?.positions]);
-  const availableCash = toNum(
-    summary?.available_cash,
-    toNum(summary?.cash_balance) - toNum(summary?.reserved_cash)
-  );
 
-  const sectors = useMemo(
-    () => Array.from(new Set(positions.map((p) => p.sector))).sort(),
-    [positions]
-  );
-
-  const filteredPositions = useMemo(() => {
-    const q = query.trim().toUpperCase();
-    const list = positions.filter((pos) => {
-      if (
-        q &&
-        !pos.symbol.includes(q) &&
-        !(pos.company_name || "").toUpperCase().includes(q)
-      ) {
-        return false;
+  const sortedPositions = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...positions].sort((a, b) => {
+      if (sortKey === "symbol") {
+        return a.symbol.localeCompare(b.symbol) * dir;
       }
-      if (sectorFilter !== "ALL" && pos.sector !== sectorFilter) return false;
-      const unrl = toNum(pos.unrealized_pnl);
-      if (pnlFilter === "GAIN" && unrl < 0) return false;
-      if (pnlFilter === "LOSS" && unrl >= 0) return false;
-      return true;
+      if (sortKey === "days_held") {
+        return ((a.days_held ?? 0) - (b.days_held ?? 0)) * dir;
+      }
+      return (toNum(a[sortKey]) - toNum(b[sortKey])) * dir;
     });
-    return [...list].sort((a, b) => {
-      if (sortBy === "days_held") {
-        return (b.days_held ?? 0) - (a.days_held ?? 0);
-      }
-      return toNum(b[sortBy]) - toNum(a[sortBy]);
-    });
-  }, [positions, query, sectorFilter, pnlFilter, sortBy]);
-
-  const { bestPos, worstPos } = useMemo(() => {
-    const sectorMap = new Map<string, number>();
-    let totalMv = 0;
-    let best: PositionView | null = null;
-    let worst: PositionView | null = null;
-
-    for (const p of positions) {
-      const mv = toNum(p.market_value);
-      totalMv += mv;
-      sectorMap.set(p.sector, (sectorMap.get(p.sector) ?? 0) + mv);
-      if (!best || toNum(p.unrealized_pnl) > toNum(best.unrealized_pnl)) {
-        best = p;
-      }
-      if (!worst || toNum(p.unrealized_pnl) < toNum(worst.unrealized_pnl)) {
-        worst = p;
-      }
-    }
-
-    const allocation = Array.from(sectorMap.entries())
-      .map(([sector, mv]) => ({
-        sector,
-        mv,
-        pct: totalMv > 0 ? (mv / totalMv) * 100 : 0,
-      }))
-      .sort((a, b) => b.mv - a.mv);
-
-    return { sectorAllocation: allocation, bestPos: best, worstPos: worst };
-  }, [positions]);
-
-  const gainersCount = positions.filter((p) => toNum(p.unrealized_pnl) >= 0).length;
-  const losersCount = positions.filter((p) => toNum(p.unrealized_pnl) < 0).length;
-  const holdingsPctReturn =
-    summary && toNum(summary.invested_cost) > 0
-      ? (toNum(summary.unrealized_pnl) / toNum(summary.invested_cost)) * 100
-      : 0;
+  }, [positions, sortKey, sortDir]);
 
   return (
     <div className="space-y-4">
@@ -321,131 +285,128 @@ export default function MyHoldingsPage() {
         </div>
       ) : (
         <>
-          {/* Filter Toolbar + View Toggle */}
-          <div className="panel space-y-2.5 p-3 text-xs">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-muted" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Filter held stock..."
-                  className="input-terminal w-full py-1.5 pl-8 pr-2.5"
-                />
-              </div>
-
-              <select
-                value={sectorFilter}
-                onChange={(e) => setSectorFilter(e.target.value)}
-                className="input-terminal px-2.5 py-1.5"
-              >
-                <option value="ALL">All Sectors ({positions.length})</option>
-                {sectors.map((sec) => (
-                  <option key={sec} value={sec}>
-                    {sec}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={pnlFilter}
-                onChange={(e) => setPnlFilter(e.target.value as typeof pnlFilter)}
-                className="input-terminal px-2.5 py-1.5"
-              >
-                <option value="ALL">All Gainers &amp; Losers</option>
-                <option value="GAIN">In Profit Only</option>
-                <option value="LOSS">In Loss Only</option>
-              </select>
-
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="input-terminal px-2.5 py-1.5"
-              >
-                <option value="market_value">Sort: Current Value</option>
-                <option value="unrealized_pnl">Sort: ₹ Gain / Loss</option>
-                <option value="unrealized_pct">Sort: % Return</option>
-                <option value="days_held">Sort: Holding Period</option>
-              </select>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
-              <span className="text-[11px] text-ink-muted">
-                Showing {filteredPositions.length} of {positions.length} holdings
-              </span>
-              <div className="flex items-center gap-1.5">
-                <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("table")}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition",
-                      viewMode === "table"
-                        ? "bg-brand text-white"
-                        : "text-ink-secondary hover:text-ink-primary"
-                    )}
-                  >
-                    <Table2 className="h-3.5 w-3.5" />
-                    Positions Table
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("cards")}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition",
-                      viewMode === "cards"
-                        ? "bg-brand text-white"
-                        : "text-ink-secondary hover:text-ink-primary"
-                    )}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    Thesis Cards
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Holdings Content */}
-          {filteredPositions.length === 0 ? (
+          {sortedPositions.length === 0 ? (
             <div className="panel p-8 text-center text-xs text-ink-muted">
-              {positions.length === 0 ? (
-                <>
-                  You have no open holdings yet. Use{" "}
-                  <Link href="/chart" className="text-brand underline">
-                    Chart
-                  </Link>{" "}
-                  or{" "}
-                  <Link href="/desk" className="text-brand underline">
-                    Trade Terminal
-                  </Link>{" "}
-                  to buy your first NSE/BSE stock.
-                </>
-              ) : (
-                "No open holdings match your filters."
-              )}
+              You have no open holdings yet. Use{" "}
+              <Link href="/chart" className="text-brand underline">
+                Chart
+              </Link>{" "}
+              or{" "}
+              <Link href="/desk" className="text-brand underline">
+                Trade Terminal
+              </Link>{" "}
+              to buy your first NSE/BSE stock.
             </div>
-          ) : viewMode === "table" ? (
+          ) : (
             <div className="panel p-4">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[960px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-subtle text-[10px] uppercase tracking-wider text-ink-muted">
-                      <th className="py-2 pr-3">Stock &amp; Sector</th>
-                      <th className="py-2 px-2 text-right">Qty</th>
-                      <th className="py-2 px-2 text-right">Entry Price</th>
-                      <th className="py-2 px-2 text-right">
-                        <span className="inline-flex items-center gap-1">
-                          CMP (Live/EOD)
-                        </span>
+                      <th className="py-2 pr-3">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("symbol")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "symbol" && "text-ink-primary"
+                          )}
+                        >
+                          Stock &amp; Sector
+                          {renderSortIcon("symbol")}
+                        </button>
                       </th>
-                      <th className="py-2 px-2 text-right">Invested / Current</th>
-                      <th className="py-2 px-2 text-right">% Gain / Loss</th>
-                      <th className="py-2 px-2 text-right">Total ₹ P&amp;L</th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("quantity")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "quantity" && "text-ink-primary"
+                          )}
+                        >
+                          Qty
+                          {renderSortIcon("quantity")}
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("avg_entry_price")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "avg_entry_price" && "text-ink-primary"
+                          )}
+                        >
+                          Entry Price
+                          {renderSortIcon("avg_entry_price")}
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("current_price")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "current_price" && "text-ink-primary"
+                          )}
+                        >
+                          CMP (Live/EOD)
+                          {renderSortIcon("current_price")}
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("market_value")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "market_value" && "text-ink-primary"
+                          )}
+                        >
+                          Invested / Current
+                          {renderSortIcon("market_value")}
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("unrealized_pct")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "unrealized_pct" && "text-ink-primary"
+                          )}
+                        >
+                          % Gain / Loss
+                          {renderSortIcon("unrealized_pct")}
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("unrealized_pnl")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "unrealized_pnl" && "text-ink-primary"
+                          )}
+                        >
+                          Total ₹ P&amp;L
+                          {renderSortIcon("unrealized_pnl")}
+                        </button>
+                      </th>
                       <th className="py-2 px-2">
-                        <span className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSort("days_held")}
+                          className={cn(
+                            "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                            sortKey === "days_held" && "text-ink-primary"
+                          )}
+                        >
                           Holding Period
-                        </span>
+                          {renderSortIcon("days_held")}
+                        </button>
                       </th>
                       <th className="py-2 pl-2 text-right">
                         <span className="inline-flex items-center gap-1">
@@ -455,7 +416,7 @@ export default function MyHoldingsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-subtle/70">
-                    {filteredPositions.map((pos) => {
+                    {sortedPositions.map((pos) => {
                       const unrl = toNum(pos.unrealized_pnl);
                       const pct = toNum(pos.unrealized_pct);
                       const cost = toNum(pos.quantity) * toNum(pos.avg_entry_price);
@@ -576,132 +537,6 @@ export default function MyHoldingsPage() {
                     })}
                   </tbody>
                 </table>
-              </div>
-            </div>
-          ) : (
-            /* Thesis Cards */
-            <div className="panel p-4">
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {filteredPositions.map((pos) => {
-                  const dur = formatHoldingDuration(
-                    pos.days_held,
-                    pos.intended_holding_months
-                  );
-                  const unrl = toNum(pos.unrealized_pnl);
-                  return (
-                    <div
-                      key={pos.id}
-                      className="panel-elevated flex flex-col justify-between p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              href={`/desk?symbol=${encodeURIComponent(pos.symbol)}&exchange=${pos.exchange}`}
-                              className="font-mono text-sm font-bold text-brand hover:underline"
-                            >
-                              {pos.symbol}
-                            </Link>
-                            <SegmentBadge segment={pos.segment} />
-                            <FreshnessBadge tier={pos.data_freshness} compact />
-                          </div>
-                          <div className="text-[11px] text-ink-muted">
-                            {pos.company_name || pos.symbol} · {pos.sector}
-                          </div>
-                        </div>
-                        <div className="text-right num-mono">
-                          <div
-                            className={cn(
-                              "text-sm font-bold",
-                              unrl >= 0 ? "text-bull" : "text-bear"
-                            )}
-                          >
-                            {formatSignedINR(pos.unrealized_pnl)}
-                          </div>
-                          <div
-                            className={cn(
-                              "text-[11px]",
-                              unrl >= 0 ? "text-bull" : "text-bear"
-                            )}
-                          >
-                            {formatPct(pos.unrealized_pct)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 rounded bg-canvas p-2 text-[11px] num-mono">
-                        <div>
-                          <div className="text-[10px] text-ink-muted">Qty &amp; Avg</div>
-                          <div className="font-semibold text-ink-primary">
-                            {toNum(pos.quantity)} @ {formatINR(pos.avg_entry_price)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-ink-muted">CMP</div>
-                          <div className="font-semibold text-ink-primary">
-                            {formatINR(pos.current_price)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-ink-muted">SL / Target</div>
-                          <div className="font-semibold text-ink-secondary">
-                            {pos.planned_sl ? formatINR(pos.planned_sl) : "—"} /{" "}
-                            {pos.planned_target ? formatINR(pos.planned_target) : "—"}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-ink-primary">
-                            Held: {dur.heldLabel}
-                            {pos.opened_at
-                              ? ` (since ${formatDateTimeIST(pos.opened_at, { dateOnly: true })})`
-                              : ""}
-                          </span>
-                          <span className="text-ink-muted">{dur.statusText}</span>
-                        </div>
-                        {dur.targetLabel && (
-                          <div className="h-1.5 w-full rounded-full bg-canvas">
-                            <div
-                              className="h-1.5 rounded-full bg-brand transition-all"
-                              style={{ width: `${dur.progressPct}%` }}
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="rounded border border-subtle/70 bg-canvas/60 p-2.5 text-[11px]">
-                        <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                          <span>Investment Thesis</span>
-                          {pos.strategy_name && (
-                            <span className="text-brand">{pos.strategy_name}</span>
-                          )}
-                        </div>
-                        <p className="text-ink-secondary">
-                          {pos.investment_thesis ||
-                            "No written thesis captured on entry. Add notes via Trading Journal."}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
-                        <Link
-                          href={`/desk?symbol=${encodeURIComponent(pos.symbol)}&exchange=${pos.exchange}`}
-                          className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2.5 py-1 text-ink-primary hover:border-brand/50"
-                        >
-                          <CandlestickChart className="h-3 w-3 text-brand" />
-                          View Chart
-                        </Link>
-                        <Link
-                          href={`/desk?symbol=${encodeURIComponent(pos.symbol)}&exchange=${pos.exchange}&segment=${pos.segment}&side=SELL`}
-                          className="rounded bg-rose-500/15 px-3 py-1 font-semibold text-bear hover:bg-rose-500/25"
-                        >
-                          Partial / Full Exit
-                        </Link>
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             </div>
           )}
