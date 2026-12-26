@@ -141,6 +141,7 @@ export class ApiError extends Error {
 type ColdStartListener = (waking: boolean) => void;
 const coldStartListeners = new Set<ColdStartListener>();
 let activeColdStartRequests = 0;
+let backendConfirmedWarm = false;
 
 export function subscribeColdStart(listener: ColdStartListener): () => void {
   coldStartListeners.add(listener);
@@ -357,11 +358,12 @@ export async function apiFetch<T>(
       abortedByTimeout = true;
       controller.abort();
     }, timeoutMs);
+    const coldStartDelayMs = backendConfirmedWarm ? 12000 : 4500;
     let coldStartMarked = false;
     const coldStartTimer = setTimeout(() => {
       coldStartMarked = true;
       notifyColdStart(true);
-    }, 2200);
+    }, coldStartDelayMs);
 
     const baseUrl = getApiBaseUrl();
     const url = `${baseUrl}${normalizedPath}`;
@@ -374,6 +376,10 @@ export async function apiFetch<T>(
         signal: controller.signal,
         cache: cacheTtlMs > 0 ? "default" : "no-store",
       });
+
+    if (response.status < 502) {
+      backendConfirmedWarm = true;
+    }
 
     if (coldStartMarked) {
       coldStartMarked = false;
