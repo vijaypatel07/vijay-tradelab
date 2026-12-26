@@ -50,15 +50,15 @@ function FlowRowCard({ label, row }: { label: string; row: FiiDiiRow | null }) {
         )}
       </div>
 
-      {/* Main value: exact same vertical start, tabular numerals, no broken sign */}
+      {/* Main value: single-line, exact same vertical start, tabular numerals */}
       <div
         className={cn(
-          "mt-3 flex min-h-[30px] flex-wrap items-baseline gap-x-1 text-[22px] font-bold leading-[1.2] tracking-tight tabular-nums",
+          "mt-3 flex min-h-[24px] flex-nowrap items-baseline gap-x-1 whitespace-nowrap text-[16px] font-bold leading-6 tracking-tight tabular-nums",
           net === null ? "text-ink-muted" : pos ? "text-bull" : "text-bear"
         )}
       >
-        <span className="whitespace-nowrap">{amount}</span>
-        {suffix && <span className="whitespace-nowrap">{suffix}</span>}
+        <span>{amount}</span>
+        {suffix && <span className="text-[13px] font-semibold opacity-90">{suffix}</span>}
       </div>
 
       {/* Divider + equal-width Buy / Sell columns */}
