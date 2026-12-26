@@ -780,12 +780,25 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {/* Footer */}
         <footer className="no-print border-t border-subtle bg-surface px-4 pb-24 pt-6 text-ink-muted sm:px-5 lg:pb-6">
           <div className="mx-auto flex max-w-[1480px] flex-col gap-3 text-[11px] leading-relaxed lg:flex-row lg:items-center lg:justify-between">
-            <p className="max-w-3xl">
-              <strong className="text-ink-primary">Vijay TradeLab · Swing · Positional.</strong>{" "}
-              Educational information only, not investment advice. Not a SEBI-registered
-              investment adviser or research analyst. Free/delayed data may differ from live
-              exchange prices; verify before trading.
-            </p>
+            <div className="max-w-3xl space-y-1.5">
+              <p>
+                <strong className="text-ink-primary">Vijay TradeLab · Swing · Positional.</strong>{" "}
+                Educational information only, not investment advice. Not a SEBI-registered
+                investment adviser or research analyst. Free/delayed data may differ from live
+                exchange prices; verify before trading.
+              </p>
+              <p>
+                We&apos;d love to hear your feedback! Please feel free to share your thoughts and
+                suggestions with us at{" "}
+                <a
+                  href="mailto:vijay.patell@outlook.in"
+                  className="text-brand hover:underline"
+                >
+                  vijay.patell@outlook.in
+                </a>
+                .
+              </p>
+            </div>
             <p className="shrink-0">
               Charts powered by{" "}
               <a
