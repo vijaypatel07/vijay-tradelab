@@ -155,20 +155,6 @@ export default function MyHoldingsPage() {
 
   const summary = workspace?.summary ?? activePortfolio;
   const positions = useMemo(() => workspace?.positions ?? [], [workspace?.positions]);
-  const recentOrders = useMemo(() => {
-    const all = workspace?.orders ?? [];
-    return [...all]
-      .filter((o) =>
-        ["OPEN", "PENDING", "TRIGGERED", "PARTIALLY_FILLED", "FILLED"].includes(
-          String(o.status || "").toUpperCase()
-        )
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      )
-      .slice(0, 10);
-  }, [workspace?.orders]);
   const availableCash = toNum(
     summary?.available_cash,
     toNum(summary?.cash_balance) - toNum(summary?.reserved_cash)
@@ -719,104 +705,6 @@ export default function MyHoldingsPage() {
               </div>
             </div>
           )}
-          {/* Recent Orders (Last 10 Open & Executed) */}
-          <div className="panel p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
-                Recent Orders (Last 10 Open &amp; Executed)
-              </h2>
-              <Link
-                href="/history"
-                className="text-[11px] font-semibold text-brand hover:underline"
-              >
-                View Full History →
-              </Link>
-            </div>
-            {recentOrders.length === 0 ? (
-              <div className="rounded border border-dashed border-subtle p-4 text-center text-xs text-ink-muted">
-                No open or executed orders yet.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-subtle text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                      <th className="py-2 pr-3">Symbol</th>
-                      <th className="py-2 px-2">Side</th>
-                      <th className="py-2 px-2">Type</th>
-                      <th className="py-2 px-2 text-right">Qty</th>
-                      <th className="py-2 px-2 text-right">Price / Fill</th>
-                      <th className="py-2 px-2">Status</th>
-                      <th className="py-2 pl-2 text-right">Time</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recentOrders.map((ord) => {
-                      const fillPrice =
-                        ord.executions && ord.executions.length > 0
-                          ? ord.executions[0].fill_price
-                          : ord.limit_price ?? ord.stop_price ?? null;
-                      const isOpen = [
-                        "OPEN",
-                        "PENDING",
-                        "TRIGGERED",
-                        "PARTIALLY_FILLED",
-                      ].includes(String(ord.status || "").toUpperCase());
-                      return (
-                        <tr
-                          key={ord.id}
-                          className="border-b border-subtle/60 hover:bg-elevated/60"
-                        >
-                          <td className="py-2 pr-3 font-mono font-semibold text-ink-primary">
-                            {ord.symbol}
-                          </td>
-                          <td className="py-2 px-2">
-                            <span
-                              className={cn(
-                                "rounded px-1.5 py-0.5 text-[10px] font-bold",
-                                ord.side === "BUY"
-                                  ? "bg-emerald-500/15 text-bull"
-                                  : "bg-rose-500/15 text-bear"
-                              )}
-                            >
-                              {ord.side}
-                            </span>
-                          </td>
-                          <td className="py-2 px-2 font-mono text-[11px] text-ink-secondary">
-                            {ord.order_type}
-                          </td>
-                          <td className="py-2 px-2 text-right num-mono text-ink-primary">
-                            {toNum(ord.filled_quantity) > 0 && isOpen
-                              ? `${toNum(ord.filled_quantity)} / ${toNum(ord.quantity)}`
-                              : toNum(ord.quantity)}
-                          </td>
-                          <td className="py-2 px-2 text-right num-mono text-ink-secondary">
-                            {fillPrice !== null ? formatINR(fillPrice) : "MKT"}
-                          </td>
-                          <td className="py-2 px-2">
-                            <span
-                              className={cn(
-                                "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                                isOpen
-                                  ? "border-amber-500/40 bg-amber-500/15 text-warn"
-                                  : "border-emerald-500/40 bg-emerald-500/15 text-bull"
-                              )}
-                            >
-                              {ord.status}
-                            </span>
-                          </td>
-                          <td className="py-2 pl-2 text-right text-[11px] text-ink-muted">
-                            {formatDateTimeIST(ord.created_at)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
           {/* Zerodha-Style Portfolio Analytics Donut Charts (Bottom) */}
           <PortfolioAnalyticsDonuts positions={positions} />
         </>
