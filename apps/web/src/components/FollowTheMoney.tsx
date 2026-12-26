@@ -343,64 +343,185 @@ export function FollowTheMoney({
         ref={stageRef}
         className="vtl-blueprint-grid relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6"
       >
-        {/* Full-stage SVG connecting exact right-center edge of NSE orb -> sectors -> leading stocks */}
+        {/* Full-stage theme-aware Sankey gradient ribbons connecting exact right-center edge of NSE orb -> sectors -> leading stocks */}
         {geometry && geometry.rows.length === nodes.length && (
           <svg
             viewBox={`0 0 ${geometry.width} ${geometry.height}`}
             className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block"
             aria-hidden="true"
           >
-            {nodes.map((node, i) => {
-              const row = geometry.rows[i];
-              const green = node.isPositive;
-              const stroke = green ? "#34d399" : "#fb7185";
-              const strokeBg = green
-                ? "rgba(16,185,129,0.22)"
-                : "rgba(244,63,94,0.22)";
-              const dur = Math.max(
-                0.7,
-                Math.min(2.4, 1.4 / Math.max(0.5, node.relVol))
+            <defs>
+              <linearGradient
+                id="vtl-sankey-bull-left"
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor="var(--accent-brand)" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="var(--accent-bull)" stopOpacity="0.46" />
+              </linearGradient>
+              <linearGradient
+                id="vtl-sankey-bear-left"
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor="var(--accent-brand)" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="var(--accent-bear)" stopOpacity="0.46" />
+              </linearGradient>
+              <linearGradient
+                id="vtl-sankey-bull-right"
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor="var(--accent-bull)" stopOpacity="0.42" />
+                <stop offset="100%" stopColor="var(--accent-bull)" stopOpacity="0.22" />
+              </linearGradient>
+              <linearGradient
+                id="vtl-sankey-bear-right"
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor="var(--accent-bear)" stopOpacity="0.42" />
+                <stop offset="100%" stopColor="var(--accent-bear)" stopOpacity="0.22" />
+              </linearGradient>
+            </defs>
+
+            {(() => {
+              const maxTurnover = Math.max(
+                1,
+                ...nodes.map((n) => n.turnoverCr || 0)
               );
               const { originX, originY } = geometry;
-              const dx = Math.max(0, row.sectorLeftX - originX);
-              // Symmetrical cubic Bézier with horizontal tangents at both endpoints
-              const cpX = originX + dx * 0.5;
-              const dLeft = `M ${originX} ${originY} C ${cpX} ${originY}, ${cpX} ${row.sectorMidY}, ${row.sectorLeftX} ${row.sectorMidY}`;
-              const dRight = `M ${row.sectorRightX} ${row.sectorMidY} L ${row.stockLeftX} ${row.stockMidY}`;
+              const startX = originX - 2; // slightly tucked inside circle border so zero visual gap
 
               return (
-                <g key={`curve-${node.sector}`}>
-                  <path
-                    d={dLeft}
-                    fill="none"
-                    stroke={strokeBg}
+                <>
+                  {nodes.map((node, i) => {
+                    const row = geometry.rows[i];
+                    const green = node.isPositive;
+                    const accentVar = green
+                      ? "var(--accent-bull)"
+                      : "var(--accent-bear)";
+                    const fillLeft = green
+                      ? "url(#vtl-sankey-bull-left)"
+                      : "url(#vtl-sankey-bear-left)";
+                    const fillRight = green
+                      ? "url(#vtl-sankey-bull-right)"
+                      : "url(#vtl-sankey-bear-right)";
+                    const dur = Math.max(
+                      0.7,
+                      Math.min(2.4, 1.4 / Math.max(0.5, node.relVol))
+                    );
+
+                    const ratio = Math.max(
+                      0.25,
+                      Math.min(1, (node.turnoverCr || 0) / maxTurnover)
+                    );
+                    const ribbonH = Math.round(10 + ratio * 16); // 10px–26px at sector edge
+                    const halfEnd = ribbonH / 2;
+                    const halfStart = Math.max(4, ribbonH * 0.34);
+
+                    const endX = row.sectorLeftX + 1; // flush with card border
+                    const dx = Math.max(0, endX - startX);
+                    const cpX = startX + dx * 0.5;
+
+                    // Filled symmetrical Sankey ribbon (NSE circle -> sector card)
+                    const ribbonLeft = [
+                      `M ${startX} ${originY - halfStart}`,
+                      `C ${cpX} ${originY - halfStart}, ${cpX} ${row.sectorMidY - halfEnd}, ${endX} ${row.sectorMidY - halfEnd}`,
+                      `L ${endX} ${row.sectorMidY + halfEnd}`,
+                      `C ${cpX} ${row.sectorMidY + halfEnd}, ${cpX} ${originY + halfStart}, ${startX} ${originY + halfStart}`,
+                      "Z",
+                    ].join(" ");
+
+                    // Centerline animated flow path (NSE circle -> sector card)
+                    const dLeft = `M ${startX} ${originY} C ${cpX} ${originY}, ${cpX} ${row.sectorMidY}, ${endX} ${row.sectorMidY}`;
+
+                    // Filled bridge ribbon + centerline (sector card -> leading stock card)
+                    const rStartX = row.sectorRightX - 1;
+                    const rEndX = row.stockLeftX + 1;
+                    const rDx = Math.max(0, rEndX - rStartX);
+                    const rCpX = rStartX + rDx * 0.5;
+                    const halfBridge = Math.max(5, halfEnd * 0.85);
+                    const ribbonRight = [
+                      `M ${rStartX} ${row.sectorMidY - halfBridge}`,
+                      `C ${rCpX} ${row.sectorMidY - halfBridge}, ${rCpX} ${row.stockMidY - halfBridge}, ${rEndX} ${row.stockMidY - halfBridge}`,
+                      `L ${rEndX} ${row.stockMidY + halfBridge}`,
+                      `C ${rCpX} ${row.stockMidY + halfBridge}, ${rCpX} ${row.sectorMidY + halfBridge}, ${rStartX} ${row.sectorMidY + halfBridge}`,
+                      "Z",
+                    ].join(" ");
+                    const dRight = `M ${rStartX} ${row.sectorMidY} C ${rCpX} ${row.sectorMidY}, ${rCpX} ${row.stockMidY}, ${rEndX} ${row.stockMidY}`;
+
+                    const isDimmed =
+                      hoveredSector !== null &&
+                      hoveredSector.sector !== node.sector;
+                    const isActive = hoveredSector?.sector === node.sector;
+
+                    return (
+                      <g
+                        key={`curve-${node.sector}`}
+                        style={{
+                          opacity: isDimmed ? 0.25 : 1,
+                          transition: "opacity 180ms ease",
+                        }}
+                      >
+                        <path
+                          d={ribbonLeft}
+                          fill={fillLeft}
+                          style={{
+                            opacity: isActive ? 1 : 0.78,
+                            transition: "opacity 180ms ease",
+                          }}
+                        />
+                        <path
+                          d={dLeft}
+                          fill="none"
+                          stroke={accentVar}
+                          strokeWidth={isActive ? "2.6" : "2"}
+                          strokeOpacity={isActive ? 0.95 : 0.65}
+                          className="vtl-flow-dotline"
+                          style={{ ["--flow-dur" as string]: `${dur}s` }}
+                        />
+                        <path
+                          d={ribbonRight}
+                          fill={fillRight}
+                          style={{
+                            opacity: isActive ? 1 : 0.8,
+                            transition: "opacity 180ms ease",
+                          }}
+                        />
+                        <path
+                          d={dRight}
+                          fill="none"
+                          stroke={accentVar}
+                          strokeWidth={isActive ? "2.6" : "2"}
+                          strokeOpacity={isActive ? 0.95 : 0.65}
+                          className="vtl-flow-dotline"
+                          style={{ ["--flow-dur" as string]: `${dur}s` }}
+                        />
+                      </g>
+                    );
+                  })}
+
+                  {/* Common origin anchor dot physically attached to NSE circle's right-center edge */}
+                  <circle
+                    cx={originX}
+                    cy={originY}
+                    r="5.5"
+                    fill="var(--bg-surface)"
+                    stroke="var(--accent-brand)"
                     strokeWidth="2.5"
                   />
-                  <path
-                    d={dLeft}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth="3"
-                    className="vtl-flow-dotline"
-                    style={{ ["--flow-dur" as string]: `${dur}s` }}
-                  />
-                  <path
-                    d={dRight}
-                    fill="none"
-                    stroke={strokeBg}
-                    strokeWidth="2.5"
-                  />
-                  <path
-                    d={dRight}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth="3"
-                    className="vtl-flow-dotline"
-                    style={{ ["--flow-dur" as string]: `${dur}s` }}
-                  />
-                </g>
+                </>
               );
-            })}
+            })()}
           </svg>
         )}
 
