@@ -385,7 +385,7 @@ export function FollowTheMoney({
           </div>
           {timeframeControl}
         </div>
-        <div className="vtl-blueprint-grid mt-4 flex min-h-[190px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle p-6 text-center text-xs text-ink-muted">
+        <div className="mt-4 flex min-h-[190px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle p-6 text-center text-xs text-ink-muted">
           {loading || flowLoading ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin text-brand" />
@@ -470,7 +470,7 @@ export function FollowTheMoney({
       {/* Blueprint Grid Flow Stage */}
       <div
         ref={stageRef}
-        className="vtl-blueprint-grid relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6"
+        className="relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6"
       >
         {/* Full-stage theme-aware Sankey gradient ribbons connecting exact right-center edge of NSE orb -> sectors -> leading stocks */}
         {geometry && geometry.rows.length === nodes.length && (

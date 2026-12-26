@@ -2,14 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   CheckCircle2,
   Database,
   Download,
-  GripVertical,
-  Layout,
   LogIn,
   LogOut,
   Plus,
@@ -31,11 +27,6 @@ import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST, toNum } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
-import {
-  moveItemByOffset,
-  reorderItems,
-  TAB_DEFINITIONS,
-} from "@/lib/workspacePrefs";
 import type {
   ChargeProfile,
   ChartTimeframe,
@@ -45,17 +36,6 @@ import type {
   PreferredMarket,
   ProviderHealthItem,
 } from "@/types/api";
-
-const DESK_PANEL_LABELS: Record<string, string> = {
-  chart: "Stock Telemetry & Chart",
-  order_ticket: "Order Ticket",
-};
-
-const OVERVIEW_PANEL_LABELS: Record<string, string> = {
-  kpis: "Portfolio Summary",
-  positions: "Active Holdings",
-  orders: "Orders",
-};
 
 export default function SettingsPage() {
   const {
@@ -105,7 +85,6 @@ export default function SettingsPage() {
     String(toNum(preferences.default_slippage_bps, 5))
   );
   const [newPinSymbol, setNewPinSymbol] = useState("");
-  const [dragTabId, setDragTabId] = useState<string | null>(null);
   const [saveConfirmMsg, setSaveConfirmMsg] = useState<string | null>(null);
   const [exportingData, setExportingData] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
@@ -180,15 +159,6 @@ export default function SettingsPage() {
     setTimeout(() => setSaveConfirmMsg(null), 3500);
   }
 
-  function handleToggleTabVisibility(tabId: string) {
-    if (tabId === "settings") return;
-    const isHidden = preferences.hidden_tabs.includes(tabId);
-    const nextHidden = isHidden
-      ? preferences.hidden_tabs.filter((t) => t !== tabId)
-      : [...preferences.hidden_tabs, tabId];
-    void updatePreferences({ hidden_tabs: nextHidden });
-  }
-
   function handleAddPinnedSymbol(e: React.FormEvent) {
     e.preventDefault();
     const sym = newPinSymbol.trim().toUpperCase().replace(/[^A-Z0-9&.-]/g, "");
@@ -251,8 +221,6 @@ export default function SettingsPage() {
     }
   }
 
-  const tabMetaById = new Map(TAB_DEFINITIONS.map((t) => [t.id, t]));
-
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -261,8 +229,8 @@ export default function SettingsPage() {
             Accounts, Per-User Workspace Settings & Data Feeds
           </h1>
           <p className="text-[11px] text-ink-muted">
-            Create dedicated trader accounts, customize draggable tabs & desk layout
-            saved on your account, and manage ₹0 broker feeds
+            Create dedicated trader accounts, manage trading defaults
+            saved on your account, and configure ₹0 broker feeds
           </p>
         </div>
 
@@ -491,7 +459,7 @@ export default function SettingsPage() {
             <Sliders className="h-4 w-4 text-brand" />
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-ink-primary">
-                Per-User Workspace, Draggable Tabs & Trading Defaults
+                Per-User Workspace &amp; Trading Defaults
               </h2>
               <p className="text-[11px] text-ink-muted">
                 Every setting below saves directly to your account profile in the
@@ -759,277 +727,51 @@ export default function SettingsPage() {
           )}
         </form>
 
-        {/* Draggable Tabs Order + Desk/Overview Panel Arrangement */}
-        <div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
+        {/* Pinned Stock Tabs */}
+        <div className="pt-2">
           <div className="rounded-lg border border-subtle bg-elevated/35 p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-semibold text-ink-primary">
-                <Layout className="h-3.5 w-3.5 text-brand" />
-                Dynamic Module Tab Order (Drag or Arrow Move)
+            <div className="font-semibold text-ink-primary">
+              <span className="inline-flex items-center gap-1">
+                Pinned Quick-Stock Desk Tabs
               </span>
             </div>
-            <div className="space-y-1.5">
-              {preferences.tab_order.map((tabId, idx) => {
-                const def = tabMetaById.get(tabId);
-                if (!def) return null;
-                const isVisible =
-                  def.locked || !preferences.hidden_tabs.includes(tabId);
-                return (
-                  <div
-                    key={tabId}
-                    draggable
-                    onDragStart={() => setDragTabId(tabId)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (dragTabId && dragTabId !== tabId) {
-                        void updatePreferences({
-                          tab_order: reorderItems(
-                            preferences.tab_order,
-                            dragTabId,
-                            tabId
-                          ),
-                        });
-                      }
-                      setDragTabId(null);
-                    }}
-                    onDragEnd={() => setDragTabId(null)}
-                    className="flex items-center justify-between rounded border border-subtle bg-canvas px-2.5 py-1.5"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        title="Drag to reorder"
-                        className="cursor-grab text-ink-muted hover:text-brand"
-                      >
-                        <GripVertical className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="font-medium text-ink-primary">
-                        {def.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-                        <input
-                          type="checkbox"
-                          checked={isVisible}
-                          disabled={def.locked}
-                          onChange={() => handleToggleTabVisibility(tabId)}
-                          className="accent-sky-400"
-                        />
-                        Show
-                      </label>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() =>
-                          void updatePreferences({
-                            tab_order: moveItemByOffset(
-                              preferences.tab_order,
-                              tabId,
-                              -1
-                            ),
-                          })
-                        }
-                        className="rounded p-0.5 text-ink-muted hover:bg-elevated disabled:opacity-30"
-                        title="Move up"
-                      >
-                        <ArrowUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === preferences.tab_order.length - 1}
-                        onClick={() =>
-                          void updatePreferences({
-                            tab_order: moveItemByOffset(
-                              preferences.tab_order,
-                              tabId,
-                              1
-                            ),
-                          })
-                        }
-                        className="rounded p-0.5 text-ink-muted hover:bg-elevated disabled:opacity-30"
-                        title="Move down"
-                      >
-                        <ArrowDown className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {/* Pinned Stock Tabs */}
-            <div className="rounded-lg border border-subtle bg-elevated/35 p-3 space-y-2 text-xs">
-              <div className="font-semibold text-ink-primary">
-                <span className="inline-flex items-center gap-1">
-                  Pinned Quick-Stock Desk Tabs
-                </span>
-              </div>
-              <form onSubmit={handleAddPinnedSymbol} className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={newPinSymbol}
-                  onChange={(e) => setNewPinSymbol(e.target.value)}
-                  placeholder="Pin NSE ticker (e.g. SBIN, INFY)..."
-                  className="input-terminal flex-1 px-2.5 py-1 font-mono uppercase"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1 rounded bg-brand px-2.5 py-1 font-semibold text-white"
+            <form onSubmit={handleAddPinnedSymbol} className="flex gap-1.5">
+              <input
+                type="text"
+                value={newPinSymbol}
+                onChange={(e) => setNewPinSymbol(e.target.value)}
+                placeholder="Pin NSE ticker (e.g. SBIN, INFY)..."
+                className="input-terminal flex-1 px-2.5 py-1 font-mono uppercase"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded bg-brand px-2.5 py-1 font-semibold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Pin
+              </button>
+            </form>
+            <div className="flex flex-wrap gap-1.5">
+              {preferences.pinned_symbol_tabs.map((sym) => (
+                <span
+                  key={sym}
+                  className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2 py-0.5 font-mono text-[11px]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Pin
-                </button>
-              </form>
-              <div className="flex flex-wrap gap-1.5">
-                {preferences.pinned_symbol_tabs.map((sym) => (
-                  <span
-                    key={sym}
-                    className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2 py-0.5 font-mono text-[11px]"
+                  {sym}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updatePreferences({
+                        pinned_symbol_tabs:
+                          preferences.pinned_symbol_tabs.filter((s) => s !== sym),
+                      })
+                    }
+                    className="text-ink-muted hover:text-bear"
                   >
-                    {sym}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void updatePreferences({
-                          pinned_symbol_tabs:
-                            preferences.pinned_symbol_tabs.filter((s) => s !== sym),
-                        })
-                      }
-                      className="text-ink-muted hover:text-bear"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Draggable Desk & Overview Pane Order */}
-            <div className="rounded-lg border border-subtle bg-elevated/35 p-3 space-y-2.5 text-xs">
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="font-semibold text-ink-primary">
-                    Trade Desk Column Order
-                  </span>
-                  <div className="flex gap-1 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void updatePreferences({
-                          desk_panel_order: ["order_ticket", "chart"],
-                        })
-                      }
-                      className="rounded border border-subtle bg-canvas px-1.5 py-0.5 hover:border-brand/50"
-                    >
-                      Ticket Left
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void updatePreferences({
-                          desk_panel_order: ["chart", "order_ticket"],
-                        })
-                      }
-                      className="rounded border border-subtle bg-canvas px-1.5 py-0.5 hover:border-brand/50"
-                    >
-                      Classic 3-Pane
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {preferences.desk_panel_order.map((pid, idx) => (
-                    <div
-                      key={pid}
-                      className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2 py-1 text-[11px]"
-                    >
-                      <span>{DESK_PANEL_LABELS[pid] ?? pid}</span>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() =>
-                          void updatePreferences({
-                            desk_panel_order: moveItemByOffset(
-                              preferences.desk_panel_order,
-                              pid,
-                              -1
-                            ),
-                          })
-                        }
-                        className="text-ink-muted hover:text-brand disabled:opacity-30"
-                      >
-                        ←
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === preferences.desk_panel_order.length - 1}
-                        onClick={() =>
-                          void updatePreferences({
-                            desk_panel_order: moveItemByOffset(
-                              preferences.desk_panel_order,
-                              pid,
-                              1
-                            ),
-                          })
-                        }
-                        className="text-ink-muted hover:text-brand disabled:opacity-30"
-                      >
-                        →
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 font-semibold text-ink-primary">
-                  Overview Command Center Section Order
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {preferences.overview_panel_order.map((oid, idx) => (
-                    <div
-                      key={oid}
-                      className="inline-flex items-center gap-1 rounded border border-subtle bg-canvas px-2 py-1 text-[11px]"
-                    >
-                      <span>{OVERVIEW_PANEL_LABELS[oid] ?? oid}</span>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() =>
-                          void updatePreferences({
-                            overview_panel_order: moveItemByOffset(
-                              preferences.overview_panel_order,
-                              oid,
-                              -1
-                            ),
-                          })
-                        }
-                        className="text-ink-muted hover:text-brand disabled:opacity-30"
-                      >
-                        ←
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === preferences.overview_panel_order.length - 1}
-                        onClick={() =>
-                          void updatePreferences({
-                            overview_panel_order: moveItemByOffset(
-                              preferences.overview_panel_order,
-                              oid,
-                              1
-                            ),
-                          })
-                        }
-                        className="text-ink-muted hover:text-brand disabled:opacity-30"
-                      >
-                        →
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
             </div>
           </div>
         </div>

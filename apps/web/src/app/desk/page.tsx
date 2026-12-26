@@ -9,7 +9,6 @@ import {
   CandlestickChart,
   CheckCircle2,
   Clock,
-  GripVertical,
   LineChart,
   Minus,
   Pin,
@@ -44,7 +43,6 @@ import {
   estimateBuyCashRequired,
   estimateMaxAffordableShares,
 } from "@/lib/orderAffordability";
-import { reorderItems } from "@/lib/workspacePrefs";
 import type {
   CandleSeriesResponse,
   ChartTimeframe,
@@ -140,10 +138,6 @@ function TradeDeskInner() {
   // Drawing H-lines
   const [drawingLineMode, setDrawingLineMode] = useState(false);
   const [allHLines, setAllHLines] = useState<Record<string, HorizontalPriceLine[]>>({});
-
-  // Draggable Desk Panels
-  const [dragPanel, setDragPanel] = useState<string | null>(null);
-  const [overPanel, setOverPanel] = useState<string | null>(null);
 
   // Market data & portfolio context for active stock
   const [quote, setQuote] = useState<QuoteSnapshot | null>(null);
@@ -737,19 +731,6 @@ function TradeDeskInner() {
 
   const isSymbolPinned = preferences.pinned_symbol_tabs.includes(selectedSymbol);
 
-  function handlePanelDrop(targetPanelId: string) {
-    if (dragPanel && dragPanel !== targetPanelId) {
-      const next = reorderItems(
-        preferences.desk_panel_order,
-        dragPanel,
-        targetPanelId
-      );
-      void updatePreferences({ desk_panel_order: next });
-    }
-    setDragPanel(null);
-    setOverPanel(null);
-  }
-
   function togglePinActiveSymbol() {
     const next = isSymbolPinned
       ? preferences.pinned_symbol_tabs.filter((s) => s !== selectedSymbol)
@@ -774,12 +755,6 @@ function TradeDeskInner() {
         <div className="flex items-center justify-between border-b border-subtle pb-2">
           <div>
             <h2 className="flex items-center text-xs font-bold uppercase tracking-wider text-ink-primary">
-              <span
-                title="Drag panel to rearrange Paper Trading"
-                className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:mr-1.5 group-hover:w-3.5 group-hover:opacity-80 active:cursor-grabbing"
-              >
-                <GripVertical className="h-3.5 w-3.5" />
-              </span>
               Order Ticket · {selectedSymbol}
             </h2>
           </div>
@@ -1352,35 +1327,8 @@ function TradeDeskInner() {
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      {/* Center Stock Telemetry + Interactive TradingView Chart (Draggable Pane) */}
-      <section
-        draggable
-        onDragStart={(e) => {
-          setDragPanel("chart");
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", "chart");
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (dragPanel && dragPanel !== "chart") setOverPanel("chart");
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          handlePanelDrop("chart");
-        }}
-        onDragEnd={() => {
-          setDragPanel(null);
-          setOverPanel(null);
-        }}
-        style={{
-          order: Math.max(1, preferences.desk_panel_order.indexOf("chart") + 1),
-        }}
-        className={cn(
-          "group space-y-3 xl:col-span-8 rounded-lg transition",
-          overPanel === "chart" && "ring-2 ring-brand",
-          dragPanel === "chart" && "opacity-60"
-        )}
-      >
+      {/* Center Stock Telemetry + Interactive TradingView Chart */}
+      <section className="space-y-3 xl:col-span-8">
         <ErrorBanner error={marketError} onRetry={loadMarketData} />
 
         {/* Stock Header + Direct In-Chart BUY / SELL Trade Triggers */}
@@ -1388,12 +1336,6 @@ function TradeDeskInner() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  title="Drag panel to rearrange Paper Trading"
-                  className="w-0 overflow-hidden cursor-grab text-ink-muted opacity-0 transition-all group-hover:w-3.5 group-hover:opacity-80 active:cursor-grabbing"
-                >
-                  <GripVertical className="h-3.5 w-3.5" />
-                </span>
                 <h1 className="font-mono text-lg font-bold text-ink-primary">
                   {selectedSymbol}
                 </h1>
@@ -1873,35 +1815,10 @@ function TradeDeskInner() {
         </div>
       </section>
 
-      {/* Right Desktop Order Ticket (Draggable Pane) */}
+      {/* Right Desktop Order Ticket */}
       <section
         id="order-ticket-panel"
-        draggable
-        onDragStart={(e) => {
-          setDragPanel("order_ticket");
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", "order_ticket");
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (dragPanel && dragPanel !== "order_ticket") setOverPanel("order_ticket");
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          handlePanelDrop("order_ticket");
-        }}
-        onDragEnd={() => {
-          setDragPanel(null);
-          setOverPanel(null);
-        }}
-        style={{
-          order: Math.max(1, preferences.desk_panel_order.indexOf("order_ticket") + 1),
-        }}
-        className={cn(
-          "group panel p-3.5 xl:col-span-4 transition",
-          overPanel === "order_ticket" && "ring-2 ring-brand",
-          dragPanel === "order_ticket" && "opacity-60"
-        )}
+        className="panel p-3.5 xl:col-span-4"
       >
         {renderOrderForm()}
       </section>

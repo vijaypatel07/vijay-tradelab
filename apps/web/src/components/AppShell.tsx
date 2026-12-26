@@ -15,6 +15,7 @@ import {
   FlaskConical,
   GitCompare,
   Globe2,
+  GripVertical,
   HelpCircle,
   History,
   Layers,
@@ -48,6 +49,7 @@ import { GlobalStockSearch } from "@/components/GlobalStockSearch";
 import { PortfolioCreateModal } from "@/components/PortfolioCreateModal";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { cn } from "@/lib/cn";
+import { reorderItems } from "@/lib/workspacePrefs";
 
 interface NavItem {
   id: string;
@@ -84,6 +86,7 @@ const SIDEBAR_NAV: NavItem[] = [
 ];
 
 const SIDEBAR_STORAGE_KEY = "vtl_sidebar_collapsed";
+const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v1";
 
 function isActivePath(pathname: string, item: NavItem): boolean {
   if (item.id === "profile") return false;
@@ -115,6 +118,11 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarOrder, setSidebarOrder] = useState<string[]>(() =>
+    SIDEBAR_NAV.map((item) => item.id)
+  );
+  const [dragNavId, setDragNavId] = useState<string | null>(null);
+  const [overNavId, setOverNavId] = useState<string | null>(null);
   const [menuQuery, setMenuQuery] = useState("");
   const menuSearchRef = useRef<HTMLInputElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -123,10 +131,45 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const [addMoneyOpen, setAddMoneyOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
+  const orderedSidebarNav = React.useMemo(() => {
+    const byId = new Map(SIDEBAR_NAV.map((item) => [item.id, item]));
+    return sidebarOrder
+      .map((id) => byId.get(id))
+      .filter((item): item is NavItem => Boolean(item));
+  }, [sidebarOrder]);
+
+  const handleSidebarDrop = (targetId: string) => {
+    if (dragNavId && dragNavId !== targetId) {
+      const next = reorderItems(sidebarOrder, dragNavId, targetId);
+      setSidebarOrder(next);
+      try {
+        window.localStorage.setItem(SIDEBAR_ORDER_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+    }
+    setDragNavId(null);
+    setOverNavId(null);
+  };
+
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
       if (saved === "1") setSidebarCollapsed(true);
+      const rawOrder = window.localStorage.getItem(SIDEBAR_ORDER_STORAGE_KEY);
+      if (rawOrder) {
+        const parsed = JSON.parse(rawOrder) as unknown;
+        if (Array.isArray(parsed)) {
+          const validIds = new Set(SIDEBAR_NAV.map((n) => n.id));
+          const cleaned = parsed.filter(
+            (id): id is string => typeof id === "string" && validIds.has(id)
+          );
+          for (const item of SIDEBAR_NAV) {
+            if (!cleaned.includes(item.id)) cleaned.push(item.id);
+          }
+          setSidebarOrder(cleaned);
+        }
+      }
     } catch {
       /* ignore storage restrictions */
     }
@@ -246,7 +289,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {/* Nav Items (exact 18-item sequence, Settings strictly last) */}
         <nav className="flex-1 overflow-y-auto px-2 py-2.5" aria-label="Primary sidebar">
           <div className="space-y-0.5">
-            {SIDEBAR_NAV.filter(
+            {orderedSidebarNav.filter(
               (item) =>
                 !menuQuery.trim() ||
                 item.label.toLowerCase().includes(menuQuery.trim().toLowerCase())
@@ -266,18 +309,46 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   )}
                   <Link
                     href={item.href}
-                    title={sidebarCollapsed ? item.label : undefined}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragNavId(item.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", item.id);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragNavId && dragNavId !== item.id) {
+                        setOverNavId(item.id);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleSidebarDrop(item.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragNavId(null);
+                      setOverNavId(null);
+                    }}
+                    title={sidebarCollapsed ? item.label : "Drag to reorder tab"}
                     aria-label={item.label}
                     className={cn(
                       "group relative flex items-center rounded-lg text-[12.5px] font-semibold transition",
                       sidebarCollapsed
                         ? "justify-center px-0 py-2.5"
-                        : "gap-2.5 px-2.5 py-2",
+                        : "gap-2 px-2.5 py-2",
                       active
                         ? "bg-brand/12 text-brand"
-                        : "text-ink-secondary hover:bg-elevated hover:text-ink-primary"
+                        : "text-ink-secondary hover:bg-elevated hover:text-ink-primary",
+                      overNavId === item.id && "ring-1 ring-brand/60 bg-brand/5",
+                      dragNavId === item.id && "opacity-50"
                     )}
                   >
+                    {!sidebarCollapsed && (
+                      <GripVertical
+                        className="h-3.5 w-3.5 shrink-0 cursor-grab text-ink-muted/60 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+                        aria-hidden="true"
+                      />
+                    )}
                     <Icon
                       className={cn(
                         "h-4 w-4 shrink-0 transition",
@@ -591,7 +662,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           >
             <nav className="h-full w-72 overflow-y-auto border-r border-subtle bg-surface p-3 shadow-2xl">
               <div className="space-y-0.5">
-                {SIDEBAR_NAV.map((item) => {
+                {orderedSidebarNav.map((item) => {
                   const Icon = item.icon;
                   const active = isActivePath(pathname, item);
                   return (
