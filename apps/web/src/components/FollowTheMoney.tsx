@@ -333,7 +333,7 @@ export function FollowTheMoney({
     <div
       role="group"
       aria-label="Flow timeframe"
-      className="inline-flex items-center gap-0.5 rounded-full border border-subtle bg-elevated p-0.5"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-subtle bg-elevated p-0.5"
     >
       {TIMEFRAME_OPTIONS.map(({ value, label, Icon }) => {
         const active = timeframe === value;
@@ -344,13 +344,13 @@ export function FollowTheMoney({
             aria-pressed={active}
             onClick={() => onTimeframeChange(value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+              "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
               active
                 ? "bg-[#4F46E5] text-white shadow-sm"
                 : "text-ink-muted hover:text-ink-primary"
             )}
           >
-            <Icon className="h-3 w-3" aria-hidden="true" />
+            <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
             {label}
           </button>
         );
@@ -429,8 +429,8 @@ export function FollowTheMoney({
       aria-label="Follow the money animated flow graph"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0">
           <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
           {followTitle}
           <p className="mt-0.5 text-xs text-ink-muted">
@@ -438,16 +438,16 @@ export function FollowTheMoney({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 xl:shrink-0 xl:flex-nowrap xl:justify-end">
           {timeframeControl}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-2.5 py-1 font-mono text-[10px] font-bold text-ink-secondary">
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-subtle bg-elevated px-2.5 py-1 font-mono text-[10px] font-bold text-ink-secondary">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 vtl-pulse" />
             {periodPillLabel} · {totalStocks} stocks
           </span>
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-3 py-1 text-[11px] font-semibold text-ink-primary transition hover:border-brand/50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-semibold text-ink-primary transition hover:border-brand/50"
           >
             {paused ? <Play className="h-3 w-3 text-bull" /> : <Pause className="h-3 w-3 text-brand" />}
             {paused ? "Play motion" : "Pause motion"}
@@ -456,7 +456,7 @@ export function FollowTheMoney({
             type="button"
             onClick={() => setHoverCardsOn((h) => !h)}
             className={cn(
-              "rounded-full border px-3 py-1 text-[11px] font-semibold transition",
+              "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
               hoverCardsOn
                 ? "border-brand/40 bg-brand/10 text-brand"
                 : "border-subtle bg-elevated text-ink-muted"
