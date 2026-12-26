@@ -11,15 +11,24 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { HelpTipTrigger } from "@/components/HelpTip";
 import { cn } from "@/lib/cn";
 import { formatINR, toNum } from "@/lib/format";
-import type { QuoteSnapshot, Sp1ScreenerHit } from "@/types/api";
+import type {
+  FlowTimeframe,
+  MarketFlowResponse,
+  QuoteSnapshot,
+  Sp1ScreenerHit,
+} from "@/types/api";
 
 interface MoneyFlowAndMoversProps {
   movers: QuoteSnapshot[];
   hits: Sp1ScreenerHit[];
   asOfSession?: string | null;
   loading?: boolean;
+  flowData?: MarketFlowResponse | null;
+  flowLoading?: boolean;
+  timeframe?: FlowTimeframe;
   onRetry?: () => void;
   onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE", hit?: Sp1ScreenerHit) => void;
 }
@@ -33,6 +42,9 @@ interface FlowStock {
   changePct: number;
   turnoverCr: number;
   relVol: number;
+  surge?: boolean;
+  lineDensity?: number;
+  bubbleSize?: number;
   hit?: Sp1ScreenerHit;
 }
 
@@ -43,6 +55,8 @@ interface SectorSummary {
   outflowCr: number;
   totalCr: number;
   relVol: number;
+  surge?: boolean;
+  lineDensity?: number;
 }
 
 interface FlowGeometry {
@@ -167,6 +181,9 @@ export function MoneyFlowAndMovers({
   hits,
   asOfSession,
   loading = false,
+  flowData = null,
+  flowLoading = false,
+  timeframe = "daily",
   onRetry,
   onSelectSymbol,
 }: MoneyFlowAndMoversProps) {
@@ -185,6 +202,52 @@ export function MoneyFlowAndMovers({
   const [geometry, setGeometry] = useState<FlowGeometry | null>(null);
 
   const { sectors, inflows, outflows, inflowTotal, outflowTotal, maxSectorCr } = useMemo(() => {
+    if (flowData && flowData.status === "OK" && flowData.sectors.length > 0) {
+      const sectorList: SectorSummary[] = flowData.sectors.slice(0, 15).map((s) => ({
+        sector: s.sector,
+        avgPct: s.avg_pct,
+        inflowCr: s.inflow_cr,
+        outflowCr: s.outflow_cr,
+        totalCr: s.total_cr,
+        relVol: s.rel_volume || 1,
+        surge: s.surge,
+        lineDensity: s.line_density,
+      }));
+      const mapStock = (s: MarketFlowResponse["inflows"][number]): FlowStock => ({
+        symbol: s.symbol,
+        name: s.name || s.symbol,
+        sector: s.sector,
+        exchange: s.exchange,
+        price: s.price,
+        changePct: s.pct_change,
+        turnoverCr: s.turnover_cr,
+        relVol: s.rel_volume || 1,
+        surge: s.surge,
+        lineDensity: s.line_density,
+        bubbleSize: s.bubble_size,
+        hit: hits.find((h) => h.symbol === s.symbol),
+      });
+      return {
+        sectors: sectorList,
+        inflows: flowData.inflows.slice(0, 8).map(mapStock),
+        outflows: flowData.outflows.slice(0, 8).map(mapStock),
+        inflowTotal: flowData.inflow_total_cr,
+        outflowTotal: flowData.outflow_total_cr,
+        maxSectorCr: Math.max(1, ...sectorList.map((s) => Math.max(s.inflowCr, s.outflowCr))),
+      };
+    }
+
+    if (flowData && flowData.status === "INSUFFICIENT_HISTORY") {
+      return {
+        sectors: [],
+        inflows: [],
+        outflows: [],
+        inflowTotal: 0,
+        outflowTotal: 0,
+        maxSectorCr: 1,
+      };
+    }
+
     const stockMap = new Map<string, FlowStock>();
 
     for (const m of movers) {
@@ -270,7 +333,7 @@ export function MoneyFlowAndMovers({
       outflowTotal: outflowList.reduce((acc, s) => acc + s.turnoverCr, 0),
       maxSectorCr: Math.max(1, ...sectorList.map((s) => Math.max(s.inflowCr, s.outflowCr))),
     };
-  }, [movers, hits]);
+  }, [flowData, movers, hits]);
 
   const measureGeometry = useCallback(() => {
     const stage = stageRef.current;
@@ -367,9 +430,33 @@ export function MoneyFlowAndMovers({
   }, [sectors, inflows, outflows, measureGeometry]);
 
   const focusSector = hoveredSector ?? hoveredFlowStock?.sector ?? null;
-  const sessionLabel = fmtSessionBadge(asOfSession);
+  const sessionLabel = flowData?.period_label || fmtSessionBadge(asOfSession);
+  const footerPhrase =
+    flowData?.footer_period_phrase ||
+    (timeframe === "weekly"
+      ? "this week"
+      : timeframe === "monthly"
+        ? "this month"
+        : "this session");
+
+  const moneyFlowTooltip = (
+    <HelpTipTrigger
+      title="Money flow"
+      body="Sector-to-stock money flow for the selected period. More lines = bigger ₹ flow, faster dots = higher volume vs baseline, glow = surge."
+      ariaLabel="About Money flow"
+    />
+  );
+
+  const fastestMoversTooltip = (
+    <HelpTipTrigger
+      title="Fastest movers"
+      body="Top inflow (green) and outflow (red) stocks for the selected period. Bubble size = flow size; % inside = period price change."
+      ariaLabel="About Fastest movers"
+    />
+  );
 
   if (sectors.length === 0 && inflows.length === 0 && outflows.length === 0) {
+    const insufficient = flowData?.status === "INSUFFICIENT_HISTORY";
     return (
       <section
         className="grid gap-4 xl:grid-cols-[1.65fr_0.95fr]"
@@ -383,15 +470,25 @@ export function MoneyFlowAndMovers({
                 flow
               </span>
             </h2>
+            {moneyFlowTooltip}
             <span className="rounded-full bg-[#23264A] px-2.5 py-1 text-[10.5px] font-medium text-[#A5B4FC]">
               {sessionLabel}
             </span>
           </div>
           <div className="mt-5 flex min-h-[220px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
-            {loading ? (
+            {loading || flowLoading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin text-brand" />
                 <span>Loading NSE sector &amp; stock flow animation…</span>
+              </>
+            ) : insufficient && flowData ? (
+              <>
+                <span className="font-semibold text-ink-secondary">
+                  Collecting history: {flowData.sessions_available}/{flowData.sessions_required} sessions
+                </span>
+                <span className="max-w-sm text-[11px] text-ink-muted">
+                  Waiting for {flowData.sessions_required} completed trading sessions. No fabricated data is shown.
+                </span>
               </>
             ) : (
               <>
@@ -410,18 +507,25 @@ export function MoneyFlowAndMovers({
           </div>
         </div>
         <div className="ph-card p-5">
-          <h2 className="text-[1.6rem] font-bold leading-none tracking-tight text-ink-primary">
-            Fastest{" "}
-            <span className="font-serif text-[2rem] font-normal italic text-[#A5B4FC]">
-              movers
-            </span>
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[1.6rem] font-bold leading-none tracking-tight text-ink-primary">
+              Fastest{" "}
+              <span className="font-serif text-[2rem] font-normal italic text-[#A5B4FC]">
+                movers
+              </span>
+            </h2>
+            {fastestMoversTooltip}
+          </div>
           <div className="mt-5 flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-2xl border border-subtle bg-elevated/40 p-6 text-center text-xs text-ink-muted">
-            {loading ? (
+            {loading || flowLoading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin text-brand" />
                 <span>Loading inflow &amp; outflow bubble clusters…</span>
               </>
+            ) : insufficient && flowData ? (
+              <span>
+                Collecting history: {flowData.sessions_available}/{flowData.sessions_required} sessions
+              </span>
             ) : (
               <span>Waiting for NSE delayed mover quotes.</span>
             )}
@@ -470,9 +574,13 @@ export function MoneyFlowAndMovers({
                 flow
               </span>
             </h2>
+            {moneyFlowTooltip}
             <span className="rounded-full bg-[#23264A] px-2.5 py-1 text-[10.5px] font-medium text-[#A5B4FC]">
               {sessionLabel}
             </span>
+            {flowLoading && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" aria-label="Refreshing flow" />
+            )}
             <p className="text-[11px] text-ink-muted">
               More lines = more ₹ · Dot speed = volume vs normal · Glow = surge
             </p>
@@ -981,12 +1089,15 @@ export function MoneyFlowAndMovers({
         {/* Header & controls */}
         <div className="relative z-10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[1.55rem] font-bold leading-none tracking-tight text-ink-primary">
-              Fastest{" "}
-              <span className="font-serif text-[2rem] font-normal italic text-[#A5B4FC]">
-                movers
-              </span>
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[1.55rem] font-bold leading-none tracking-tight text-ink-primary">
+                Fastest{" "}
+                <span className="font-serif text-[2rem] font-normal italic text-[#A5B4FC]">
+                  movers
+                </span>
+              </h2>
+              {fastestMoversTooltip}
+            </div>
             <span className="rounded-full bg-[#23264A] px-2.5 py-1 text-[10.5px] font-medium text-[#A5B4FC]">
               {sessionLabel}
             </span>
@@ -1049,6 +1160,10 @@ export function MoneyFlowAndMovers({
             ) : (
               inflows.slice(0, 6).map((s, i) => {
                 const slot = INFLOW_SLOTS[i % INFLOW_SLOTS.length];
+                const bubSize =
+                  s.bubbleSize !== undefined
+                    ? Math.round(58 + s.bubbleSize * 40)
+                    : slot.size;
                 return (
                   <button
                     key={`bub-in-${s.symbol}`}
@@ -1059,8 +1174,8 @@ export function MoneyFlowAndMovers({
                     style={{
                       left: `${slot.x}%`,
                       top: `${slot.y}%`,
-                      width: `${slot.size}px`,
-                      height: `${slot.size}px`,
+                      width: `${bubSize}px`,
+                      height: `${bubSize}px`,
                       transform: "translate(-50%, -50%)",
                     }}
                     className="absolute flex items-center justify-center focus:outline-none"
@@ -1125,6 +1240,10 @@ export function MoneyFlowAndMovers({
             ) : (
               outflows.slice(0, 6).map((s, i) => {
                 const slot = OUTFLOW_SLOTS[i % OUTFLOW_SLOTS.length];
+                const bubSize =
+                  s.bubbleSize !== undefined
+                    ? Math.round(58 + s.bubbleSize * 40)
+                    : slot.size;
                 return (
                   <button
                     key={`bub-out-${s.symbol}`}
@@ -1135,8 +1254,8 @@ export function MoneyFlowAndMovers({
                     style={{
                       left: `${slot.x}%`,
                       top: `${slot.y}%`,
-                      width: `${slot.size}px`,
-                      height: `${slot.size}px`,
+                      width: `${bubSize}px`,
+                      height: `${bubSize}px`,
                       transform: "translate(-50%, -50%)",
                     }}
                     className="absolute flex items-center justify-center focus:outline-none"
@@ -1195,7 +1314,7 @@ export function MoneyFlowAndMovers({
                   </strong>
                 </>
               )}{" "}
-              · Size from the last session&apos;s biggest net flows.
+              · Size from {footerPhrase}&apos;s biggest net flows.
             </p>
           )}
           <button

@@ -45,7 +45,9 @@ import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatINR, toNum } from "@/lib/format";
 import type {
+  FlowTimeframe,
   GlobalMacroQuote,
+  MarketFlowResponse,
   MarketIndexSnapshot,
   MarketOverviewResponse,
   Sp1ScreenerHit,
@@ -107,6 +109,9 @@ export default function HomePage() {
 
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
   const [scan, setScan] = useState<Sp1ScreenerResponse | null>(null);
+  const [flowTimeframe, setFlowTimeframe] = useState<FlowTimeframe>("daily");
+  const [flowData, setFlowData] = useState<MarketFlowResponse | null>(null);
+  const [flowLoading, setFlowLoading] = useState(true);
   const [vixFallback, setVixFallback] = useState<GlobalMacroQuote | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [loadingScan, setLoadingScan] = useState(true);
@@ -192,6 +197,33 @@ export default function HomePage() {
         /* optional fallback */
       });
   }, [loadOverview, loadScan]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setFlowLoading(true);
+    quantApi
+      .getMarketFlow(flowTimeframe, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setFlowData(res);
+        }
+      })
+      .catch((err) => {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        if (!controller.signal.aborted) {
+          setFlowData(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setFlowLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [flowTimeframe]);
 
   const pulseCards = useMemo(() => {
     const usable = (overview?.indices ?? []).filter(
@@ -459,12 +491,17 @@ export default function HomePage() {
       <div className="mx-auto max-w-[1280px] space-y-5">
         <DashboardHighlights />
 
-        {/* Row 5: Money Flow (fan curves + spines) & Fastest Movers (pulsing bubbles) */}
-        <MoneyFlowAndMovers
+        {/* Row 5: Full-Width Follow the money. (NSE orb + Sankey flow graph) */}
+        <FollowTheMoney
+          indices={indices}
           movers={movers}
           hits={scan?.items ?? []}
           asOfSession={asOfSession}
           loading={loadingOverview || loadingScan}
+          flowData={flowData}
+          flowLoading={flowLoading}
+          timeframe={flowTimeframe}
+          onTimeframeChange={setFlowTimeframe}
           onRetry={() => {
             void loadOverview();
             void loadScan();
@@ -472,13 +509,15 @@ export default function HomePage() {
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 
-        {/* Row 6: Full-Width Follow the money. (NSE orb + curved particle graph) */}
-        <FollowTheMoney
-          indices={indices}
+        {/* Row 6: Money Flow (fan curves + spines) & Fastest Movers (pulsing bubbles) */}
+        <MoneyFlowAndMovers
           movers={movers}
           hits={scan?.items ?? []}
           asOfSession={asOfSession}
           loading={loadingOverview || loadingScan}
+          flowData={flowData}
+          flowLoading={flowLoading}
+          timeframe={flowTimeframe}
           onRetry={() => {
             void loadOverview();
             void loadScan();

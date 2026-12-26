@@ -32,6 +32,7 @@ from app.market_data.catalog import (
     search_catalog,
     search_symbols,
 )
+from app.market_data.flow_service import MarketFlowService
 from app.market_data.providers import MarketDataUnavailableError
 from app.market_data.service import MarketDataService
 from app.quant.backtester import run_backtest
@@ -88,7 +89,9 @@ from app.schemas.journal import (
 )
 from app.schemas.market import (
     CandleSeriesResponse,
+    FlowTimeframe,
     MarketDepthResponse,
+    MarketFlowResponse,
     MarketOverviewResponse,
     MarketStatusInfo,
     ProviderHealthItem,
@@ -368,6 +371,21 @@ def get_market_overview(
 ) -> MarketOverviewResponse:
     response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
     return market_service.get_market_overview()
+
+
+@router.get("/market/flow", response_model=MarketFlowResponse, tags=["Market Data"])
+def get_market_flow(
+    response: Response,
+    timeframe: FlowTimeframe = Query(default="daily"),
+    market_service: MarketDataService = Depends(get_market_service),
+    settings: Settings = Depends(get_settings),
+) -> MarketFlowResponse:
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    flow_service = MarketFlowService(
+        market_service=market_service,
+        database_url=settings.database_url,
+    )
+    return flow_service.get_flow(timeframe)
 
 
 @router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])

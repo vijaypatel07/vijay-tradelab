@@ -33,3 +33,13 @@ jobs:
             exit 0
           fi
           python scripts/precompute_eod.py
+
+      - name: Ingest EOD market flow (Daily / Weekly / Monthly history)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL GitHub secret is not set — skipping flow ingestion."
+            exit 0
+          fi
+          python scripts/ingest_flow_eod.py --backfill 14

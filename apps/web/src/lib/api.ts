@@ -18,6 +18,7 @@ import type {
   CandleSeriesResponse,
   CompareResponse,
   Exchange,
+  FlowTimeframe,
   FiiDiiResponse,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
@@ -30,6 +31,7 @@ import type {
   JournalEntryRecord,
   JournalEntryUpdateRequest,
   MarketDepthResponse,
+  MarketFlowResponse,
   MarketOverviewResponse,
   MarketStatusInfo,
   MorningBriefResponse,
@@ -230,6 +232,7 @@ function getPublicCacheTtlMs(path: string, method: string): number {
   if (path.startsWith("/api/v1/market/candles/")) return 5 * 60_000;
   if (path.startsWith("/api/v1/market/search")) return 2 * 60_000;
   if (path.startsWith("/api/v1/market/overview")) return 60_000;
+  if (path.startsWith("/api/v1/market/flow")) return 60_000;
   if (path.startsWith("/api/v1/market/status")) return 60_000;
   if (path.startsWith("/api/v1/market/quote/")) return 30_000;
   return 0;
@@ -599,6 +602,20 @@ export const quantApi = {
     return apiFetch<MarketOverviewResponse>("/api/v1/market/overview", {
       timeoutMs: 25000,
     });
+  },
+
+  getMarketFlow(
+    timeframe: FlowTimeframe = "daily",
+    options?: { signal?: AbortSignal; bypassCache?: boolean }
+  ): Promise<MarketFlowResponse> {
+    return apiFetch<MarketFlowResponse>(
+      `/api/v1/market/flow?timeframe=${encodeURIComponent(timeframe)}`,
+      {
+        timeoutMs: 25000,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
   },
 
   getQuotesBatch(

@@ -1661,3 +1661,64 @@ export interface MarketNewsResponse {
   items: MarketNewsItem[];
   note?: string;
 }
+
+export type FlowTimeframe = "daily" | "weekly" | "monthly";
+
+export interface FlowSectorItem {
+  sector: string;
+  avg_pct: number;
+  inflow_cr: number;
+  outflow_cr: number;
+  net_flow_cr: number;
+  total_cr: number;
+  rel_volume: number;
+  surge: boolean;
+  line_density: number;
+  stock_count: number;
+  up_count: number;
+  down_count: number;
+  leader_symbol: string;
+  leader_name: string;
+  leader_pct: number;
+  leader_turnover_cr: number;
+}
+
+export interface FlowStockItem {
+  symbol: string;
+  name: string;
+  sector: string;
+  exchange: Exchange;
+  price: number;
+  pct_change: number;
+  inflow_cr: number;
+  outflow_cr: number;
+  net_flow_cr: number;
+  turnover_cr: number;
+  rel_volume: number;
+  surge: boolean;
+  line_density: number;
+  bubble_size: number;
+}
+
+export interface MarketFlowResponse {
+  timeframe: FlowTimeframe;
+  status: "OK" | "INSUFFICIENT_HISTORY" | "UNAVAILABLE" | string;
+  period_label: string;
+  footer_period_phrase: string;
+  as_of_date?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  sessions_available: number;
+  sessions_required: number;
+  total_stocks: number;
+  up_count: number;
+  down_count: number;
+  inflow_total_cr: number;
+  outflow_total_cr: number;
+  sectors: FlowSectorItem[];
+  inflows: FlowStockItem[];
+  outflows: FlowStockItem[];
+  source: string;
+  generated_at: string;
+  note?: string | null;
+}

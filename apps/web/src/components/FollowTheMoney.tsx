@@ -1,10 +1,25 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Pause, Play, RefreshCw } from "lucide-react";
+import {
+  Calendar,
+  CalendarDays,
+  CalendarRange,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+} from "lucide-react";
+import { HelpTipTrigger } from "@/components/HelpTip";
 import { cn } from "@/lib/cn";
 import { toNum } from "@/lib/format";
-import type { MarketIndexSnapshot, QuoteSnapshot, Sp1ScreenerHit } from "@/types/api";
+import type {
+  FlowTimeframe,
+  MarketFlowResponse,
+  MarketIndexSnapshot,
+  QuoteSnapshot,
+  Sp1ScreenerHit,
+} from "@/types/api";
 
 interface FollowTheMoneyProps {
   indices: MarketIndexSnapshot[];
@@ -12,9 +27,23 @@ interface FollowTheMoneyProps {
   hits: Sp1ScreenerHit[];
   asOfSession?: string | null;
   loading?: boolean;
+  flowData?: MarketFlowResponse | null;
+  flowLoading?: boolean;
+  timeframe?: FlowTimeframe;
+  onTimeframeChange?: (tf: FlowTimeframe) => void;
   onRetry?: () => void;
   onSelectSymbol?: (symbol: string, exchange: "NSE" | "BSE", hit?: Sp1ScreenerHit) => void;
 }
+
+const TIMEFRAME_OPTIONS: Array<{
+  value: FlowTimeframe;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { value: "daily", label: "Daily", Icon: Calendar },
+  { value: "weekly", label: "Weekly", Icon: CalendarRange },
+  { value: "monthly", label: "Monthly", Icon: CalendarDays },
+];
 
 interface SectorFlowNode {
   sector: string;
@@ -46,6 +75,10 @@ export function FollowTheMoney({
   hits,
   asOfSession,
   loading = false,
+  flowData = null,
+  flowLoading = false,
+  timeframe = "daily",
+  onTimeframeChange,
   onRetry,
   onSelectSymbol,
 }: FollowTheMoneyProps) {
@@ -73,6 +106,46 @@ export function FollowTheMoney({
   } | null>(null);
 
   const { nodes, totalStocks, upTotal, downTotal } = useMemo(() => {
+    if (flowData && flowData.status === "OK" && flowData.sectors.length > 0) {
+      const mapped: SectorFlowNode[] = flowData.sectors.map((s) => ({
+        sector: s.sector,
+        avgPct: s.avg_pct,
+        turnoverCr: s.total_cr,
+        relVol: s.rel_volume || 1,
+        upCount: s.up_count,
+        downCount: s.down_count,
+        stockCount: s.stock_count,
+        isPositive: s.avg_pct >= 0,
+        leader: {
+          symbol: s.leader_symbol,
+          name: s.leader_name || s.leader_symbol,
+          exchange: "NSE",
+          pct: s.leader_pct,
+          turnoverCr: s.leader_turnover_cr,
+          hit: hits.find((h) => h.symbol === s.leader_symbol),
+        },
+      }));
+      const pos = mapped.filter((s) => s.isPositive).slice(0, 3);
+      const neg = mapped.filter((s) => !s.isPositive).slice(0, 3);
+      const combined = [...pos, ...neg];
+      if (combined.length < 6) {
+        for (const r of mapped) {
+          if (combined.length >= 6) break;
+          if (!combined.some((c) => c.sector === r.sector)) combined.push(r);
+        }
+      }
+      return {
+        nodes: combined.slice(0, 6),
+        totalStocks: flowData.total_stocks,
+        upTotal: flowData.up_count,
+        downTotal: flowData.down_count,
+      };
+    }
+
+    if (flowData && flowData.status === "INSUFFICIENT_HISTORY") {
+      return { nodes: [], totalStocks: 0, upTotal: 0, downTotal: 0 };
+    }
+
     const seen = new Set<string>();
     const map = new Map<
       string,
@@ -178,7 +251,7 @@ export function FollowTheMoney({
       upTotal: up,
       downTotal: down,
     };
-  }, [movers, hits]);
+  }, [flowData, movers, hits]);
 
   const measureGeometry = useCallback(() => {
     const stage = stageRef.current;
@@ -252,21 +325,81 @@ export function FollowTheMoney({
     };
   }, [nodes, measureGeometry]);
 
+  const periodPillLabel =
+    flowData?.period_label ||
+    (asOfSession ? `Session ${asOfSession}` : "Delayed/EOD");
+
+  const timeframeControl = onTimeframeChange ? (
+    <div
+      role="group"
+      aria-label="Flow timeframe"
+      className="inline-flex items-center gap-0.5 rounded-full border border-subtle bg-elevated p-0.5"
+    >
+      {TIMEFRAME_OPTIONS.map(({ value, label, Icon }) => {
+        const active = timeframe === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onTimeframeChange(value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+              active
+                ? "bg-[#4F46E5] text-white shadow-sm"
+                : "text-ink-muted hover:text-ink-primary"
+            )}
+          >
+            <Icon className="h-3 w-3" aria-hidden="true" />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const followTitle = (
+    <div className="flex items-center gap-2">
+      <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-primary">
+        Follow the{" "}
+        <span className="font-serif text-[2rem] font-normal italic text-brand">
+          money.
+        </span>
+      </h2>
+      <HelpTipTrigger
+        title="Follow the money"
+        body="Track where big money is moving across sectors and stocks for the selected period (daily / weekly / monthly)."
+        ariaLabel="About Follow the money"
+      />
+    </div>
+  );
+
   if (nodes.length === 0) {
+    const insufficient = flowData?.status === "INSUFFICIENT_HISTORY";
     return (
       <section className="ph-card overflow-hidden p-5" aria-label="Follow the money animated flow graph">
-        <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
-        <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-primary">
-          Follow the{" "}
-          <span className="font-serif text-[2rem] font-normal italic text-brand">
-            money.
-          </span>
-        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
+            {followTitle}
+          </div>
+          {timeframeControl}
+        </div>
         <div className="vtl-blueprint-grid mt-4 flex min-h-[190px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-subtle p-6 text-center text-xs text-ink-muted">
-          {loading ? (
+          {loading || flowLoading ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin text-brand" />
-              <span>Building NSE → Sectors → Leading Stocks particle graph…</span>
+              <span>Building NSE → Sectors → Leading Stocks flow graph…</span>
+            </>
+          ) : insufficient && flowData ? (
+            <>
+              <span className="font-semibold text-ink-secondary">
+                Collecting history: {flowData.sessions_available}/{flowData.sessions_required} sessions
+              </span>
+              <span className="max-w-md text-[11px] text-ink-muted">
+                {timeframe === "weekly" ? "Weekly" : "Monthly"} flow requires{" "}
+                {flowData.sessions_required} completed trading sessions. No values are fabricated.
+              </span>
             </>
           ) : (
             <>
@@ -290,7 +423,7 @@ export function FollowTheMoney({
   return (
     <section
       className={cn(
-        "ph-card overflow-hidden p-5",
+        "ph-card relative overflow-hidden p-5",
         paused && "vtl-motion-paused"
       )}
       aria-label="Follow the money animated flow graph"
@@ -299,21 +432,17 @@ export function FollowTheMoney({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="ph-kicker">MARKET → SECTORS → STOCKS</div>
-          <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-primary">
-            Follow the{" "}
-            <span className="font-serif text-[2rem] font-normal italic text-brand">
-              money.
-            </span>
-          </h2>
+          {followTitle}
           <p className="mt-0.5 text-xs text-ink-muted">
             The {nodes.length} NSE sectors carrying the most momentum &amp; turnover, and the stock leading each
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {timeframeControl}
           <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-elevated px-2.5 py-1 font-mono text-[10px] font-bold text-ink-secondary">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 vtl-pulse" />
-            {asOfSession ? `Session ${asOfSession}` : "Delayed/EOD"} · {totalStocks} stocks
+            {periodPillLabel} · {totalStocks} stocks
           </span>
           <button
             type="button"

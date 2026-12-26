@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import Field
 
 from app.schemas.common import Exchange, FreshnessTier, StrictBaseModel
@@ -183,3 +183,66 @@ class ScannerHit(StrictBaseModel):
     source: str
     freshness_tier: FreshnessTier
     as_of: datetime
+
+
+FlowTimeframe = Literal["daily", "weekly", "monthly"]
+FlowStatus = Literal["OK", "INSUFFICIENT_HISTORY", "UNAVAILABLE"]
+
+
+class FlowSectorItem(StrictBaseModel):
+    sector: str
+    avg_pct: float
+    inflow_cr: float
+    outflow_cr: float
+    net_flow_cr: float
+    total_cr: float
+    rel_volume: float = 1.0
+    surge: bool = False
+    line_density: int = 1
+    stock_count: int = 0
+    up_count: int = 0
+    down_count: int = 0
+    leader_symbol: str = ""
+    leader_name: str = ""
+    leader_pct: float = 0.0
+    leader_turnover_cr: float = 0.0
+
+
+class FlowStockItem(StrictBaseModel):
+    symbol: str
+    name: str
+    sector: str
+    exchange: Exchange = Exchange.NSE
+    price: float
+    pct_change: float
+    inflow_cr: float
+    outflow_cr: float
+    net_flow_cr: float
+    turnover_cr: float
+    rel_volume: float = 1.0
+    surge: bool = False
+    line_density: int = 1
+    bubble_size: float = 0.5
+
+
+class MarketFlowResponse(StrictBaseModel):
+    timeframe: FlowTimeframe
+    status: FlowStatus
+    period_label: str
+    footer_period_phrase: str
+    as_of_date: Optional[str] = None
+    window_start: Optional[str] = None
+    window_end: Optional[str] = None
+    sessions_available: int = 0
+    sessions_required: int = 1
+    total_stocks: int = 0
+    up_count: int = 0
+    down_count: int = 0
+    inflow_total_cr: float = 0.0
+    outflow_total_cr: float = 0.0
+    sectors: list[FlowSectorItem] = Field(default_factory=list)
+    inflows: list[FlowStockItem] = Field(default_factory=list)
+    outflows: list[FlowStockItem] = Field(default_factory=list)
+    source: str = "FLOW_DAILY"
+    generated_at: datetime
+    note: Optional[str] = None
