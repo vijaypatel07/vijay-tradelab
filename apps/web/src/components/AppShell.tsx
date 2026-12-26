@@ -24,6 +24,7 @@ import {
   LayoutGrid,
   LineChart,
   LogIn,
+  LogOut,
   Menu,
   Moon,
   MoreHorizontal,
@@ -79,6 +80,7 @@ const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
   { id: "holdings", href: "/holdings", label: "My Holdings", icon: Layers, section: "Trading" },
   { id: "tradelab", href: "/desk", label: "Trade Lab", icon: CandlestickChart, section: "Trading" },
   { id: "watchlist", href: "/watchlist", label: "Watchlist", icon: Star, section: "Trading" },
+  { id: "positionsize", href: "/tools/position-size", label: "Position Size", icon: Calculator, section: "Trading" },
   { id: "scanner", href: "/scanner", label: "Scanner & Alerts", icon: Radar, section: "Trading" },
   { id: "history", href: "/history", label: "Trade History", icon: History, section: "Trading" },
 
@@ -95,13 +97,12 @@ const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
 
   { id: "analytics", href: "/analytics", label: "Analytics", icon: BarChart3, section: "Portfolio" },
   { id: "journal", href: "/journal", label: "Journal", icon: BookOpen, section: "Portfolio" },
-  { id: "positionsize", href: "/tools/position-size", label: "Position Size", icon: Calculator, section: "Portfolio" },
 
   { id: "settings", href: "/settings", label: "Settings", icon: Settings, section: "Account" },
 ];
 
 const SIDEBAR_STORAGE_KEY = "vtl_sidebar_collapsed";
-const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v2";
+const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v3";
 const SIDEBAR_SECTIONS_STORAGE_KEY = "vtl_sidebar_sections_collapsed_v1";
 
 function isActivePath(pathname: string, item: NavItem): boolean {
@@ -130,6 +131,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     authModalMode,
     openAuthModal,
     setAuthModalOpen,
+    signOut,
   } = useWorkspace();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -680,6 +682,18 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                           Switch / create account
                         </span>
                         <span className="text-brand">→</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          void signOut();
+                        }}
+                        className="mt-1.5 flex w-full items-center justify-between rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-left text-[10px] font-semibold text-bear transition hover:border-rose-500/60 hover:bg-rose-500/15"
+                      >
+                        <span>Sign out</span>
+                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   )}

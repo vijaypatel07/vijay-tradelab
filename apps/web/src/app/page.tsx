@@ -7,10 +7,7 @@ import {
   BarChart3,
   BookOpen,
   CandlestickChart,
-  CheckCircle2,
-  Clock,
   FlaskConical,
-  ShieldCheck,
   Sparkles,
   Star,
 } from "lucide-react";
@@ -520,56 +517,6 @@ export default function HomePage() {
           }
         />
 
-        {/* Horizons explainer */}
-        <section>
-          <div className="mb-4">
-            <div className="ph-kicker">Two horizons, one workspace</div>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight">
-              Which style fits your trade?
-            </h2>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="ph-card">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-warn">
-                  <Clock className="h-4 w-4" />
-                </span>
-                <div>
-                  <div className="text-sm font-extrabold">Swing · 2–15 sessions</div>
-                  <div className="text-[11px] text-ink-muted">Momentum with a tight risk plan</div>
-                </div>
-              </div>
-              <ul className="mt-4 space-y-2 text-xs text-ink-secondary">
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> Price above EMA20 / EMA50 with bullish Supertrend.</li>
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> RSI(14) typically healthy between 55 and 70; MACD supportive.</li>
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> Entry near EMA20 or a shallow pullback, stop below the setup low.</li>
-              </ul>
-              <Link href="/sp1" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline">
-                Scan for swing BUY signals <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-            <div className="ph-card">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-300">
-                  <ShieldCheck className="h-4 w-4" />
-                </span>
-                <div>
-                  <div className="text-sm font-extrabold">Positional · weeks to months</div>
-                  <div className="text-[11px] text-ink-muted">Trend &amp; relative strength leadership</div>
-                </div>
-              </div>
-              <ul className="mt-4 space-y-2 text-xs text-ink-secondary">
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> Price above EMA50 and EMA200; 50-day relative strength vs Nifty.</li>
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> Wider ATR-based stop below the 50-day EMA or structure low.</li>
-                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bull" /> Targets at the 52-week high and beyond with a 1:3 base risk-reward.</li>
-              </ul>
-              <Link href="/sp2" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline">
-                Check a positional signal <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </div>
-        </section>
-
         {/* Three steps */}
         <section>
           <div className="mb-4">
@@ -625,44 +572,6 @@ export default function HomePage() {
                   </Link>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
-
-        {/* FAQ */}
-        <section className="ph-card">
-          <div className="ph-kicker">Common questions</div>
-          <h2 className="mb-3 mt-1 text-lg font-extrabold tracking-tight">
-            Swing &amp; positional screener FAQ
-          </h2>
-          <div className="divide-y divide-subtle">
-            {[
-              {
-                q: "What does the S&P1 screener cover?",
-                a: "It scans the Nifty 500 universe daily OHLCV bars with the S&P1 Technical and Stock Mood rules, then lists stocks scoring at or above your minimum threshold (default 70). Opens at the latest close, not intraday.",
-              },
-              {
-                q: "Is this only for swing and positional trading?",
-                a: "Yes. The workspace, screeners, backtests and paper trading are organised around swing (2–15 sessions) and positional (weeks to months) horizons. There are no intraday, F&O or options modules.",
-              },
-              {
-                q: "Where do entry, stop-loss and targets come from?",
-                a: "They are calculated deterministically from price, ATR(14), EMA structure and recent swing highs/lows for each horizon. They are planning references, not predictions.",
-              },
-              {
-                q: "Do you give buy or sell tips?",
-                a: "No. Vijay TradeLab is an educational research and paper-trading tool, not a SEBI-registered investment adviser or research analyst. Verify data and do your own research before trading.",
-              },
-            ].map((item) => (
-              <details key={item.q} className="group py-3">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-bold text-ink-primary">
-                  {item.q}
-                  <span className="text-brand transition group-open:rotate-45">+</span>
-                </summary>
-                <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-secondary">
-                  {item.a}
-                </p>
-              </details>
             ))}
           </div>
         </section>
