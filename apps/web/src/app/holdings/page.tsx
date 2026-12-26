@@ -280,44 +280,36 @@ export default function MyHoldingsPage() {
       ) : (
         <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-base font-bold text-ink-primary">
-            <Layers className="h-4 w-4 text-brand" />
-            My Holdings ({positions.length})
-          </h1>
-          <p className="text-[11px] text-ink-muted">
-            Open positions, allocation &amp; sector mix, entry cost, live CMP, holding period, and investment thesis
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <h1 className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+          <Layers className="h-4 w-4 text-brand" />
+          Open Holdings
+          <span className="rounded-full border border-subtle bg-elevated px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary">
+            {positions.length}
+          </span>
+        </h1>
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => void loadHoldings()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-brand/50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:border-brand/50"
           >
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-            Refresh Live Prices
+            Refresh
           </button>
-          <Link
-            href="/history"
-            className="inline-flex items-center gap-1.5 rounded border border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-brand hover:border-brand/50"
-          >
-            Trade History →
-          </Link>
           <button
             type="button"
             onClick={() => setAddMoneyOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-bull hover:bg-emerald-500/25"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-bull hover:bg-emerald-500/25"
           >
             + Add Money
           </button>
           <Link
             href="/desk"
-            className="inline-flex items-center gap-1.5 rounded bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
-            Buy New Stock
+            Buy Stock
           </Link>
         </div>
       </div>

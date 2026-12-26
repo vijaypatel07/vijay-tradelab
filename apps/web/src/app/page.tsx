@@ -307,9 +307,9 @@ export default function HomePage() {
   const asOfSession = scan?.as_of_session ?? null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {(loadingOverview || loadingScan) && (
-        <div className="vtl-progress-bar -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8" />
+        <div className="vtl-progress-bar -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 lg:-mx-5 lg:-mt-5" />
       )}
       {/* Row 1: Infinite stock & index ticker marquee directly under topbar */}
       <TickerMarquee
@@ -319,7 +319,7 @@ export default function HomePage() {
       />
 
       {/* Row 2: Market Pulse Header & 4 Benchmark Index Cards */}
-      <section className="mx-auto max-w-[1280px] space-y-4">
+      <section className="mx-auto max-w-[1480px] space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -426,12 +426,12 @@ export default function HomePage() {
       </section>
 
       {/* Morning Brief: Nifty regime, market health & screen counts */}
-      <section className="mx-auto max-w-[1280px]" aria-label="Morning Brief">
+      <section className="mx-auto max-w-[1480px]" aria-label="Morning Brief">
         <MorningBriefCard compact />
       </section>
 
       {/* Row 3: 3 Free Highlight Banner Cards */}
-      <div className="mx-auto max-w-[1280px] space-y-5">
+      <div className="mx-auto max-w-[1480px] space-y-4">
         <DashboardHighlights />
 
         {/* Row 5: Full-Width Follow the money. (NSE orb + Sankey flow graph) */}

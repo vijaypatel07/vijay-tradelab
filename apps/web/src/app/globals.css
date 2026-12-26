@@ -99,7 +99,7 @@ html.amoled {
 .panel {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 1rem;
+  border-radius: 0.75rem;
   box-shadow: var(--panel-shadow);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
@@ -107,15 +107,15 @@ html.amoled {
 .panel-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.85rem;
+  border-radius: 0.625rem;
 }
 
-/* Phoenix-style card */
+/* Primary dashboard card */
 .ph-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 1rem;
-  padding: 1.15rem 1.3rem;
+  border-radius: 0.75rem;
+  padding: 0.95rem 1.1rem;
   box-shadow: var(--panel-shadow);
   transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
 }
@@ -168,7 +168,7 @@ html.amoled {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   font-size: 0.8125rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }

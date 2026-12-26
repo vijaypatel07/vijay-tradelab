@@ -11,6 +11,7 @@ import {
   Calculator,
   CandlestickChart,
   ChevronDown,
+  ChevronRight,
   Compass,
   FlaskConical,
   GitCompare,
@@ -37,7 +38,6 @@ import {
   Star,
   Sun,
   User,
-  UserCircle2,
   UserPlus,
   Wallet,
   X,
@@ -59,37 +59,52 @@ interface NavItem {
   section?: string;
 }
 
-/** Exact 18-item sidebar hierarchy requested for Vijay TradeLab (Settings strictly last). */
-const SIDEBAR_NAV: NavItem[] = [
-  { id: "home", href: "/", label: "Home", icon: LayoutDashboard, section: "Core" },
-  { id: "screens", href: "/screens", label: "Daily Screens", icon: LayoutGrid, section: "Core" },
-  { id: "swing", href: "/sp1", label: "Swing Screener", icon: Sparkles, section: "Core" },
-  { id: "positional", href: "/sp2", label: "Positional Signals", icon: ShieldCheck, section: "Core" },
-  { id: "markets", href: "/markets", label: "Markets", icon: Globe2, section: "Core" },
-  { id: "charts", href: "/chart", label: "Charts", icon: LineChart, section: "Core" },
-  { id: "backtest", href: "/backtest", label: "Backtest", icon: FlaskConical, section: "Core" },
+/** Clean, non-redundant sidebar information architecture grouped by trading workflow. */
+const SIDEBAR_SECTIONS = [
+  "Overview",
+  "Trading",
+  "Screeners",
+  "Research",
+  "Portfolio",
+  "Account",
+] as const;
+
+type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
+
+const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
+  { id: "home", href: "/", label: "Home", icon: LayoutDashboard, section: "Overview" },
+  { id: "markets", href: "/markets", label: "Markets", icon: Globe2, section: "Overview" },
+  { id: "mymarket", href: "/my-market", label: "My Market", icon: Compass, section: "Overview" },
+
+  { id: "holdings", href: "/holdings", label: "My Holdings", icon: Layers, section: "Trading" },
   { id: "tradelab", href: "/desk", label: "Trade Lab", icon: CandlestickChart, section: "Trading" },
   { id: "watchlist", href: "/watchlist", label: "Watchlist", icon: Star, section: "Trading" },
   { id: "scanner", href: "/scanner", label: "Scanner & Alerts", icon: Radar, section: "Trading" },
-  { id: "holdings", href: "/holdings", label: "My Holdings", icon: Layers, section: "Trading" },
   { id: "history", href: "/history", label: "Trade History", icon: History, section: "Trading" },
-  { id: "journal", href: "/journal", label: "Journal", icon: BookOpen, section: "Trading" },
-  { id: "analytics", href: "/analytics", label: "Analytics", icon: BarChart3, section: "Research" },
+
+  { id: "screens", href: "/screens", label: "Daily Screens", icon: LayoutGrid, section: "Screeners" },
+  { id: "swing", href: "/sp1", label: "Swing Screener", icon: Sparkles, section: "Screeners" },
+  { id: "positional", href: "/sp2", label: "Positional Signals", icon: ShieldCheck, section: "Screeners" },
+  { id: "backtest", href: "/backtest", label: "Backtest", icon: FlaskConical, section: "Screeners" },
+
+  { id: "charts", href: "/chart", label: "Charts", icon: LineChart, section: "Research" },
   { id: "verdict", href: "/verdict", label: "Stock Verdict", icon: Award, section: "Research" },
+  { id: "compare", href: "/compare", label: "Compare Stocks", icon: GitCompare, section: "Research" },
   { id: "treemap", href: "/treemap", label: "Treemap", icon: LayoutGrid, section: "Research" },
   { id: "strategylab", href: "/strategy-lab", label: "Strategy Lab", icon: Sliders, section: "Research" },
-  { id: "compare", href: "/compare", label: "Compare Stocks", icon: GitCompare, section: "Research" },
-  { id: "positionsize", href: "/tools/position-size", label: "Position Size", icon: Calculator, section: "Research" },
-  { id: "mymarket", href: "/my-market", label: "My Market", icon: Compass, section: "Research" },
-  { id: "profile", href: "/settings#profile", label: "Profile", icon: UserCircle2, section: "Account" },
+
+  { id: "analytics", href: "/analytics", label: "Analytics", icon: BarChart3, section: "Portfolio" },
+  { id: "journal", href: "/journal", label: "Journal", icon: BookOpen, section: "Portfolio" },
+  { id: "positionsize", href: "/tools/position-size", label: "Position Size", icon: Calculator, section: "Portfolio" },
+
   { id: "settings", href: "/settings", label: "Settings", icon: Settings, section: "Account" },
 ];
 
 const SIDEBAR_STORAGE_KEY = "vtl_sidebar_collapsed";
-const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v1";
+const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v2";
+const SIDEBAR_SECTIONS_STORAGE_KEY = "vtl_sidebar_sections_collapsed_v1";
 
 function isActivePath(pathname: string, item: NavItem): boolean {
-  if (item.id === "profile") return false;
   if (item.href === "/") return pathname === "/";
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
@@ -118,6 +133,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [sidebarOrder, setSidebarOrder] = useState<string[]>(() =>
     SIDEBAR_NAV.map((item) => item.id)
   );
@@ -135,8 +151,20 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     const byId = new Map(SIDEBAR_NAV.map((item) => [item.id, item]));
     return sidebarOrder
       .map((id) => byId.get(id))
-      .filter((item): item is NavItem => Boolean(item));
+      .filter((item): item is NavItem & { section: SidebarSection } => Boolean(item));
   }, [sidebarOrder]);
+
+  const toggleSection = (section: string) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [section]: !prev[section] };
+      try {
+        window.localStorage.setItem(SIDEBAR_SECTIONS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   const handleSidebarDrop = (targetId: string) => {
     if (dragNavId && dragNavId !== targetId) {
@@ -156,6 +184,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     try {
       const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
       if (saved === "1") setSidebarCollapsed(true);
+      const rawSections = window.localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY);
+      if (rawSections) {
+        const parsedSec = JSON.parse(rawSections) as unknown;
+        if (parsedSec && typeof parsedSec === "object" && !Array.isArray(parsedSec)) {
+          setCollapsedSections(parsedSec as Record<string, boolean>);
+        }
+      }
       const rawOrder = window.localStorage.getItem(SIDEBAR_ORDER_STORAGE_KEY);
       if (rawOrder) {
         const parsed = JSON.parse(rawOrder) as unknown;
@@ -221,7 +256,16 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       ? profile?.email ?? "Cloud"
       : "Sandbox";
 
-  let lastSection = "";
+  const groupedSidebarNav = React.useMemo(() => {
+    const query = menuQuery.trim().toLowerCase();
+    const filtered = orderedSidebarNav.filter(
+      (item) => !query || item.label.toLowerCase().includes(query)
+    );
+    return SIDEBAR_SECTIONS.map((section) => ({
+      section,
+      items: filtered.filter((item) => item.section === section),
+    })).filter((g) => g.items.length > 0);
+  }, [orderedSidebarNav, menuQuery]);
 
   return (
     <div className="flex min-h-screen bg-canvas text-ink-primary">
@@ -230,13 +274,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         aria-label="Sidebar navigation"
         className={cn(
           "no-print sticky top-0 z-30 hidden h-screen shrink-0 flex-col border-r border-subtle bg-surface transition-[width] duration-200 ease-out lg:flex",
-          sidebarCollapsed ? "w-[68px]" : "w-60"
+          sidebarCollapsed ? "w-[64px]" : "w-[228px]"
         )}
       >
         {/* Brand Header */}
         <div
           className={cn(
-            "flex h-16 shrink-0 items-center border-b border-subtle px-3",
+            "flex h-14 shrink-0 items-center border-b border-subtle px-3",
             sidebarCollapsed ? "justify-center" : "justify-between"
           )}
         >
@@ -245,13 +289,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             aria-label="Vijay TradeLab home"
             className="flex min-w-0 items-center gap-2.5"
           >
-            <BrandLogo size={30} className="shrink-0" />
+            <BrandLogo size={28} className="shrink-0" />
             {!sidebarCollapsed && (
               <span className="min-w-0 leading-tight">
-                <span className="block truncate text-[14px] font-extrabold tracking-tight text-ink-primary">
+                <span className="block truncate text-[13.5px] font-extrabold tracking-tight text-ink-primary">
                   Vijay TradeLab
                 </span>
-                <span className="block truncate text-[9px] font-bold uppercase tracking-[0.16em] text-brand">
+                <span className="block truncate text-[8.5px] font-bold uppercase tracking-[0.16em] text-brand">
                   Swing · Positional
                 </span>
               </span>
@@ -259,9 +303,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        {/* Sidebar quick menu filter matching reference terminal */}
+        {/* Sidebar quick menu filter */}
         {!sidebarCollapsed && (
-          <div className="shrink-0 px-2.5 pt-2.5">
+          <div className="shrink-0 px-2.5 pt-2">
             <div className="relative">
               <input
                 ref={menuSearchRef}
@@ -286,81 +330,99 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Nav Items (exact 18-item sequence, Settings strictly last) */}
-        <nav className="flex-1 overflow-y-auto px-2 py-2.5" aria-label="Primary sidebar">
-          <div className="space-y-0.5">
-            {orderedSidebarNav.filter(
-              (item) =>
-                !menuQuery.trim() ||
-                item.label.toLowerCase().includes(menuQuery.trim().toLowerCase())
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = isActivePath(pathname, item);
-              const showSection =
-                !sidebarCollapsed && item.section && item.section !== lastSection;
-              lastSection = item.section ?? lastSection;
+        {/* Collapsible Nav Sections with flush left icon rail */}
+        <nav className="flex-1 overflow-y-auto px-2 py-2" aria-label="Primary sidebar">
+          <div className="space-y-1.5">
+            {groupedSidebarNav.map(({ section, items }) => {
+              const isSearching = menuQuery.trim().length > 0;
+              const isSectionCollapsed =
+                !sidebarCollapsed && !isSearching && Boolean(collapsedSections[section]);
 
               return (
-                <React.Fragment key={item.id}>
-                  {showSection && (
-                    <div className="px-2.5 pb-1 pt-3 text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted first:pt-1">
-                      {item.section}
-                    </div>
-                  )}
-                  <Link
-                    href={item.href}
-                    draggable
-                    onDragStart={(e) => {
-                      setDragNavId(item.id);
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", item.id);
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragNavId && dragNavId !== item.id) {
-                        setOverNavId(item.id);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleSidebarDrop(item.id);
-                    }}
-                    onDragEnd={() => {
-                      setDragNavId(null);
-                      setOverNavId(null);
-                    }}
-                    title={sidebarCollapsed ? item.label : "Drag to reorder tab"}
-                    aria-label={item.label}
-                    className={cn(
-                      "group relative flex items-center rounded-lg text-[12.5px] font-semibold transition",
-                      sidebarCollapsed
-                        ? "justify-center px-0 py-2.5"
-                        : "gap-2 px-2.5 py-2",
-                      active
-                        ? "bg-brand/12 text-brand"
-                        : "text-ink-secondary hover:bg-elevated hover:text-ink-primary",
-                      overNavId === item.id && "ring-1 ring-brand/60 bg-brand/5",
-                      dragNavId === item.id && "opacity-50"
-                    )}
-                  >
-                    {!sidebarCollapsed && (
-                      <GripVertical
-                        className="h-3.5 w-3.5 shrink-0 cursor-grab text-ink-muted/60 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0 transition",
-                        active ? "text-brand" : "text-ink-muted group-hover:text-ink-primary"
+                <div key={section} className="space-y-0.5">
+                  {!sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(section)}
+                      aria-expanded={!isSectionCollapsed}
+                      className="flex w-full items-center justify-between rounded px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-muted transition hover:text-ink-secondary"
+                    >
+                      <span>{section}</span>
+                      {isSectionCollapsed ? (
+                        <ChevronRight className="h-3 w-3 opacity-70" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 opacity-70" />
                       )}
-                    />
-                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                    {active && !sidebarCollapsed && (
-                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" />
-                    )}
-                  </Link>
-                </React.Fragment>
+                    </button>
+                  )}
+
+                  {!isSectionCollapsed &&
+                    items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isActivePath(pathname, item);
+
+                      return (
+                        <Link
+                          key={item.id}
+                          href={item.href}
+                          draggable
+                          onDragStart={(e) => {
+                            setDragNavId(item.id);
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", item.id);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragNavId && dragNavId !== item.id) {
+                              setOverNavId(item.id);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleSidebarDrop(item.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragNavId(null);
+                            setOverNavId(null);
+                          }}
+                          title={sidebarCollapsed ? item.label : "Drag to reorder"}
+                          aria-label={item.label}
+                          className={cn(
+                            "group relative flex items-center rounded-lg text-[12.5px] font-medium transition",
+                            sidebarCollapsed
+                              ? "justify-center px-0 py-2"
+                              : "gap-2.5 px-2.5 py-1.5",
+                            active
+                              ? "bg-brand/12 font-semibold text-brand"
+                              : "text-ink-secondary hover:bg-elevated hover:text-ink-primary",
+                            overNavId === item.id && "ring-1 ring-brand/60 bg-brand/5",
+                            dragNavId === item.id && "opacity-50"
+                          )}
+                        >
+                          <Icon
+                            className={cn(
+                              "h-4 w-4 shrink-0 transition",
+                              active
+                                ? "text-brand"
+                                : "text-ink-muted group-hover:text-ink-primary"
+                            )}
+                          />
+                          {!sidebarCollapsed && (
+                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          )}
+                          {!sidebarCollapsed && (
+                            <GripVertical
+                              className="h-3 w-3 shrink-0 cursor-grab text-ink-muted/50 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {active && !sidebarCollapsed && (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                          )}
+                        </Link>
+                      );
+                    })}
+                </div>
               );
             })}
           </div>
@@ -391,8 +453,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       {/* Right column: Topbar + Main Canvas + Footer */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Frosted navy topbar */}
-        <header className="no-print sticky top-0 z-20 min-h-16 shrink-0 bg-navy/95 text-white shadow-[0_6px_20px_rgba(10,31,68,0.16)] backdrop-blur-md">
-          <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+        <header className="no-print sticky top-0 z-20 min-h-14 shrink-0 border-b border-white/10 bg-navy/95 text-white backdrop-blur-md">
+          <div className="flex h-14 items-center gap-3 px-4 sm:px-5">
             <button
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
@@ -711,13 +773,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Main workspace canvas */}
-        <main className="flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8">
+        <main className="flex-1 overflow-x-hidden p-3 pb-24 sm:p-4 lg:p-5 lg:pb-6">
           {children}
         </main>
 
         {/* Footer */}
-        <footer className="no-print border-t border-subtle bg-surface px-4 pb-24 pt-8 text-ink-muted sm:px-6 lg:pb-8">
-          <div className="mx-auto flex max-w-[1280px] flex-col gap-3 text-[11px] leading-relaxed lg:flex-row lg:items-center lg:justify-between">
+        <footer className="no-print border-t border-subtle bg-surface px-4 pb-24 pt-6 text-ink-muted sm:px-5 lg:pb-6">
+          <div className="mx-auto flex max-w-[1480px] flex-col gap-3 text-[11px] leading-relaxed lg:flex-row lg:items-center lg:justify-between">
             <p className="max-w-3xl">
               <strong className="text-ink-primary">Vijay TradeLab · Swing · Positional.</strong>{" "}
               Educational information only, not investment advice. Not a SEBI-registered
