@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Pause, Play, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { toNum } from "@/lib/format";
@@ -52,6 +52,25 @@ export function FollowTheMoney({
   const [paused, setPaused] = useState(false);
   const [hoverCardsOn, setHoverCardsOn] = useState(true);
   const [hoveredSector, setHoveredSector] = useState<SectorFlowNode | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const orbRef = useRef<HTMLDivElement | null>(null);
+  const sectorRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const stockRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const [geometry, setGeometry] = useState<{
+    width: number;
+    height: number;
+    originX: number;
+    originY: number;
+    rows: Array<{
+      sectorLeftX: number;
+      sectorRightX: number;
+      sectorMidY: number;
+      stockLeftX: number;
+      stockMidY: number;
+    }>;
+  } | null>(null);
 
   const { nodes, totalStocks, upTotal, downTotal } = useMemo(() => {
     const seen = new Set<string>();
@@ -161,6 +180,78 @@ export function FollowTheMoney({
     };
   }, [movers, hits]);
 
+  const measureGeometry = useCallback(() => {
+    const stage = stageRef.current;
+    const orb = orbRef.current;
+    if (!stage || !orb || nodes.length === 0) {
+      setGeometry(null);
+      return;
+    }
+
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width === 0 || stageRect.height === 0) return;
+
+    const orbRect = orb.getBoundingClientRect();
+    // Exact right-center edge of the NSE circle in stage coordinates
+    const originX = orbRect.right - stageRect.left;
+    const originY = orbRect.top + orbRect.height / 2 - stageRect.top;
+
+    const rows = nodes.map((_, i) => {
+      const secEl = sectorRefs.current[i];
+      const stkEl = stockRefs.current[i];
+      if (!secEl || !stkEl) return null;
+      const secRect = secEl.getBoundingClientRect();
+      const stkRect = stkEl.getBoundingClientRect();
+      return {
+        sectorLeftX: secRect.left - stageRect.left,
+        sectorRightX: secRect.right - stageRect.left,
+        sectorMidY: secRect.top + secRect.height / 2 - stageRect.top,
+        stockLeftX: stkRect.left - stageRect.left,
+        stockMidY: stkRect.top + stkRect.height / 2 - stageRect.top,
+      };
+    });
+
+    if (rows.some((r) => r === null)) return;
+
+    setGeometry({
+      width: stageRect.width,
+      height: stageRect.height,
+      originX,
+      originY,
+      rows: rows as Array<{
+        sectorLeftX: number;
+        sectorRightX: number;
+        sectorMidY: number;
+        stockLeftX: number;
+        stockMidY: number;
+      }>,
+    });
+  }, [nodes]);
+
+  useEffect(() => {
+    if (nodes.length === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      measureGeometry();
+    });
+
+    const stage = stageRef.current;
+    let ro: ResizeObserver | null = null;
+    if (stage && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => measureGeometry());
+      ro.observe(stage);
+      if (orbRef.current) ro.observe(orbRef.current);
+      sectorRefs.current.forEach((el) => el && ro?.observe(el));
+      stockRefs.current.forEach((el) => el && ro?.observe(el));
+    }
+    window.addEventListener("resize", measureGeometry);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener("resize", measureGeometry);
+    };
+  }, [nodes, measureGeometry]);
+
   if (nodes.length === 0) {
     return (
       <section className="ph-card overflow-hidden p-5" aria-label="Follow the money animated flow graph">
@@ -195,12 +286,6 @@ export function FollowTheMoney({
       </section>
     );
   }
-
-  // Row center Y positions in a 460px-tall viewBox (6 rows evenly distributed)
-  const rowYs = nodes.map((_, i) => {
-    const step = 380 / Math.max(1, nodes.length);
-    return 15 + step * i + step / 2;
-  });
 
   return (
     <section
@@ -254,11 +339,78 @@ export function FollowTheMoney({
       </div>
 
       {/* Blueprint Grid Flow Stage */}
-      <div className="vtl-blueprint-grid relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6">
-        <div className="relative grid items-center gap-4 lg:grid-cols-[200px_1fr]">
+      <div
+        ref={stageRef}
+        className="vtl-blueprint-grid relative mt-4 rounded-2xl border border-subtle p-4 lg:p-6"
+      >
+        {/* Full-stage SVG connecting exact right-center edge of NSE orb -> sectors -> leading stocks */}
+        {geometry && geometry.rows.length === nodes.length && (
+          <svg
+            viewBox={`0 0 ${geometry.width} ${geometry.height}`}
+            className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block"
+            aria-hidden="true"
+          >
+            {nodes.map((node, i) => {
+              const row = geometry.rows[i];
+              const green = node.isPositive;
+              const stroke = green ? "#34d399" : "#fb7185";
+              const strokeBg = green
+                ? "rgba(16,185,129,0.22)"
+                : "rgba(244,63,94,0.22)";
+              const dur = Math.max(
+                0.7,
+                Math.min(2.4, 1.4 / Math.max(0.5, node.relVol))
+              );
+              const { originX, originY } = geometry;
+              const dx = Math.max(0, row.sectorLeftX - originX);
+              // Symmetrical cubic Bézier with horizontal tangents at both endpoints
+              const cpX = originX + dx * 0.5;
+              const dLeft = `M ${originX} ${originY} C ${cpX} ${originY}, ${cpX} ${row.sectorMidY}, ${row.sectorLeftX} ${row.sectorMidY}`;
+              const dRight = `M ${row.sectorRightX} ${row.sectorMidY} L ${row.stockLeftX} ${row.stockMidY}`;
+
+              return (
+                <g key={`curve-${node.sector}`}>
+                  <path
+                    d={dLeft}
+                    fill="none"
+                    stroke={strokeBg}
+                    strokeWidth="2.5"
+                  />
+                  <path
+                    d={dLeft}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth="3"
+                    className="vtl-flow-dotline"
+                    style={{ ["--flow-dur" as string]: `${dur}s` }}
+                  />
+                  <path
+                    d={dRight}
+                    fill="none"
+                    stroke={strokeBg}
+                    strokeWidth="2.5"
+                  />
+                  <path
+                    d={dRight}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth="3"
+                    className="vtl-flow-dotline"
+                    style={{ ["--flow-dur" as string]: `${dur}s` }}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
+        <div className="relative z-10 grid items-center gap-4 lg:grid-cols-[190px_1fr] lg:gap-16">
           {/* LEFT: Concentric NSE MARKET Orb */}
           <div className="flex flex-col items-center justify-center py-4">
-            <div className="vtl-market-orb relative flex h-40 w-40 items-center justify-center rounded-full border border-brand/40 bg-gradient-to-br from-brand/15 via-surface to-emerald-500/10">
+            <div
+              ref={orbRef}
+              className="vtl-market-orb relative flex h-40 w-40 items-center justify-center rounded-full border border-brand/40 bg-gradient-to-br from-brand/15 via-surface to-emerald-500/10"
+            >
               <div className="absolute inset-2.5 rounded-full border border-subtle/80" />
               <div className="text-center">
                 <div className="text-2xl font-extrabold tracking-tight text-ink-primary">
@@ -278,51 +430,11 @@ export function FollowTheMoney({
             </div>
           </div>
 
-          {/* RIGHT: Curved SVG Connectors + 6 Sector Cards + 6 Leading Stock Cards */}
+          {/* RIGHT: 6 Sector Cards + 6 Leading Stock Cards */}
           <div className="relative">
-            {/* Desktop SVG curved particle lines connecting orb -> sectors -> stocks */}
-            <svg
-              viewBox="0 0 700 400"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
-              aria-hidden="true"
-            >
-              {nodes.map((node, i) => {
-                const y = rowYs[i];
-                const green = node.isPositive;
-                const stroke = green ? "#34d399" : "#fb7185";
-                const strokeBg = green ? "rgba(16,185,129,0.22)" : "rgba(244,63,94,0.22)";
-                const dur = Math.max(0.7, Math.min(2.4, 1.4 / Math.max(0.5, node.relVol)));
-                const dLeft = `M 0 215 C 55 215, 55 ${y}, 100 ${y}`;
-                const dRight = `M 365 ${y} L 445 ${y}`;
-                return (
-                  <g key={`curve-${node.sector}`}>
-                    <path d={dLeft} fill="none" stroke={strokeBg} strokeWidth="2.5" />
-                    <path
-                      d={dLeft}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth="3"
-                      className="vtl-flow-dotline"
-                      style={{ ["--flow-dur" as string]: `${dur}s` }}
-                    />
-                    <path d={dRight} fill="none" stroke={strokeBg} strokeWidth="2.5" />
-                    <path
-                      d={dRight}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth="3"
-                      className="vtl-flow-dotline"
-                      style={{ ["--flow-dur" as string]: `${dur}s` }}
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-
             {/* Aligned Sector & Stock rows */}
-            <div className="relative z-10 space-y-2.5 lg:pl-[14%]">
-              {nodes.map((node) => {
+            <div className="relative z-10 space-y-2.5">
+              {nodes.map((node, i) => {
                 const green = node.isPositive;
                 const barPct = Math.max(12, Math.min(100, Math.abs(node.leader.pct) * 18 + 22));
                 const isHovered = hoveredSector?.sector === node.sector;
@@ -333,6 +445,9 @@ export function FollowTheMoney({
                   >
                     {/* Sector Card */}
                     <button
+                      ref={(el) => {
+                        sectorRefs.current[i] = el;
+                      }}
                       type="button"
                       onMouseEnter={() => hoverCardsOn && setHoveredSector(node)}
                       onMouseLeave={() => setHoveredSector(null)}
@@ -378,6 +493,9 @@ export function FollowTheMoney({
 
                     {/* Leading Stock Card */}
                     <button
+                      ref={(el) => {
+                        stockRefs.current[i] = el;
+                      }}
                       type="button"
                       onClick={() =>
                         onSelectSymbol?.(

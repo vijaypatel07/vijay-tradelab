@@ -6,23 +6,42 @@ import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { FiiDiiResponse, FiiDiiRow } from "@/types/api";
 
-function fmtCr(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "—";
+function fmtCrParts(val: number | null | undefined): {
+  amount: string;
+  suffix: string | null;
+} {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
+    return { amount: "—", suffix: null };
+  }
   const sign = val > 0 ? "+" : val < 0 ? "−" : "";
-  return `${sign}₹${Math.abs(val).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr`;
+  const num = Math.abs(val).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return { amount: `${sign}₹${num}`, suffix: "Cr" };
+}
+
+function fmtCompactCr(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return "—";
+  return `₹${val.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
 }
 
 function FlowRowCard({ label, row }: { label: string; row: FiiDiiRow | null }) {
   const net = row?.net_value ?? null;
   const pos = (net ?? 0) >= 0;
+  const { amount, suffix } = fmtCrParts(net);
+
   return (
-    <div className="rounded-xl border border-subtle bg-elevated/50 p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-extrabold text-ink-primary">{label}</span>
+    <div className="flex h-full min-w-0 flex-col rounded-xl border border-subtle bg-elevated/50 p-3">
+      {/* Header: aligned heading + single-line NET badge */}
+      <div className="flex min-h-[32px] items-start justify-between gap-1.5">
+        <span className="min-w-0 text-[12px] font-semibold leading-4 text-ink-primary">
+          {label}
+        </span>
         {net !== null && (
           <span
             className={cn(
-              "rounded-full px-2 py-0.5 font-mono text-[10px] font-bold",
+              "shrink-0 whitespace-nowrap rounded-full px-1.5 py-1 text-[10px] font-semibold leading-none tracking-tight",
               pos ? "bg-emerald-500/15 text-bull" : "bg-rose-500/15 text-bear"
             )}
           >
@@ -30,30 +49,37 @@ function FlowRowCard({ label, row }: { label: string; row: FiiDiiRow | null }) {
           </span>
         )}
       </div>
+
+      {/* Main value: exact same vertical start, tabular numerals, no broken sign */}
       <div
         className={cn(
-          "mt-2 font-mono text-2xl font-extrabold",
+          "mt-3 flex min-h-[30px] flex-wrap items-baseline gap-x-1 text-[22px] font-bold leading-[1.2] tracking-tight tabular-nums",
           net === null ? "text-ink-muted" : pos ? "text-bull" : "text-bear"
         )}
       >
-        {fmtCr(net)}
+        <span className="whitespace-nowrap">{amount}</span>
+        {suffix && <span className="whitespace-nowrap">{suffix}</span>}
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-subtle/80 pt-2 text-[11px]">
-        <div>
-          <span className="text-ink-muted">Buy: </span>
-          <span className="font-mono font-semibold text-ink-primary">
-            {row?.buy_value !== null && row?.buy_value !== undefined
-              ? `₹${row.buy_value.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`
-              : "—"}
-          </span>
-        </div>
-        <div className="text-right">
-          <span className="text-ink-muted">Sell: </span>
-          <span className="font-mono font-semibold text-ink-primary">
-            {row?.sell_value !== null && row?.sell_value !== undefined
-              ? `₹${row.sell_value.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`
-              : "—"}
-          </span>
+
+      {/* Divider + equal-width Buy / Sell columns */}
+      <div className="mt-auto pt-3">
+        <div className="grid grid-cols-2 gap-2 border-t border-subtle/80 pt-2.5">
+          <div className="min-w-0 text-left">
+            <div className="text-[10px] font-medium leading-tight text-ink-muted">
+              Buy
+            </div>
+            <div className="mt-0.5 truncate whitespace-nowrap text-[11px] font-semibold leading-tight text-ink-primary tabular-nums">
+              {fmtCompactCr(row?.buy_value)}
+            </div>
+          </div>
+          <div className="min-w-0 text-right">
+            <div className="text-[10px] font-medium leading-tight text-ink-muted">
+              Sell
+            </div>
+            <div className="mt-0.5 truncate whitespace-nowrap text-[11px] font-semibold leading-tight text-ink-primary tabular-nums">
+              {fmtCompactCr(row?.sell_value)}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -90,7 +116,7 @@ export function FiiDiiPanel() {
               ? `PROVISIONAL EOD${data.reporting_date ? ` · ${data.reporting_date}` : ""}`
               : "NSE Cash Market · Provisional EOD"}
           </div>
-          <h2 className="mt-0.5 text-base font-extrabold tracking-tight text-ink-primary">
+          <h2 className="mt-0.5 text-[14px] font-bold leading-5 tracking-tight text-ink-primary">
             FII / DII Flows
           </h2>
         </div>
@@ -113,7 +139,7 @@ export function FiiDiiPanel() {
       )}
 
       {!loading && data?.status === "OK" && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2">
           <FlowRowCard label="FII / FPI Cash Market" row={data.fii} />
           <FlowRowCard label="DII Cash Market" row={data.dii} />
         </div>
