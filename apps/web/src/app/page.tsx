@@ -21,10 +21,6 @@ import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
 import { MiniSparkline } from "@/components/MiniSparkline";
 import { MoneyFlowAndMovers } from "@/components/MoneyFlowAndMovers";
 import { MorningBriefCard } from "@/components/MorningBriefCard";
-import {
-  PositionSizeCalculator,
-  type PositionCalcPrefill,
-} from "@/components/PositionSizeCalculator";
 import { SectorHeatmap } from "@/components/SectorHeatmap";
 import { SectorsUpDown } from "@/components/SectorsUpDown";
 import {
@@ -91,7 +87,7 @@ function pickIndices(indices: MarketIndexSnapshot[]): MarketIndexSnapshot[] {
 }
 
 export default function HomePage() {
-  const { activePortfolio, marketStatus } = useWorkspace();
+  const { marketStatus } = useWorkspace();
 
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
   const [scan, setScan] = useState<Sp1ScreenerResponse | null>(null);
@@ -102,7 +98,6 @@ export default function HomePage() {
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [loadingScan, setLoadingScan] = useState(true);
   const [drawerStock, setDrawerStock] = useState<QuickDrawerStock | null>(null);
-  const [calcPrefill, setCalcPrefill] = useState<PositionCalcPrefill | null>(null);
 
   const openStockDrawer = useCallback(
     (symbol: string, exchange: "NSE" | "BSE" = "NSE", hit?: Sp1ScreenerHit) => {
@@ -120,19 +115,6 @@ export default function HomePage() {
     },
     [overview?.movers, scan?.items]
   );
-
-  const handleUseInCalculator = useCallback((stock: QuickDrawerStock) => {
-    const hit = stock.hit;
-    if (!hit) return;
-    setCalcPrefill({
-      symbol: hit.symbol,
-      entry: (hit.entry_low + hit.entry_high) / 2 || hit.last_price,
-      stopLoss: hit.stop_loss,
-      target: hit.target_1,
-    });
-    const el = document.getElementById("position-calculator");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -507,16 +489,6 @@ export default function HomePage() {
           onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
         />
 
-        {/* Free client-side Swing & Positional Position Size Calculator */}
-        <PositionSizeCalculator
-          prefill={calcPrefill}
-          defaultCapital={
-            activePortfolio
-              ? Math.max(50000, Math.round(toNum(activePortfolio.available_cash ?? activePortfolio.cash_balance)))
-              : 500000
-          }
-        />
-
         {/* Three steps */}
         <section>
           <div className="mb-4">
@@ -612,7 +584,6 @@ export default function HomePage() {
       <StockQuickDrawer
         stock={drawerStock}
         onClose={() => setDrawerStock(null)}
-        onUseInCalculator={handleUseInCalculator}
       />
     </div>
   );
