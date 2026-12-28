@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  BarChart3,
   BookOpen,
   CandlestickChart,
   FlaskConical,
@@ -545,37 +544,6 @@ export default function HomePage() {
                 </div>
               </div>
             ))}
-          </div>
-        </section>
-
-        {/* CTA band */}
-        <section className="ph-join-band flex flex-wrap items-center justify-between gap-5 rounded-2xl px-6 py-7 text-white sm:px-8">
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-gold">
-              Free · No card needed
-            </div>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
-              Find a stock, test the idea, practise it with virtual money.
-            </h2>
-            <p className="mt-1 text-xs text-[#D5E1F5]">
-              Built only for swing and positional traders. Educational information, not investment advice.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/sp1"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy transition hover:bg-[#ffd87f]"
-            >
-              <Sparkles className="h-4 w-4" />
-              Run Swing Screener
-            </Link>
-            <Link
-              href="/desk"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/40 px-4 py-2.5 text-xs font-bold text-white transition hover:border-white hover:bg-white/10"
-            >
-              <BarChart3 className="h-4 w-4" />
-              Paper trade
-            </Link>
           </div>
         </section>
       </div>
