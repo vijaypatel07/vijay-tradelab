@@ -575,12 +575,6 @@ function TradeDeskInner() {
       setQuantity(String(toNum(activeHolding.quantity)));
     }
     setMobileOrderDrawerOpen(true);
-    if (typeof window !== "undefined" && window.innerWidth >= 1280) {
-      document.getElementById("order-ticket-panel")?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
-    }
   }
 
   async function handleQuickAddToWatchlist() {
@@ -1326,9 +1320,9 @@ function TradeDeskInner() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      {/* Center Stock Telemetry + Interactive TradingView Chart */}
-      <section className="space-y-3 xl:col-span-8">
+    <div className="relative w-full space-y-3">
+      {/* Full-Width Stock Telemetry + TradingView Chart (NEVER resizes when Buy/Sell drawer opens) */}
+      <section className="space-y-3">
         <ErrorBanner error={marketError} onRetry={loadMarketData} />
 
         {/* Stock Header + Direct In-Chart BUY / SELL Trade Triggers */}
@@ -1488,8 +1482,66 @@ function TradeDeskInner() {
           </div>
         </div>
 
-        {/* Full-Control Chart Panel */}
-        <div className="panel p-3 space-y-2.5">
+        {/* Full-Control Chart Panel with Floating Overlay BUY/SELL Rail & Drawer */}
+        <div className="panel relative overflow-hidden p-3 space-y-2.5 border-[#252B35] bg-[#151A21]">
+          {/* Compact vertical BUY / SELL toggle floating on the right edge */}
+          {!mobileOrderDrawerOpen && (
+            <div
+              className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2"
+              aria-label="Quick Buy and Sell controls"
+            >
+              <button
+                type="button"
+                onClick={() => openChartAction("BUY")}
+                className="flex h-14 w-12 flex-col items-center justify-center rounded-lg border border-[#00C087]/50 bg-[#00C087] text-[11px] font-extrabold tracking-wide text-[#0B0E11] shadow-lg transition hover:scale-105 hover:bg-[#00d495]"
+              >
+                BUY
+              </button>
+              <button
+                type="button"
+                onClick={() => openChartAction("SELL")}
+                className="flex h-14 w-12 flex-col items-center justify-center rounded-lg border border-[#F6465D]/50 bg-[#F6465D] text-[11px] font-extrabold tracking-wide text-white shadow-lg transition hover:scale-105 hover:bg-[#ff566c]"
+              >
+                SELL
+              </button>
+            </div>
+          )}
+
+          {/* Click-outside backdrop inside chart container (does NOT resize chart) */}
+          {mobileOrderDrawerOpen && (
+            <div
+              aria-hidden="true"
+              onClick={() => setMobileOrderDrawerOpen(false)}
+              className="absolute inset-0 z-20 hidden bg-black/25 md:block"
+            />
+          )}
+
+          {/* Floating Right-Side Order Ticket Overlay Drawer (NEVER shrinks chart) */}
+          <aside
+            id="order-ticket-panel"
+            aria-label={`Order ticket for ${selectedSymbol}`}
+            className={cn(
+              "absolute bottom-0 right-0 top-0 z-30 hidden w-[340px] max-w-[92%] overflow-y-auto border-l border-[#252B35] bg-[#151A21]/95 p-4 shadow-2xl backdrop-blur-md transition-transform duration-200 ease-out md:block",
+              mobileOrderDrawerOpen ? "translate-x-0" : "pointer-events-none translate-x-full"
+            )}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-[#252B35] pb-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#EAECEF]">
+                <Activity className="h-3.5 w-3.5 text-brand" />
+                <span>Trade · {selectedSymbol}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileOrderDrawerOpen(false)}
+                aria-label="Close order panel"
+                className="rounded-md p-1 text-ink-muted transition hover:bg-elevated hover:text-ink-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {renderOrderForm()}
+          </aside>
+
           {/* Row 1: Range Presets + Resolution Selector + Chart Mode */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1651,10 +1703,10 @@ function TradeDeskInner() {
               drawingLineMode={drawingLineMode}
               onAddHorizontalLine={handleAddHorizontalLine}
               onSelectTrade={(tr) => setSelectedTradeMarker(tr)}
-              height={395}
+              height={500}
             />
           ) : (
-            <div className="flex h-[395px] items-center justify-center rounded-lg border border-dashed border-subtle text-xs text-ink-muted">
+            <div className="flex h-[500px] items-center justify-center rounded-lg border border-dashed border-subtle text-xs text-ink-muted">
               {marketLoading
                 ? `Loading ${selectedSymbol} ${timeframe} market candles...`
                 : "No candle bars available for this symbol/timeframe."}
@@ -1815,20 +1867,17 @@ function TradeDeskInner() {
         </div>
       </section>
 
-      {/* Right Desktop Order Ticket */}
-      <section
-        id="order-ticket-panel"
-        className="panel p-3.5 xl:col-span-4"
-      >
-        {renderOrderForm()}
-      </section>
-
       {/* Mobile Bottom Sheet Order Drawer */}
       {mobileOrderDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/65 xl:hidden">
-          <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl border-t border-subtle bg-surface p-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/65 md:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileOrderDrawerOpen(false);
+          }}
+        >
+          <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl border-t border-[#252B35] bg-[#151A21] p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-ink-primary">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#EAECEF]">
                 <Activity className="h-4 w-4 text-brand" />
                 Place Order · {selectedSymbol}
               </div>
