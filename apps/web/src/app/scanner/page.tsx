@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, Bookmark, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
 import { CustomScreenBuilder } from "@/components/CustomScreenBuilder";
+import { CopyTickerButton } from "@/components/CopyTickerButton";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
@@ -442,8 +443,11 @@ export default function ScannerAlertsPage() {
                       return (
                         <tr key={hit.symbol} className="hover:bg-elevated/40">
                           <td className="py-2 pr-2">
-                            <div className="font-mono font-bold text-ink-primary">
-                              {hit.symbol}
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono font-bold text-ink-primary">
+                                {hit.symbol}
+                              </span>
+                              <CopyTickerButton symbol={hit.symbol} />
                             </div>
                             <div className="text-[10px] text-ink-muted">
                               {hit.sector}

@@ -17,6 +17,7 @@ import {
   Square,
   TrendingUp,
 } from "lucide-react";
+import { CopyTickerButton } from "@/components/CopyTickerButton";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { StockAIReport } from "@/components/StockAIReport";
 import { StockMetricsBadges } from "@/components/StockMetricsBadges";
@@ -859,8 +860,11 @@ export function Sp1ScreenerPanel() {
                       )}
                     >
                       <td className="py-2 pr-3">
-                        <div className="font-mono font-bold text-ink-primary">
-                          {item.symbol}
+                        <div className="flex items-center gap-1">
+                          <span className="font-mono font-bold text-ink-primary">
+                            {item.symbol}
+                          </span>
+                          <CopyTickerButton symbol={item.symbol} />
                         </div>
                         <div className="max-w-[190px] truncate text-[10px] text-ink-muted">
                           {item.company_name}

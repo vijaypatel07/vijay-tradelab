@@ -21,6 +21,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { CopyTickerButton } from "@/components/CopyTickerButton";
 import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatINR } from "@/lib/format";
@@ -874,8 +875,11 @@ export function ScreensExplorer() {
                         href={`/chart?symbol=${encodeURIComponent(item.symbol)}&exchange=NSE`}
                         className="group block"
                       >
-                        <div className="font-mono text-xs font-bold text-ink-primary group-hover:text-brand">
-                          {item.symbol}
+                        <div className="flex items-center gap-1">
+                          <span className="font-mono text-xs font-bold text-ink-primary group-hover:text-brand">
+                            {item.symbol}
+                          </span>
+                          <CopyTickerButton symbol={item.symbol} />
                         </div>
                         <div className="max-w-[230px] truncate text-[10px] text-ink-muted">
                           {item.company_name}
