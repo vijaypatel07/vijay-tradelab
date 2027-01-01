@@ -142,6 +142,20 @@ export default function MyHoldingsPage() {
     }
   }
 
+  async function handleModifyOrder(
+    orderId: string,
+    payload: { quantity?: number; limit_price?: number; stop_price?: number }
+  ) {
+    try {
+      await quantApi.modifyOrder(orderId, payload);
+      setActionMsg("Order updated.");
+      await Promise.all([loadHoldings(), refreshPortfolios()]);
+    } catch (err) {
+      setError(err);
+      throw err;
+    }
+  }
+
   async function handleExitAll(pos: PositionView) {
     if (!activePortfolioId) return;
     const confirmed =
@@ -224,6 +238,7 @@ export default function MyHoldingsPage() {
               router.push(`/desk?symbol=${encodeURIComponent(sym)}&exchange=${ex}`)
             }
             onCancelOrder={(id) => void handleCancelOrder(id)}
+            onModifyOrder={handleModifyOrder}
             onOpenAddMoney={() => setAddMoneyOpen(true)}
           />
         </>

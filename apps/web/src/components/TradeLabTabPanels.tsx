@@ -1,8 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Plus, Wallet } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  Pencil,
+  Plus,
+  Wallet,
+} from "lucide-react";
 import { OrderStatusBadge } from "@/components/FreshnessBadge";
 import { cn } from "@/lib/cn";
 import { formatDateTimeIST, formatINR, formatSignedINR, toNum } from "@/lib/format";
@@ -26,7 +34,33 @@ interface TradeLabTabPanelsProps {
   watchlists: WatchlistRecord[];
   onSelectSymbol: (symbol: string, exchange: "NSE" | "BSE") => void;
   onCancelOrder: (orderId: string) => void;
+  onModifyOrder?: (
+    orderId: string,
+    payload: { quantity?: number; limit_price?: number; stop_price?: number }
+  ) => Promise<void>;
   onOpenAddMoney: () => void;
+}
+
+type OrderSortKey =
+  | "symbol"
+  | "side"
+  | "order_type"
+  | "quantity"
+  | "price"
+  | "status"
+  | "created_at";
+
+function getOrderDisplayPrice(o: OrderRecord): number | null {
+  if (o.executions && o.executions.length > 0) {
+    return toNum(o.executions[0].fill_price);
+  }
+  if (o.limit_price !== null && o.limit_price !== undefined) {
+    return toNum(o.limit_price);
+  }
+  if (o.stop_price !== null && o.stop_price !== undefined) {
+    return toNum(o.stop_price);
+  }
+  return null;
 }
 
 export function TradeLabTabPanels({
@@ -39,8 +73,95 @@ export function TradeLabTabPanels({
   watchlists,
   onSelectSymbol,
   onCancelOrder,
+  onModifyOrder,
   onOpenAddMoney,
 }: TradeLabTabPanelsProps) {
+  const [orderSortKey, setOrderSortKey] = useState<OrderSortKey>("created_at");
+  const [orderSortDir, setOrderSortDir] = useState<"asc" | "desc">("desc");
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editQty, setEditQty] = useState<string>("");
+  const [editPrice, setEditPrice] = useState<string>("");
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  const sortedOrders = useMemo(() => {
+    const dir = orderSortDir === "asc" ? 1 : -1;
+    return [...orders].sort((a, b) => {
+      switch (orderSortKey) {
+        case "symbol":
+          return a.symbol.localeCompare(b.symbol) * dir;
+        case "side":
+          return a.side.localeCompare(b.side) * dir;
+        case "order_type":
+          return a.order_type.localeCompare(b.order_type) * dir;
+        case "quantity":
+          return (toNum(a.quantity) - toNum(b.quantity)) * dir;
+        case "price":
+          return ((getOrderDisplayPrice(a) ?? 0) - (getOrderDisplayPrice(b) ?? 0)) * dir;
+        case "status":
+          return a.status.localeCompare(b.status) * dir;
+        case "created_at":
+        default:
+          return (
+            (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) * dir
+          );
+      }
+    });
+  }, [orders, orderSortKey, orderSortDir]);
+
+  function handleOrderSort(key: OrderSortKey) {
+    if (orderSortKey === key) {
+      setOrderSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setOrderSortKey(key);
+      setOrderSortDir(
+        key === "symbol" || key === "side" || key === "order_type" || key === "status"
+          ? "asc"
+          : "desc"
+      );
+    }
+  }
+
+  function renderOrderSortIcon(key: OrderSortKey) {
+    if (orderSortKey !== key) {
+      return <ArrowUpDown className="h-3 w-3 opacity-45" aria-hidden="true" />;
+    }
+    return orderSortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-brand" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-brand" aria-hidden="true" />
+    );
+  }
+
+  function startEditOrder(o: OrderRecord) {
+    setEditingOrderId(o.id);
+    setEditQty(String(toNum(o.quantity)));
+    const p = o.limit_price ?? o.stop_price;
+    setEditPrice(p !== null && p !== undefined ? String(toNum(p)) : "");
+  }
+
+  async function saveEditOrder(o: OrderRecord) {
+    if (!onModifyOrder) return;
+    const qtyNum = Number(editQty);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) return;
+    const payload: { quantity?: number; limit_price?: number; stop_price?: number } = {
+      quantity: qtyNum,
+    };
+    const pxNum = Number(editPrice);
+    if (Number.isFinite(pxNum) && pxNum > 0) {
+      if (o.order_type === "STOP") {
+        payload.stop_price = pxNum;
+      } else {
+        payload.limit_price = pxNum;
+      }
+    }
+    setSavingOrder(true);
+    try {
+      await onModifyOrder(o.id, payload);
+      setEditingOrderId(null);
+    } finally {
+      setSavingOrder(false);
+    }
+  }
   if (tab === "watchlist") {
     const items = watchlists.flatMap((w) => w.items ?? []);
     return (
@@ -183,59 +304,202 @@ export function TradeLabTabPanels({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[720px] text-left text-xs">
               <thead className="border-b border-subtle text-[10px] uppercase tracking-wider text-ink-muted">
                 <tr>
-                  <th className="py-2 pr-3">Symbol</th>
-                  <th className="py-2 pr-3">Side</th>
-                  <th className="py-2 pr-3">Type</th>
-                  <th className="py-2 pr-3 text-right">Qty</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 pr-3">Time</th>
+                  <th className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("symbol")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "symbol" && "text-ink-primary"
+                      )}
+                    >
+                      Symbol {renderOrderSortIcon("symbol")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("side")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "side" && "text-ink-primary"
+                      )}
+                    >
+                      Side {renderOrderSortIcon("side")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("order_type")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "order_type" && "text-ink-primary"
+                      )}
+                    >
+                      Type {renderOrderSortIcon("order_type")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("quantity")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "quantity" && "text-ink-primary"
+                      )}
+                    >
+                      Qty {renderOrderSortIcon("quantity")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("price")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "price" && "text-ink-primary"
+                      )}
+                    >
+                      Price {renderOrderSortIcon("price")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("status")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "status" && "text-ink-primary"
+                      )}
+                    >
+                      Status {renderOrderSortIcon("status")}
+                    </button>
+                  </th>
+                  <th className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOrderSort("created_at")}
+                      className={cn(
+                        "inline-flex items-center gap-1 uppercase transition hover:text-ink-primary",
+                        orderSortKey === "created_at" && "text-ink-primary"
+                      )}
+                    >
+                      Time {renderOrderSortIcon("created_at")}
+                    </button>
+                  </th>
                   <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-subtle">
-                {orders.slice(0, 25).map((o) => (
-                  <tr key={o.id} className="hover:bg-elevated/50">
-                    <td className="py-2 pr-3 font-mono font-bold text-ink-primary">
-                      {o.symbol}
-                    </td>
-                    <td
-                      className={cn(
-                        "py-2 pr-3 font-semibold",
-                        o.side === "BUY" ? "text-bull" : "text-bear"
-                      )}
-                    >
-                      {o.side}
-                    </td>
-                    <td className="py-2 pr-3 text-ink-secondary">
-                      {o.order_type}
-                    </td>
-                    <td className="py-2 pr-3 text-right num-mono text-ink-primary">
-                      {toNum(o.quantity)}
-                    </td>
-                    <td className="py-2 pr-3">
-                      <OrderStatusBadge status={o.status} />
-                    </td>
-                    <td className="py-2 pr-3 text-[11px] text-ink-muted">
-                      {formatDateTimeIST(o.created_at)}
-                    </td>
-                    <td className="py-2 text-right">
-                      {o.status === "OPEN" || o.status === "PARTIAL" ? (
-                        <button
-                          type="button"
-                          onClick={() => onCancelOrder(o.id)}
-                          className="rounded border border-rose-500/40 px-2 py-0.5 text-[10px] font-semibold text-bear hover:bg-rose-500/10"
-                        >
-                          Cancel
-                        </button>
-                      ) : (
-                        <span className="text-[10px] text-ink-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {sortedOrders.slice(0, 50).map((o) => {
+                  const isOpen = o.status === "OPEN" || o.status === "PARTIAL";
+                  const isEditing = editingOrderId === o.id;
+                  const displayPrice = getOrderDisplayPrice(o);
+                  return (
+                    <tr key={o.id} className="hover:bg-elevated/50">
+                      <td className="py-2 pr-3 font-mono font-bold text-ink-primary">
+                        {o.symbol}
+                      </td>
+                      <td
+                        className={cn(
+                          "py-2 pr-3 font-semibold",
+                          o.side === "BUY" ? "text-bull" : "text-bear"
+                        )}
+                      >
+                        {o.side}
+                      </td>
+                      <td className="py-2 pr-3 text-ink-secondary">
+                        {o.order_type}
+                      </td>
+                      <td className="py-2 pr-3 text-right num-mono text-ink-primary">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={editQty}
+                            onChange={(e) => setEditQty(e.target.value)}
+                            aria-label="Edit order quantity"
+                            className="input-terminal w-16 px-1.5 py-0.5 text-right num-mono text-xs"
+                          />
+                        ) : (
+                          toNum(o.quantity)
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 text-right num-mono text-ink-primary">
+                        {isEditing && o.order_type !== "MARKET" ? (
+                          <input
+                            type="number"
+                            min="0.05"
+                            step="0.05"
+                            value={editPrice}
+                            onChange={(e) => setEditPrice(e.target.value)}
+                            aria-label="Edit order price"
+                            className="input-terminal w-24 px-1.5 py-0.5 text-right num-mono text-xs"
+                          />
+                        ) : displayPrice !== null ? (
+                          formatINR(displayPrice)
+                        ) : (
+                          <span className="text-ink-muted">MKT</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <OrderStatusBadge status={o.status} />
+                      </td>
+                      <td className="py-2 pr-3 text-[11px] text-ink-muted">
+                        {formatDateTimeIST(o.created_at)}
+                      </td>
+                      <td className="py-2 text-right">
+                        {isEditing ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={savingOrder}
+                              onClick={() => void saveEditOrder(o)}
+                              className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-bull hover:bg-emerald-500/25 disabled:opacity-50"
+                            >
+                              {savingOrder ? "..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingOrder}
+                              onClick={() => setEditingOrderId(null)}
+                              className="rounded border border-subtle bg-elevated px-2 py-0.5 text-[10px] font-medium text-ink-secondary hover:text-ink-primary"
+                            >
+                              Back
+                            </button>
+                          </div>
+                        ) : isOpen ? (
+                          <div className="inline-flex items-center gap-1">
+                            {onModifyOrder && (
+                              <button
+                                type="button"
+                                onClick={() => startEditOrder(o)}
+                                className="inline-flex items-center gap-1 rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand/20"
+                              >
+                                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                                Edit
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onCancelOrder(o.id)}
+                              className="rounded border border-rose-500/40 px-2 py-0.5 text-[10px] font-semibold text-bear hover:bg-rose-500/10"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-ink-muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
