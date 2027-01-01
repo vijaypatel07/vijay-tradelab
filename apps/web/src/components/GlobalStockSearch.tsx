@@ -652,7 +652,7 @@ export function GlobalStockSearch({
       </div>
 
       {open && (
-        <div className="absolute right-0 top-9 z-50 w-full min-w-[min(92vw,420px)] max-h-[380px] overflow-y-auto rounded-lg border border-subtle bg-surface shadow-2xl">
+        <div className="absolute left-0 top-full z-50 mt-1.5 w-[min(92vw,420px)] max-h-[380px] overflow-y-auto rounded-lg border border-subtle bg-surface shadow-2xl">
           {renderResultsBody(false)}
         </div>
       )}
