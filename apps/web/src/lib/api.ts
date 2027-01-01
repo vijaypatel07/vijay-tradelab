@@ -618,6 +618,44 @@ export const quantApi = {
     );
   },
 
+  getDeliveryScanner(
+    timeframe: FlowTimeframe = "daily",
+    options?: { signal?: AbortSignal; limit?: number }
+  ): Promise<{
+    status: "OK" | "UNAVAILABLE";
+    timeframe: FlowTimeframe;
+    as_of_date: string | null;
+    sessions_available: number;
+    source: string;
+    rows: Array<{
+      symbol: string;
+      companyName: string;
+      sector: string;
+      price: number;
+      pricePct: number;
+      totalVolume: number;
+      deliveryVolume: number;
+      intradayVolume: number;
+      deliveryValueCr: number;
+      deliveryPctDaily: number;
+      deliveryPctWeekly: number;
+      deliveryPctMonthly: number;
+      deliverySurgeX: number;
+      streakDays: number;
+      signal: "ACCUMULATION" | "DISTRIBUTION" | "WEAK_MOVE";
+    }>;
+    note?: string;
+  }> {
+    const limit = options?.limit ?? 120;
+    return apiFetch(
+      `/api/v1/market/delivery?timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
+      {
+        timeoutMs: 35000,
+        signal: options?.signal,
+      }
+    );
+  },
+
   getQuotesBatch(
     symbols: string[],
     exchange: Exchange = "NSE"

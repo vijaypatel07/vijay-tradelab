@@ -1,17 +1,20 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Database,
   Filter,
+  Loader2,
+  RefreshCw,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import { CopyTickerButton } from "@/components/CopyTickerButton";
 import { HelpTipTrigger } from "@/components/HelpTip";
+import { quantApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 export type DeliveryTimeframe = "daily" | "weekly" | "monthly";
@@ -81,16 +84,50 @@ function signalMeta(sig: Exclude<DeliverySignal, "ALL">) {
 }
 
 export function DeliveryScannerPanel({
-  rows = [],
-  asOfDate = null,
+  rows: initialRows,
+  asOfDate: initialAsOfDate = null,
 }: DeliveryScannerPanelProps) {
   const [timeframe, setTimeframe] = useState<DeliveryTimeframe>("daily");
+  const [fetchedRows, setFetchedRows] = useState<DeliveryScannerRow[]>(initialRows ?? []);
+  const [asOfDate, setAsOfDate] = useState<string | null>(initialAsOfDate);
+  const [sessionsAvailable, setSessionsAvailable] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [sourceLabel, setSourceLabel] = useState<string>("");
   const [minDelivPct, setMinDelivPct] = useState<number>(40);
   const [minTurnoverCr, setMinTurnoverCr] = useState<number>(5);
   const [signalFilter, setSignalFilter] = useState<DeliverySignal>("ALL");
   const [minStreak, setMinStreak] = useState<number>(0);
   const [sortKey, setSortKey] = useState<DeliverySortKey>("deliverySurgeX");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const rows = initialRows && initialRows.length > 0 ? initialRows : fetchedRows;
+
+  const loadDelivery = useCallback(
+    async (tf: DeliveryTimeframe, signal?: AbortSignal) => {
+      if (initialRows && initialRows.length > 0) return;
+      setLoading(true);
+      try {
+        const res = await quantApi.getDeliveryScanner(tf, { signal, limit: 150 });
+        if (signal?.aborted) return;
+        setFetchedRows(res.rows ?? []);
+        setAsOfDate(res.as_of_date ?? null);
+        setSessionsAvailable(res.sessions_available ?? 0);
+        setSourceLabel(res.source ?? "");
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        if (!signal?.aborted) setFetchedRows([]);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [initialRows]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadDelivery(timeframe, controller.signal);
+    return () => controller.abort();
+  }, [timeframe, loadDelivery]);
 
   function handleSort(key: DeliverySortKey) {
     if (sortKey === key) {
@@ -152,6 +189,8 @@ export function DeliveryScannerPanel({
             <p className="text-[11px] text-ink-muted">
               Separate genuine institutional accumulation from intraday noise across Daily (1D), Weekly (5D), and Monthly (20D) windows.
               {asOfDate ? ` · As of ${asOfDate}` : ""}
+              {sessionsAvailable > 0 ? ` · ${sessionsAvailable} sessions` : ""}
+              {sourceLabel ? ` · ${sourceLabel}` : ""}
             </p>
           </div>
 
@@ -429,17 +468,41 @@ export function DeliveryScannerPanel({
 
         {filtered.length === 0 && (
           <div className="mt-3 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-subtle bg-elevated/30 px-6 py-8 text-center">
-            <Database className="h-5 w-5 text-brand" aria-hidden="true" />
-            <div className="text-xs font-bold text-ink-primary">
-              {rows.length === 0
-                ? "Awaiting NSE EOD Bhavcopy delivery data"
-                : "No stocks match your current filters"}
-            </div>
-            <p className="max-w-lg text-[11px] leading-relaxed text-ink-muted">
-              {rows.length === 0
-                ? "Yahoo Finance NSE OHLCV does not include delivery_qty or delivery_ratio. No fabricated values are shown. Connect the daily server-side NSE Bhavcopy job (sec_bhavdata_full_DDMMYYYY.csv → public.flow_daily) to populate real Daily, Weekly, and Monthly delivery percentages."
-                : "Try lowering Min Delivery %, Min Deliv Value, or changing the Price + Delivery Matrix filter."}
-            </p>
+            {loading ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin text-brand" aria-hidden="true" />
+                <div className="text-xs font-bold text-ink-primary">
+                  Fetching NSE EOD Bhavcopy delivery data…
+                </div>
+                <p className="max-w-md text-[11px] text-ink-muted">
+                  Loading Daily (1D), Weekly (5D), and Monthly (20D) weighted delivery percentages.
+                </p>
+              </>
+            ) : (
+              <>
+                <Database className="h-5 w-5 text-brand" aria-hidden="true" />
+                <div className="text-xs font-bold text-ink-primary">
+                  {rows.length === 0
+                    ? "NSE EOD Bhavcopy delivery data temporarily unavailable"
+                    : "No stocks match your current filters"}
+                </div>
+                <p className="max-w-lg text-[11px] leading-relaxed text-ink-muted">
+                  {rows.length === 0
+                    ? "No fabricated values are shown. Retry to fetch the latest NSE EOD Bhavcopy (sec_bhavdata_full_DDMMYYYY.csv) or ensure the daily backend sync is running."
+                    : "Try lowering Min Delivery %, Min Deliv Value, or changing the Price + Delivery Matrix filter."}
+                </p>
+                {rows.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void loadDelivery(timeframe)}
+                    className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Retry fetch
+                  </button>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

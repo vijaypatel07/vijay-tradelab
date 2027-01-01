@@ -388,6 +388,20 @@ def get_market_flow(
     return flow_service.get_flow(timeframe)
 
 
+@router.get("/market/delivery", tags=["Market Data"])
+def get_market_delivery_scan(
+    response: Response,
+    timeframe: FlowTimeframe = Query(default="daily"),
+    limit: int = Query(default=120, ge=1, le=500),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    from app.market_data.delivery_service import DeliveryScannerService
+
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900"
+    svc = DeliveryScannerService(database_url=settings.database_url)
+    return svc.get_delivery_scan(timeframe=timeframe, limit=limit)
+
+
 @router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])
 def get_market_quotes_batch(
     symbols: str = Query(..., min_length=1),
