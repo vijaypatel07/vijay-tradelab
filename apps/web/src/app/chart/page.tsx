@@ -4,12 +4,15 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  Activity,
   BookmarkPlus,
   CandlestickChart,
+  ChevronDown,
   LineChart,
   Maximize2,
   Minimize2,
   Minus,
+  MousePointer2,
   RefreshCw,
   Trash2,
   TrendingUp,
@@ -105,15 +108,33 @@ function DedicatedChartInner() {
   const [showRsi, setShowRsi] = useState(true);
   const [showMacd, setShowMacd] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
+  const indicatorsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isFullscreen) return;
+    if (!indicatorsOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (!indicatorsRef.current?.contains(e.target as Node)) {
+        setIndicatorsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [indicatorsOpen]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsFullscreen(false);
+      if (e.key === "Escape") {
+        setIsFullscreen(false);
+        setIndicatorsOpen(false);
+      } else if (e.altKey && (e.key === "h" || e.key === "H")) {
+        e.preventDefault();
+        setDrawingLineMode((v) => !v);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isFullscreen]);
+  }, []);
   const [drawPreset, setDrawPreset] = useState<{ label: string; color: string }>({
     label: "S/R",
     color: "#f59e0b",
@@ -348,168 +369,52 @@ function DedicatedChartInner() {
     };
   }, [symbolHolding]);
 
+  const latestBar = candles?.bars?.[candles.bars.length - 1];
+  const latestOpen = latestBar ? toNum(latestBar.open) : 0;
+  const latestHigh = latestBar ? toNum(latestBar.high) : dayHigh;
+  const latestLow = latestBar ? toNum(latestBar.low) : dayLow;
+  const latestClose = latestBar ? toNum(latestBar.close) : ltp;
+
+  const indicatorItems = [
+    { label: "EMA 20", active: showEma20, toggle: () => setShowEma20((v) => !v) },
+    { label: "EMA 50", active: showEma50, toggle: () => setShowEma50((v) => !v) },
+    { label: "EMA 100", active: showEma100, toggle: () => setShowEma100((v) => !v) },
+    { label: "EMA 200", active: showEma200, toggle: () => setShowEma200((v) => !v) },
+    { label: "SMA 20", active: showSma20, toggle: () => setShowSma20((v) => !v) },
+    { label: "SMA 50", active: showSma50, toggle: () => setShowSma50((v) => !v) },
+    { label: "SMA 200", active: showSma200, toggle: () => setShowSma200((v) => !v) },
+    { label: "Bollinger Bands (20)", active: showBollinger, toggle: () => setShowBollinger((v) => !v) },
+    { label: "Supertrend", active: showSupertrend, toggle: () => setShowSupertrend((v) => !v) },
+    { label: "Volume", active: showVolume, toggle: () => setShowVolume((v) => !v) },
+    { label: "RSI (14)", active: showRsi, toggle: () => setShowRsi((v) => !v) },
+    { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v) },
+  ];
+
+  const activeIndicatorCount = indicatorItems.filter((i) => i.active).length;
+
   return (
     <div className="space-y-3">
       <ErrorBanner error={error} onRetry={loadChartData} />
 
-      {/* Active Quote & Range Summary Bar */}
-      <div className="panel p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-mono text-xl font-bold text-ink-primary">{symbol}</h2>
-              <span className="rounded border border-subtle bg-elevated px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+      {/* TradingView-Style Unified Chart Terminal Frame */}
+      <div
+        className={cn(
+          "overflow-hidden rounded-xl border border-subtle bg-surface shadow-sm",
+          isFullscreen && "fixed inset-0 z-50 flex flex-col rounded-none border-0 bg-canvas"
+        )}
+      >
+        {/* Top Compact Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-surface px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 pr-2 border-r border-subtle">
+              <span className="font-mono text-sm font-bold text-ink-primary">
+                {symbol}
+              </span>
+              <span className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[9.5px] font-semibold text-ink-muted">
                 {exchange}
               </span>
-              {quote?.sector && (
-                <span className="rounded bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand">
-                  {quote.sector}
-                </span>
-              )}
-              {quote && <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />}
-              <button
-                type="button"
-                onClick={() => void handleQuickAddToWatchlist()}
-                className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-[10px] text-ink-secondary hover:border-brand/50 hover:text-brand"
-              >
-                <BookmarkPlus className="h-3 w-3" />
-                + Watchlist
-              </button>
-              {wlNotice && (
-                <span className="text-[11px] font-medium text-bull">{wlNotice}</span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              {quote?.company_name || (error ? "Price unavailable — retry below" : "Loading symbol details...")} · Updated IST {formatDateTimeIST(quote?.quote_ts)}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="text-right">
-              <div className="num-mono text-2xl font-bold text-ink-primary">
-                {quote ? formatINR(quote.last_price) : "—"}
-              </div>
-              {quote && (
-                <div
-                  className={cn(
-                    "num-mono text-xs font-semibold",
-                    toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
-                  )}
-                >
-                  {toNum(quote.change) >= 0 ? "+" : ""}
-                  {toNum(quote.change).toFixed(2)} ({formatPct(quote.change_pct)})
-                </div>
-              )}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <Link
-                href={`/desk?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&side=BUY`}
-                className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400"
-              >
-                BUY
-              </Link>
-              <Link
-                href={`/desk?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&side=SELL`}
-                className="rounded-md bg-rose-500 px-4 py-2 text-xs font-bold text-white hover:bg-rose-400"
-              >
-                SELL
-              </Link>
-              <button
-                type="button"
-                onClick={() => void loadChartData()}
-                disabled={loading}
-                className="rounded border border-subtle bg-elevated p-2 text-ink-secondary hover:text-ink-primary"
-                title="Refresh chart data"
-              >
-                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Ranges + Indicators Telemetry */}
-        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-subtle pt-3 md:grid-cols-3">
-          <div>
-            <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
-              <span className="inline-flex items-center gap-1">
-                <span>Day L: {dayLow > 0 ? formatINR(dayLow) : "—"}</span>
-              </span>
-              <span>Day H: {dayHigh > 0 ? formatINR(dayHigh) : "—"}</span>
-            </div>
-            <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
-              <div
-                className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-brand"
-                style={{ left: `${dayPct}%` }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-1 text-[10px] text-ink-muted num-mono">
-              <span className="inline-flex items-center gap-1">
-                <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
-              </span>
-              <span>52W H: {w52High > 0 ? formatINR(w52High) : "—"}</span>
-            </div>
-            <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
-              <div
-                className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-emerald-400"
-                style={{ left: `${w52Pct}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] num-mono">
-            {latestInd && (
-              <>
-                <span className="rounded bg-elevated px-2 py-0.5 text-sky-700 dark:text-sky-400">
-                  E20: {latestInd.ema20 ? toNum(latestInd.ema20).toFixed(1) : "—"}
-                </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-warn">
-                  E50: {latestInd.ema50 ? toNum(latestInd.ema50).toFixed(1) : "—"}
-                </span>
-                <span className="inline-flex items-center rounded bg-elevated px-2 py-0.5 text-ink-primary">
-                  RSI: {latestInd.rsi14 ? toNum(latestInd.rsi14).toFixed(1) : "—"}
-                  <ExplainBadge topic="rsi" />
-                </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-ink-secondary">
-                  S200: {latestInd.sma200 ? toNum(latestInd.sma200).toFixed(1) : "—"}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Full-Width Interactive Chart Panel */}
-      <div className="panel p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <div className="inline-flex flex-wrap rounded border border-subtle bg-elevated p-0.5 text-[11px]">
-              {RANGE_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveRange(p.id);
-                    setTimeframe(p.timeframe);
-                    setBarsCount(p.bars);
-                  }}
-                  className={cn(
-                    "rounded px-2.5 py-0.5 font-mono font-semibold transition",
-                    activeRange === p.id
-                      ? "bg-brand text-white"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  )}
-                >
-                  {p.id}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Candle interval"
               value={timeframe}
@@ -519,21 +424,25 @@ function DedicatedChartInner() {
                 setTimeframe(tf);
                 setBarsCount(tf === "1d" ? 260 : tf === "1wk" || tf === "1mo" ? 240 : 180);
               }}
-              className="input-terminal py-1 pl-2 pr-6 font-mono text-xs"
+              className="rounded-md border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-ink-primary hover:bg-elevated focus:border-brand focus:outline-none"
             >
               <option value="1h">1h</option>
-              <option value="1d">1D</option>
-              <option value="1wk">1W</option>
-              <option value="1mo">1M</option>
+              <option value="1d">D</option>
+              <option value="1wk">W</option>
+              <option value="1mo">M</option>
             </select>
 
-            <div className="inline-flex rounded border border-subtle bg-elevated p-0.5">
+            <div className="h-4 w-px bg-subtle" />
+
+            <div className="inline-flex items-center rounded-md bg-elevated/60 p-0.5">
               <button
                 type="button"
                 onClick={() => setChartType("candlestick")}
                 className={cn(
-                  "rounded px-2 py-1",
-                  chartType === "candlestick" ? "bg-brand text-white" : "text-ink-muted"
+                  "rounded p-1 transition",
+                  chartType === "candlestick"
+                    ? "bg-brand/20 text-brand"
+                    : "text-ink-muted hover:text-ink-primary"
                 )}
                 title="Candlestick"
               >
@@ -543,8 +452,10 @@ function DedicatedChartInner() {
                 type="button"
                 onClick={() => setChartType("line")}
                 className={cn(
-                  "rounded px-2 py-1",
-                  chartType === "line" ? "bg-brand text-white" : "text-ink-muted"
+                  "rounded p-1 transition",
+                  chartType === "line"
+                    ? "bg-brand/20 text-brand"
+                    : "text-ink-muted hover:text-ink-primary"
                 )}
                 title="Line"
               >
@@ -554,54 +465,295 @@ function DedicatedChartInner() {
                 type="button"
                 onClick={() => setChartType("area")}
                 className={cn(
-                  "rounded px-2 py-1",
-                  chartType === "area" ? "bg-brand text-white" : "text-ink-muted"
+                  "rounded p-1 transition",
+                  chartType === "area"
+                    ? "bg-brand/20 text-brand"
+                    : "text-ink-muted hover:text-ink-primary"
                 )}
                 title="Area"
               >
                 <TrendingUp className="h-3.5 w-3.5" />
               </button>
             </div>
+
+            <div className="h-4 w-px bg-subtle" />
+
+            {/* Indicators Dropdown */}
+            <div className="relative" ref={indicatorsRef}>
+              <button
+                type="button"
+                onClick={() => setIndicatorsOpen((o) => !o)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition",
+                  indicatorsOpen
+                    ? "bg-brand/15 text-brand"
+                    : "text-ink-secondary hover:bg-elevated hover:text-ink-primary"
+                )}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                <span>Indicators</span>
+                <span className="rounded bg-elevated px-1 font-mono text-[10px] text-ink-muted">
+                  {activeIndicatorCount}
+                </span>
+                <ChevronDown className="h-3 w-3 opacity-70" />
+              </button>
+
+              {indicatorsOpen && (
+                <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-subtle bg-surface p-2 shadow-2xl">
+                  <div className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                    Overlays &amp; Oscillators
+                  </div>
+                  <div className="space-y-0.5">
+                    {indicatorItems.map((ind) => (
+                      <button
+                        key={ind.label}
+                        type="button"
+                        onClick={ind.toggle}
+                        className={cn(
+                          "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition",
+                          ind.active
+                            ? "bg-brand/12 font-semibold text-brand"
+                            : "text-ink-secondary hover:bg-elevated hover:text-ink-primary"
+                        )}
+                      >
+                        <span>{ind.label}</span>
+                        <span
+                          className={cn(
+                            "h-2 w-2 rounded-full",
+                            ind.active ? "bg-brand" : "bg-subtle"
+                          )}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {wlNotice && (
+              <span className="text-[11px] font-medium text-bull">{wlNotice}</span>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleQuickAddToWatchlist()}
+              title="Add to Watchlist"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary hover:bg-elevated hover:text-brand"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Watchlist</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadChartData()}
+              disabled={loading}
+              title="Refresh chart data"
+              className="rounded-md p-1.5 text-ink-secondary hover:bg-elevated hover:text-ink-primary"
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((f) => !f)}
+              title={isFullscreen ? "Exit full screen (Esc)" : "Full screen chart"}
+              className="rounded-md p-1.5 text-ink-secondary hover:bg-elevated hover:text-brand"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Indicator & S/R Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-1">
-            {[
-              { label: "EMA20", active: showEma20, toggle: () => setShowEma20((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-400" },
-              { label: "EMA50", active: showEma50, toggle: () => setShowEma50((v) => !v), cls: "border-amber-500/40 bg-amber-500/15 text-warn" },
-              { label: "EMA100", active: showEma100, toggle: () => setShowEma100((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-400" },
-              { label: "EMA200", active: showEma200, toggle: () => setShowEma200((v) => !v), cls: "border-pink-500/40 bg-pink-500/15 text-pink-700 dark:text-pink-400" },
-              { label: "SMA20", active: showSma20, toggle: () => setShowSma20((v) => !v), cls: "border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400" },
-              { label: "SMA50", active: showSma50, toggle: () => setShowSma50((v) => !v), cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-700 dark:text-yellow-400" },
-              { label: "SMA200", active: showSma200, toggle: () => setShowSma200((v) => !v), cls: "border-rose-500/40 bg-rose-500/15 text-bear" },
-              { label: "BB(20)", active: showBollinger, toggle: () => setShowBollinger((v) => !v), cls: "border-slate-400/40 bg-slate-400/15 text-ink-primary" },
-              { label: "Supertrend", active: showSupertrend, toggle: () => setShowSupertrend((v) => !v), cls: "border-teal-500/40 bg-teal-500/15 text-teal-600 dark:text-teal-300" },
-              { label: "Volume", active: showVolume, toggle: () => setShowVolume((v) => !v), cls: "border-emerald-500/40 bg-emerald-500/15 text-bull" },
-              { label: "RSI(14)", active: showRsi, toggle: () => setShowRsi((v) => !v), cls: "border-purple-500/40 bg-purple-500/15 text-purple-700 dark:text-purple-300" },
-              { label: "MACD", active: showMacd, toggle: () => setShowMacd((v) => !v), cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300" },
-            ].map((ind) => (
+        {/* Body: Left Tool Rail (with BUY / SELL toggle) + Main Chart Canvas */}
+        <div className={cn("flex min-h-0", isFullscreen && "flex-1")}>
+          {/* Left Vertical Drawing & Trade Toggle Rail */}
+          <div className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-subtle bg-surface py-2">
+            {/* BUY / SELL Quick Toggle on Left Side */}
+            <Link
+              href={`/desk?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&side=BUY`}
+              title={`Buy ${symbol}`}
+              className="flex h-8 w-9 items-center justify-center rounded-md bg-emerald-500/15 text-[10px] font-extrabold text-bull transition hover:bg-emerald-500 hover:text-white"
+            >
+              B
+            </Link>
+            <Link
+              href={`/desk?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&side=SELL`}
+              title={`Sell ${symbol}`}
+              className="flex h-8 w-9 items-center justify-center rounded-md bg-rose-500/15 text-[10px] font-extrabold text-bear transition hover:bg-rose-500 hover:text-white"
+            >
+              S
+            </Link>
+
+            <div className="my-1 h-px w-7 bg-subtle" />
+
+            {/* Cursor / Crosshair */}
+            <button
+              type="button"
+              onClick={() => setDrawingLineMode(false)}
+              title="Crosshair / Cursor"
+              aria-label="Crosshair cursor"
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-md transition",
+                !drawingLineMode
+                  ? "bg-brand/15 text-brand"
+                  : "text-ink-muted hover:bg-elevated hover:text-ink-primary"
+              )}
+            >
+              <MousePointer2 className="h-4 w-4" />
+            </button>
+
+            {/* Horizontal Line Tool (Alt+H) */}
+            <button
+              type="button"
+              onClick={() => setDrawingLineMode((v) => !v)}
+              title={`Horizontal Line (${drawPreset.label}) — Alt+H`}
+              aria-label="Horizontal Line tool"
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-md transition",
+                drawingLineMode
+                  ? "bg-amber-500/20 text-warn"
+                  : "text-ink-muted hover:bg-elevated hover:text-ink-primary"
+              )}
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+
+            {/* Clear Lines */}
+            {symbolHLines.length > 0 && (
               <button
-                key={ind.label}
                 type="button"
-                onClick={ind.toggle}
+                onClick={handleClearHLines}
+                title={`Clear ${symbolHLines.length} drawn line(s)`}
+                aria-label="Clear drawn lines"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-bear hover:bg-rose-500/15"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Chart Canvas Area */}
+          <div className="relative min-w-0 flex-1 bg-canvas">
+            {/* Floating Top-Left OHLC Symbol Legend Overlay */}
+            <div className="pointer-events-none absolute left-3 top-2 z-10 flex flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-sm font-bold text-ink-primary">
+                  {quote?.company_name || symbol}
+                </span>
+                <span className="rounded bg-elevated/90 px-1.5 py-0.5 text-[10px] font-semibold text-warn">
+                  {exchange}
+                </span>
+                {quote && (
+                  <FreshnessBadge tier={quote.freshness_tier} source={quote.source} compact />
+                )}
+              </div>
+              {quote && (
+                <div className="num-mono flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="text-ink-muted">
+                    O <span className="text-bull">{latestOpen.toFixed(2)}</span>
+                  </span>
+                  <span className="text-ink-muted">
+                    H <span className="text-bull">{latestHigh.toFixed(2)}</span>
+                  </span>
+                  <span className="text-ink-muted">
+                    L <span className="text-bear">{latestLow.toFixed(2)}</span>
+                  </span>
+                  <span className="text-ink-muted">
+                    C{" "}
+                    <span
+                      className={cn(
+                        toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
+                      )}
+                    >
+                      {latestClose.toFixed(2)}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold",
+                      toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
+                    )}
+                  >
+                    {formatPct(quote.change_pct)}
+                  </span>
+                </div>
+              )}
+              {drawingLineMode && (
+                <span className="mt-1 inline-flex w-fit items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-warn">
+                  Click chart to place {drawPreset.label} line
+                </span>
+              )}
+            </div>
+
+            {candles && candles.bars.length > 0 ? (
+              <PriceChart
+                bars={candles.bars}
+                indicators={candles.indicators}
+                chartType={chartType}
+                showEma20={showEma20}
+                showEma50={showEma50}
+                showEma100={showEma100}
+                showEma200={showEma200}
+                showSma20={showSma20}
+                showSma50={showSma50}
+                showSma200={showSma200}
+                showBollinger={showBollinger}
+                showSupertrend={showSupertrend}
+                showVolume={showVolume}
+                showRsi={showRsi}
+                showMacd={showMacd}
+                trades={symbolTrades}
+                positionLevels={positionLevels}
+                horizontalLines={symbolHLines}
+                drawingLineMode={drawingLineMode}
+                onAddHorizontalLine={handleAddHorizontalLine}
+                onSelectTrade={setSelectedTradeMarker}
+                height={isFullscreen ? 680 : 540}
+              />
+            ) : (
+              <div className="flex h-[540px] items-center justify-center text-xs text-ink-muted">
+                {loading
+                  ? `Loading ${symbol} (${timeframe}) OHLCV chart...`
+                  : "No candle bars available."}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Range Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle bg-surface px-3 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            {RANGE_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setActiveRange(p.id);
+                  setTimeframe(p.timeframe);
+                  setBarsCount(p.bars);
+                }}
                 className={cn(
-                  "rounded border px-2 py-0.5 font-medium transition",
-                  ind.active ? ind.cls : "border-subtle text-ink-muted hover:text-ink-primary"
+                  "rounded px-2 py-0.5 font-mono font-semibold transition",
+                  activeRange === p.id
+                    ? "bg-brand/15 text-brand"
+                    : "text-ink-muted hover:bg-elevated hover:text-ink-primary"
                 )}
               >
-                {ind.label}
+                {p.id}
               </button>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink-muted">
             {adxSnapshot && (
               <span
                 title="+DI vs -DI trend strength (Wilder ADX 14)"
                 className={cn(
-                  "rounded border px-2 py-0.5 font-mono text-[10px] font-bold",
+                  "rounded border px-1.5 py-0.5 font-mono font-semibold",
                   adxSnapshot.adx >= 25
                     ? "border-emerald-500/40 bg-emerald-500/10 text-bull"
                     : adxSnapshot.adx >= 20
@@ -613,115 +765,14 @@ function DedicatedChartInner() {
                 {adxSnapshot.plusDI >= adxSnapshot.minusDI ? "+DI" : "-DI"}
               </span>
             )}
-            <select
-              aria-label="Drawing line type"
-              value={drawPreset.label}
-              onChange={(e) => {
-                const map: Record<string, string> = {
-                  Support: "#22c55e",
-                  Resistance: "#ef4444",
-                  Entry: "#3b82f6",
-                  "Stop-Loss": "#f59e0b",
-                  "S/R": "#f59e0b",
-                };
-                const lbl = e.target.value;
-                setDrawPreset({ label: lbl, color: map[lbl] ?? "#f59e0b" });
-              }}
-              className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10.5px] text-ink-primary"
-            >
-              <option value="S/R">S/R</option>
-              <option value="Support">Support</option>
-              <option value="Resistance">Resistance</option>
-              <option value="Entry">Entry</option>
-              <option value="Stop-Loss">Stop-Loss</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setDrawingLineMode((v) => !v)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded border px-2.5 py-0.5 font-medium",
-                drawingLineMode
-                  ? "border-amber-400 bg-amber-500/20 text-warn"
-                  : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
-              )}
-            >
-              <Minus className="h-3 w-3" />
-              {drawingLineMode ? `Click Price (${drawPreset.label})` : "Draw Line"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFullscreen((f) => !f)}
-              title={isFullscreen ? "Exit full screen" : "Full screen chart"}
-              className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-ink-secondary hover:border-brand/50 hover:text-brand"
-            >
-              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-            </button>
-            {symbolHLines.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearHLines}
-                className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2 py-0.5 text-bear hover:border-rose-500/40"
-              >
-                <Trash2 className="h-3 w-3" /> Clear {symbolHLines.length}
-              </button>
-            )}
+            <span className="hidden sm:inline">
+              Alt+H: Horizontal Line · {formatDateTimeIST(quote?.quote_ts)}
+            </span>
           </div>
-        </div>
-
-        <div
-          className={cn(
-            isFullscreen &&
-              "fixed inset-0 z-50 flex flex-col bg-canvas p-4"
-          )}
-        >
-          {isFullscreen && (
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-mono text-sm font-extrabold text-ink-primary">
-                {symbol} · {timeframe} · Full Screen
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsFullscreen(false)}
-                className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-3 py-1 text-xs font-bold text-ink-primary hover:border-brand/50"
-              >
-                <Minimize2 className="h-3.5 w-3.5" /> Exit
-              </button>
-            </div>
-          )}
-        {candles && candles.bars.length > 0 ? (
-          <PriceChart
-            bars={candles.bars}
-            indicators={candles.indicators}
-            chartType={chartType}
-            showEma20={showEma20}
-            showEma50={showEma50}
-            showEma100={showEma100}
-            showEma200={showEma200}
-            showSma20={showSma20}
-            showSma50={showSma50}
-            showSma200={showSma200}
-            showBollinger={showBollinger}
-            showSupertrend={showSupertrend}
-            showVolume={showVolume}
-            showRsi={showRsi}
-            showMacd={showMacd}
-            trades={symbolTrades}
-            positionLevels={positionLevels}
-            horizontalLines={symbolHLines}
-            drawingLineMode={drawingLineMode}
-            onAddHorizontalLine={handleAddHorizontalLine}
-            onSelectTrade={setSelectedTradeMarker}
-            height={isFullscreen ? 680 : 500}
-          />
-        ) : (
-          <div className="flex h-[500px] items-center justify-center rounded-lg border border-dashed border-subtle text-xs text-ink-muted">
-            {loading ? `Loading ${symbol} (${timeframe}) OHLCV chart...` : "No candle bars available."}
-          </div>
-        )}
         </div>
 
         {selectedTradeMarker && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/40 bg-brand/10 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand/40 bg-brand/10 px-3 py-2 text-xs">
             <div>
               <span
                 className={cn(
