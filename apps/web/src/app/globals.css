@@ -27,20 +27,20 @@ html.light {
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #14171c;
-  --bg-surface: #1b1e25;
-  --bg-elevated: #232731;
-  --border-subtle: #2b313e;
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #8c96a8;
-  --accent-bull: #22c55e;
-  --accent-bear: #ef4444;
-  --accent-brand: #3b82f6;
+  --bg-canvas: #0b0e11;
+  --bg-surface: #151a21;
+  --bg-elevated: #1b222c;
+  --border-subtle: #252b35;
+  --text-primary: #eaecef;
+  --text-secondary: #b7bdc6;
+  --text-muted: #848e9c;
+  --accent-bull: #0ecb81;
+  --accent-bear: #f6465d;
+  --accent-brand: #2962ff;
   --accent-warn: #f59e0b;
-  --accent-navy: #171a21;
+  --accent-navy: #11161d;
   --accent-gold: #f59e0b;
-  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.32);
+  --panel-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.36);
   --modal-backdrop: rgba(0, 0, 0, 0.72);
 }
 
@@ -99,7 +99,7 @@ html.amoled {
 .panel {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   box-shadow: var(--panel-shadow);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
@@ -107,15 +107,15 @@ html.amoled {
 .panel-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.625rem;
+  border-radius: 0.5rem;
 }
 
 /* Primary dashboard card */
 .ph-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
-  padding: 0.95rem 1.1rem;
+  border-radius: 0.5rem;
+  padding: 0.9rem 1rem;
   box-shadow: var(--panel-shadow);
   transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
 }

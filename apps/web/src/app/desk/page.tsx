@@ -786,23 +786,30 @@ function TradeDeskInner() {
         <div>
           <div className="mb-1 flex items-center gap-1">
             <label className="text-[11px] font-medium text-ink-secondary">
-              Market / Limit
+              Order Type
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {(["MARKET", "LIMIT"] as const).map((type) => (
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { id: "MARKET", label: "Market" },
+                { id: "LIMIT", label: "Limit" },
+                { id: "STOP", label: "Stop" },
+                { id: "STOP_LIMIT", label: "SL-L" },
+              ] as const
+            ).map((opt) => (
               <button
-                key={type}
+                key={opt.id}
                 type="button"
-                onClick={() => setOrderType(type)}
+                onClick={() => setOrderType(opt.id)}
                 className={cn(
-                  "rounded-md border py-1.5 text-[11px] font-semibold transition",
-                  orderType === type
+                  "rounded-md border py-1.5 text-[10.5px] font-semibold transition",
+                  orderType === opt.id
                     ? "border-brand bg-brand/15 text-brand"
                     : "border-subtle bg-elevated text-ink-secondary hover:text-ink-primary"
                 )}
               >
-                {type}
+                {opt.label}
               </button>
             ))}
           </div>
@@ -811,7 +818,7 @@ function TradeDeskInner() {
         <div>
           <div className="mb-1 flex items-center gap-1">
             <label className="text-[11px] font-medium text-ink-secondary">
-              Order Type (Delivery Only)
+              Product (Delivery Only)
             </label>
           </div>
           <div className="rounded-md border border-brand/40 bg-brand/10 px-3 py-1.5 text-[11px] font-semibold text-brand">
@@ -820,7 +827,23 @@ function TradeDeskInner() {
         </div>
 
         {/* Trigger / Limit Prices */}
-        {orderType === "LIMIT" && (
+        {(orderType === "STOP" || orderType === "STOP_LIMIT") && (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
+              Trigger Price (₹)
+            </label>
+            <input
+              type="number"
+              step="0.05"
+              min="0.05"
+              value={stopPrice}
+              onChange={(e) => setStopPrice(e.target.value)}
+              className="input-terminal num-mono w-full px-2.5 py-1.5"
+              required
+            />
+          </div>
+        )}
+        {(orderType === "LIMIT" || orderType === "STOP_LIMIT") && (
           <div>
             <label className="mb-1 block text-[11px] font-medium text-ink-secondary">
               Limit Price (₹)

@@ -403,11 +403,12 @@ export function PriceChart({
     const container = containerRef.current;
     if (!container) return;
 
-    const isDark = theme === "dark";
-    const bgColor = isDark ? "#0f172a" : "#ffffff";
-    const textColor = isDark ? "#94a3b8" : "#64748b";
-    const gridColor = isDark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
-    const borderColor = isDark ? "#1e293b" : "#e2e8f0";
+    const isDark = theme !== "light";
+    const bgColor =
+      theme === "amoled" ? "#000000" : isDark ? "#0B0E11" : "#ffffff";
+    const textColor = isDark ? "#848E9C" : "#64748b";
+    const gridColor = isDark ? "rgba(37, 43, 53, 0.55)" : "rgba(15, 23, 42, 0.06)";
+    const borderColor = isDark ? "#252B35" : "#e2e8f0";
 
     const chart = createChart(container, {
       width: container.clientWidth || 640,
@@ -442,8 +443,8 @@ export function PriceChart({
       | ISeriesApi<"Line">
       | ISeriesApi<"Area">;
 
-    const bullColor = isDark ? "#10b981" : "#059669";
-    const bearColor = isDark ? "#f43f5e" : "#e11d48";
+    const bullColor = isDark ? "#0ECB81" : "#059669";
+    const bearColor = isDark ? "#F6465D" : "#e11d48";
 
     if (chartType === "line") {
       const s = chart.addLineSeries({
