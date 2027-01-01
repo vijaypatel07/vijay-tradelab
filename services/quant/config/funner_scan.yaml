@@ -1,4 +1,5 @@
-# Funner Scan — Multi-Layer Stock Screening Funnel Thresholds
+# Funnel Scan — Multi-Layer Stock Screening Funnel Thresholds
+default_universe: nifty500
 universe_min_turnover_cr: 5
 rvol_thresholds:
   high: 2.0

@@ -24,6 +24,15 @@ type SortKey = "symbol" | "price" | "ret_20d_pct" | "adx" | "rsi" | "rvol" | "sc
 
 const MAX_RESULTS_CAP = 200;
 
+const UNIVERSE_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: "nifty500", label: "Nifty 500" },
+  { id: "total_market_750", label: "Nifty Total Market (750)" },
+  { id: "smallcap_250", label: "Nifty Smallcap 250" },
+  { id: "smallcap_500", label: "Nifty Smallcap 500" },
+  { id: "microcap_250", label: "Nifty Microcap 250" },
+  { id: "all_nse_eq", label: "All NSE Equity (EQ)" },
+];
+
 interface DropdownDef {
   key: string;
   label: string;
@@ -132,7 +141,8 @@ const POSITIONAL_PRESET: Record<string, Record<string, string[]>> = (() => {
   return base;
 })();
 
-export default function FunnerScanPage() {
+export default function FunnelScanPage() {
+  const [universe, setUniverse] = useState<string>("nifty500");
   const [filters, setFilters] = useState<Record<string, Record<string, string[]>>>(() =>
     buildAnyFilters()
   );
@@ -163,6 +173,7 @@ export default function FunnerScanPage() {
     try {
       const res = await quantApi.runFunnerScan({
         mode,
+        universe,
         filters: overrideFilters ?? filters,
         up_to_stage: stageNum,
         max_results: MAX_RESULTS_CAP,
@@ -170,7 +181,7 @@ export default function FunnerScanPage() {
       setResult(res);
       setActiveStage(stageNum);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Funner Scan failed.");
+      setError(err instanceof Error ? err.message : "Funnel Scan failed.");
     } finally {
       setRunningStage(null);
     }
@@ -215,15 +226,15 @@ export default function FunnerScanPage() {
           <div className="flex items-center gap-2">
             <Filter className="h-4 w-4 text-brand" />
             <h1 className="text-base font-extrabold text-ink-primary">
-              Funner Scan
+              Funnel Scan
             </h1>
             <span className="rounded border border-brand/35 bg-brand/10 px-2 py-0.5 font-mono text-[10px] font-bold text-brand">
               TOP {MAX_RESULTS_CAP} CAP / STAGE
             </span>
             <HelpTipTrigger
-              title="Funner Scan — Visual 5-Stage Pipeline"
+              title="Funnel Scan — Visual 5-Stage Pipeline"
               body="Run Stage 1 through Stage 5 step-by-step using the Run button under each stage card. Each stage displays at most the top 200 surviving stocks sorted by score. 'Any' skips a filter; 'All' explicitly accepts every option."
-              ariaLabel="About Funner Scan"
+              ariaLabel="About Funnel Scan"
             />
           </div>
           <p className="text-[11px] text-ink-muted">
@@ -232,6 +243,18 @@ export default function FunnerScanPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Universe"
+            value={universe}
+            onChange={(e) => setUniverse(e.target.value)}
+            className="input-terminal px-2.5 py-1.5 text-[11px] font-semibold"
+          >
+            {UNIVERSE_OPTIONS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.label}
+              </option>
+            ))}
+          </select>
           <div className="inline-flex rounded-md border border-subtle bg-elevated p-0.5 text-[11px] font-semibold">
             {(["strict", "weighted"] as const).map((m) => (
               <button

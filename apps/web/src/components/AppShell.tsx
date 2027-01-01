@@ -88,7 +88,7 @@ const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
   { id: "screens", href: "/screens", label: "Daily Screens", icon: LayoutGrid, section: "Screeners" },
   { id: "swing", href: "/sp1", label: "Scanner", icon: Sparkles, section: "Screeners" },
   { id: "positional", href: "/sp2", label: "Positional Signals", icon: ShieldCheck, section: "Screeners" },
-  { id: "funnerscan", href: "/funner-scan", label: "Funner Scan", icon: Filter, section: "Screeners" },
+  { id: "funnerscan", href: "/funner-scan", label: "Funnel Scan", icon: Filter, section: "Screeners" },
   { id: "backtest", href: "/backtest", label: "Backtest", icon: FlaskConical, section: "Screeners" },
 
   { id: "charts", href: "/chart", label: "Charts", icon: LineChart, section: "Research" },

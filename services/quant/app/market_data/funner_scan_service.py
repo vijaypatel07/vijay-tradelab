@@ -1,4 +1,4 @@
-"""Funner Scan — 5-Stage Multi-Layer Stock Screening Funnel (Strict & Weighted)."""
+"""Funnel Scan — 5-Stage Multi-Layer Stock Screening Funnel (Strict & Weighted)."""
 
 from __future__ import annotations
 
@@ -298,19 +298,36 @@ def _compute_stock_snapshot(
     }
 
 
+def _resolve_universe_symbols(universe: str) -> list[str]:
+    """Resolve symbol list using the shared sp1_screener universe loader."""
+    try:
+        from app.quant.sp1_screener import _load_universe_meta
+
+        meta = _load_universe_meta()
+        universes = meta.get("universes", {})
+        syms = universes.get(universe) or universes.get("nifty500") or []
+        if syms:
+            return list(syms)
+    except Exception as exc:
+        logger.debug("sp1 universe load fallback: %s", exc)
+    return list(FLOW_UNIVERSE_SYMBOLS)
+
+
 def run_funner_scan(
     *,
     market_service: Any,
     filters: dict[str, Any] | None = None,
     mode: Literal["strict", "weighted"] = "strict",
+    universe: str = "nifty500",
     up_to_stage: int = 5,
     max_results: int = 200,
 ) -> dict[str, Any]:
-    """Execute the 5-stage Funner Scan funnel up to `up_to_stage` (capped at top `max_results`)."""
+    """Execute the 5-stage Funnel Scan up to `up_to_stage` (capped at top `max_results`)."""
     cfg = load_funner_config()
     f = filters or {}
     target_stage = max(1, min(5, int(up_to_stage)))
     cap = max(1, min(200, int(max_results)))
+    universe_symbols = _resolve_universe_symbols(universe)
     end_d = date.today()
     start_d = end_d - timedelta(days=390)
 
@@ -366,7 +383,7 @@ def run_funner_scan(
                 "nifty_ret_20d_pct": round(nifty_ret_20d, 2),
             },
             "funnel_counts": {
-                "universe": len(FLOW_UNIVERSE_SYMBOLS),
+                "universe": len(universe_symbols),
                 "stage1": 0,
                 "stage2": 0,
                 "stage3": 0,
@@ -377,7 +394,7 @@ def run_funner_scan(
                 {
                     "stage": "Stage 1",
                     "filter": "Market Regime Gate",
-                    "removed": len(FLOW_UNIVERSE_SYMBOLS),
+                    "removed": len(universe_symbols),
                     "reason": f"Current regime '{regime}' did not match selected Stage 1 gate.",
                 }
             ],
@@ -392,7 +409,8 @@ def run_funner_scan(
     excluded_liquidity = 0
     min_turn = float(cfg.get("universe_min_turnover_cr", 5.0))
 
-    for sym in FLOW_UNIVERSE_SYMBOLS:
+    # Fetch universe snapshots (limit batch to max `cap` symbols so API stays responsive)
+    for sym in universe_symbols[:cap]:
         try:
             bars = market_service.get_historical_bars(
                 symbol=sym, exchange=Exchange.NSE, timeframe="1d", start_date=start_d, end_date=end_d, limit=260
@@ -527,6 +545,7 @@ def run_funner_scan(
     return {
         "status": "OK",
         "mode": mode,
+        "universe": universe,
         "up_to_stage": target_stage,
         "max_results": cap,
         "total_before_cap": total_before_cap,
@@ -539,7 +558,7 @@ def run_funner_scan(
             "nifty_ret_20d_pct": round(nifty_ret_20d, 2),
         },
         "funnel_counts": {
-            "universe": len(FLOW_UNIVERSE_SYMBOLS),
+            "universe": len(universe_symbols),
             "stage1": min(len(snapshots), cap),
             "stage2": min(len(stage2_pool), cap) if target_stage >= 2 else 0,
             "stage3": min(len(stage3_pool), cap) if target_stage >= 3 else 0,
