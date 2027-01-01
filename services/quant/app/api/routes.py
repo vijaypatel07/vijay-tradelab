@@ -420,7 +420,15 @@ def post_funner_scan_run(
     if mode not in ("strict", "weighted"):
         mode = "strict"
     filters = payload.get("filters") if isinstance(payload.get("filters"), dict) else {}
-    return run_funner_scan(market_service=market_service, filters=filters, mode=mode)
+    up_to_stage = payload.get("up_to_stage", 5)
+    max_results = payload.get("max_results", 200)
+    return run_funner_scan(
+        market_service=market_service,
+        filters=filters,
+        mode=mode,
+        up_to_stage=int(up_to_stage) if isinstance(up_to_stage, (int, float)) else 5,
+        max_results=int(max_results) if isinstance(max_results, (int, float)) else 200,
+    )
 
 
 @router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])

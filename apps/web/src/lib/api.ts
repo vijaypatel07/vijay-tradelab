@@ -659,9 +659,14 @@ export const quantApi = {
   runFunnerScan(payload: {
     mode: "strict" | "weighted";
     filters: Record<string, Record<string, string[]>>;
+    up_to_stage?: number;
+    max_results?: number;
   }): Promise<{
     status: "OK" | "GATE_BLOCKED";
     mode: "strict" | "weighted";
+    up_to_stage?: number;
+    max_results?: number;
+    total_before_cap?: number;
     as_of_date: string;
     stage1_status: {
       regime: string;

@@ -303,10 +303,14 @@ def run_funner_scan(
     market_service: Any,
     filters: dict[str, Any] | None = None,
     mode: Literal["strict", "weighted"] = "strict",
+    up_to_stage: int = 5,
+    max_results: int = 200,
 ) -> dict[str, Any]:
-    """Execute the 5-stage Funner Scan funnel with exact per-filter elimination counts."""
+    """Execute the 5-stage Funner Scan funnel up to `up_to_stage` (capped at top `max_results`)."""
     cfg = load_funner_config()
     f = filters or {}
+    target_stage = max(1, min(5, int(up_to_stage)))
+    cap = max(1, min(200, int(max_results)))
     end_d = date.today()
     start_d = end_d - timedelta(days=390)
 
@@ -505,11 +509,27 @@ def run_funner_scan(
         stage3_pool = stage2_pool
         stage4_pool = sorted(stage2_pool, key=lambda x: x["score"], reverse=True)
 
-    stage5_pool = sorted(stage4_pool, key=lambda x: x["score"], reverse=True)
+    if target_stage == 1:
+        active_pool = sorted(snapshots, key=lambda x: x["score"], reverse=True)
+    elif target_stage == 2:
+        active_pool = sorted(stage2_pool, key=lambda x: x["score"], reverse=True)
+    elif target_stage == 3:
+        active_pool = sorted(stage3_pool, key=lambda x: x["score"], reverse=True)
+    elif target_stage == 4:
+        active_pool = sorted(stage4_pool, key=lambda x: x["score"], reverse=True)
+    else:
+        active_pool = sorted(stage4_pool, key=lambda x: x["score"], reverse=True)
+
+    total_before_cap = len(active_pool)
+    capped_pool = active_pool[:cap]
+    stage5_pool = capped_pool
 
     return {
         "status": "OK",
         "mode": mode,
+        "up_to_stage": target_stage,
+        "max_results": cap,
+        "total_before_cap": total_before_cap,
         "as_of_date": end_d.isoformat(),
         "stage1_status": {
             "regime": regime,
@@ -520,11 +540,11 @@ def run_funner_scan(
         },
         "funnel_counts": {
             "universe": len(FLOW_UNIVERSE_SYMBOLS),
-            "stage1": len(snapshots),
-            "stage2": len(stage2_pool),
-            "stage3": len(stage3_pool),
-            "stage4": len(stage4_pool),
-            "stage5": len(stage5_pool),
+            "stage1": min(len(snapshots), cap),
+            "stage2": min(len(stage2_pool), cap) if target_stage >= 2 else 0,
+            "stage3": min(len(stage3_pool), cap) if target_stage >= 3 else 0,
+            "stage4": min(len(stage4_pool), cap) if target_stage >= 4 else 0,
+            "stage5": min(len(stage4_pool), cap) if target_stage >= 5 else 0,
         },
         "eliminations": eliminations,
         "sectors": sorted(qualifying_sectors, key=lambda x: x["rotation_score"], reverse=True),
