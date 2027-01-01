@@ -441,21 +441,6 @@ export function Sp1ScreenerPanel() {
               Scan <span className="font-semibold text-ink-secondary">{selectedUniverseLabel}</span> for S&amp;P1 BUY signals (Swing &amp; Positional). Click any stock to load its complete live info &amp; AI report.
             </p>
           </div>
-
-          <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px] font-semibold">
-            <Link
-              href={`/sp1${selectedSymbol ? `?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}` : ""}`}
-              className="rounded bg-brand px-2.5 py-1 text-white"
-            >
-              S&amp;P1
-            </Link>
-            <Link
-              href={`/sp2${selectedSymbol ? `?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}` : ""}`}
-              className="rounded px-2.5 py-1 text-ink-secondary hover:text-ink-primary"
-            >
-              S&amp;P2
-            </Link>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-subtle pt-3">
@@ -993,12 +978,6 @@ export function Sp1ScreenerPanel() {
                 >
                   <LineChart className="h-3.5 w-3.5" />
                   Open Chart
-                </Link>
-                <Link
-                  href={`/sp2?symbol=${encodeURIComponent(selectedSymbol)}&exchange=${selectedExchange}`}
-                  className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
-                >
-                  Check S&amp;P2
                 </Link>
                 <Link
                   href={`/tools/position-size?symbol=${encodeURIComponent(selectedSymbol)}${selectedHit ? `&entry=${selectedHit.entry_high}&stop=${selectedHit.stop_loss}` : ""}`}

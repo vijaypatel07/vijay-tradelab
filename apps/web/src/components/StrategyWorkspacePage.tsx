@@ -108,31 +108,6 @@ export function StrategyWorkspacePage({ variant }: StrategyWorkspacePageProps) {
               </button>
             </form>
 
-            <div className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px] font-semibold">
-              <Link
-                href={`/sp1?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}`}
-                className={cn(
-                  "rounded px-2.5 py-1 transition",
-                  isSp1
-                    ? "bg-brand text-white"
-                    : "text-ink-secondary hover:text-ink-primary"
-                )}
-              >
-                S&amp;P1
-              </Link>
-              <Link
-                href={`/sp2?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}`}
-                className={cn(
-                  "rounded px-2.5 py-1 transition",
-                  !isSp1
-                    ? "bg-brand text-white"
-                    : "text-ink-secondary hover:text-ink-primary"
-                )}
-              >
-                S&amp;P2
-              </Link>
-            </div>
-
             <Link
               href={`/chart?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&strategy=${variant}`}
               className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-2.5 py-1 text-xs font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
