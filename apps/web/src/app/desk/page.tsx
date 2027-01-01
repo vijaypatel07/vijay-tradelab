@@ -21,6 +21,7 @@ import {
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ExplainBadge } from "@/components/ExplainBadge";
 import { FreshnessBadge, OrderStatusBadge } from "@/components/FreshnessBadge";
+import { GlobalStockSearch } from "@/components/GlobalStockSearch";
 import {
   PriceChart,
   type HorizontalPriceLine,
@@ -1325,69 +1326,77 @@ function TradeDeskInner() {
       <section className="space-y-3">
         <ErrorBanner error={marketError} onRetry={loadMarketData} />
 
-        {/* Stock Header + Direct In-Chart BUY / SELL Trade Triggers */}
-        <div className="panel p-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h1 className="font-mono text-lg font-bold text-ink-primary">
-                  {selectedSymbol}
-                </h1>
-                <span className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                  {selectedExchange}
-                </span>
-                {quote?.sector && (
-                  <span className="rounded bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand">
-                    {quote.sector}
-                  </span>
-                )}
-                {quote && (
-                  <>
-                    <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={togglePinActiveSymbol}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition",
-                    isSymbolPinned
-                      ? "border-emerald-500/50 bg-emerald-500/15 text-bull"
-                      : "border-subtle bg-elevated text-ink-muted hover:border-brand/50 hover:text-brand"
-                  )}
-                >
-                  <Pin className="h-2.5 w-2.5" />
-                  {isSymbolPinned ? "Pinned" : "Pin"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleQuickAddToWatchlist()}
-                  className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
-                >
-                  <BookmarkPlus className="h-2.5 w-2.5" />
-                  Watchlist
-                </button>
+        {/* Stock Header: Searchable Ticker + Compact Ranges/Indicators + Price & BUY/SELL */}
+        <div className="panel p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <div className="w-48 shrink-0 sm:w-56">
+                <GlobalStockSearch
+                  variant="inline"
+                  placeholder={`${selectedSymbol} · Search stock…`}
+                  onSelectSymbol={(sym, ex) => {
+                    setSelectedSymbol(sym.toUpperCase());
+                    if (ex === "BSE" || ex === "NSE") setSelectedExchange(ex);
+                  }}
+                />
               </div>
-              <p className="mt-0.5 truncate text-xs text-ink-secondary">
-                {quote?.company_name ?? "Loading company metadata..."}
-              </p>
-              {watchlistSavedMsg && (
-                <p className="mt-1 text-[10px] font-medium text-bull">
-                  {watchlistSavedMsg}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-sm font-bold text-ink-primary">
+                    {selectedSymbol}
+                  </span>
+                  <span className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                    {selectedExchange}
+                  </span>
+                  {quote?.sector && (
+                    <span className="rounded bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand">
+                      {quote.sector}
+                    </span>
+                  )}
+                  {quote && (
+                    <FreshnessBadge tier={quote.freshness_tier} source={quote.source} />
+                  )}
+                  <button
+                    type="button"
+                    onClick={togglePinActiveSymbol}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition",
+                      isSymbolPinned
+                        ? "border-emerald-500/50 bg-emerald-500/15 text-bull"
+                        : "border-subtle bg-elevated text-ink-muted hover:border-brand/50 hover:text-brand"
+                    )}
+                  >
+                    <Pin className="h-2.5 w-2.5" />
+                    {isSymbolPinned ? "Pinned" : "Pin"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickAddToWatchlist()}
+                    className="inline-flex items-center gap-1 rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary hover:border-brand/50 hover:text-brand"
+                  >
+                    <BookmarkPlus className="h-2.5 w-2.5" />
+                    Watchlist
+                  </button>
+                </div>
+                <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                  {quote?.company_name ?? "Loading company metadata..."}
+                  {watchlistSavedMsg ? (
+                    <span className="ml-2 font-medium text-bull">{watchlistSavedMsg}</span>
+                  ) : null}
                 </p>
-              )}
+              </div>
             </div>
 
-            {/* Live Price + In-Chart Direct BUY / SELL Action Strip */}
-            <div className="flex flex-col items-end gap-2">
+            {/* Live Price + BUY / SELL Triggers (opens floating overlay drawer) */}
+            <div className="flex shrink-0 items-center gap-3">
               <div className="text-right">
-                <div className="num-mono text-xl font-bold text-ink-primary">
+                <div className="num-mono text-lg font-bold leading-tight text-ink-primary">
                   {quote ? formatINR(quote.last_price) : "—"}
                 </div>
                 {quote && (
                   <div
                     className={cn(
-                      "num-mono text-xs font-semibold",
+                      "num-mono text-[11px] font-semibold",
                       toNum(quote.change) >= 0 ? "text-bull" : "text-bear"
                     )}
                   >
@@ -1401,14 +1410,14 @@ function TradeDeskInner() {
                 <button
                   type="button"
                   onClick={() => openChartAction("BUY")}
-                  className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-400"
+                  className="rounded-md bg-[#00C087] px-3.5 py-1.5 text-xs font-bold text-[#0B0E11] shadow-sm transition hover:bg-[#00d495]"
                 >
                   BUY
                 </button>
                 <button
                   type="button"
                   onClick={() => openChartAction("SELL")}
-                  className="rounded-md bg-rose-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-400"
+                  className="rounded-md bg-[#F6465D] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#ff566c]"
                 >
                   SELL
                 </button>
@@ -1425,88 +1434,66 @@ function TradeDeskInner() {
             </div>
           </div>
 
-          {/* Intraday Day Range & 52-Week Range Meters */}
-          {quote && (
-            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-subtle pt-3 sm:grid-cols-2">
-              <div>
-                <div className="flex justify-between text-[10px] text-ink-muted num-mono">
-                  <span>Day L: {formatINR(dayLow)}</span>
-                  <span>Day H: {formatINR(dayHigh)}</span>
+          {/* Compact Combined Telemetry Strip: Day Range | 52W Range | Indicators | IST */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-subtle pt-2.5 text-[10.5px] num-mono">
+            {quote && (
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="w-44">
+                  <div className="flex justify-between text-[10px] text-ink-muted">
+                    <span>Day L: {formatINR(dayLow)}</span>
+                    <span>H: {formatINR(dayHigh)}</span>
+                  </div>
+                  <div className="relative mt-1 h-1 rounded-full bg-elevated">
+                    <div
+                      className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-brand"
+                      style={{ left: `${dayPctPos}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
-                  <div
-                    className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-brand"
-                    style={{ left: `${dayPctPos}%` }}
-                  />
+                <div className="w-44">
+                  <div className="flex justify-between text-[10px] text-ink-muted">
+                    <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
+                    <span>H: {w52High > 0 ? formatINR(w52High) : "—"}</span>
+                  </div>
+                  <div className="relative mt-1 h-1 rounded-full bg-elevated">
+                    <div
+                      className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-emerald-400"
+                      style={{ left: `${w52PctPos}%` }}
+                    />
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="flex justify-between text-[10px] text-ink-muted num-mono">
-                  <span>52W L: {w52Low > 0 ? formatINR(w52Low) : "—"}</span>
-                  <span>52W H: {w52High > 0 ? formatINR(w52High) : "—"}</span>
-                </div>
-                <div className="relative mt-1 h-1.5 rounded-full bg-elevated">
-                  <div
-                    className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas bg-emerald-400"
-                    style={{ left: `${w52PctPos}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Latest Technical Indicators & Active Position Strip */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2.5 text-[11px] num-mono">
-            {latestInd ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-elevated px-2 py-0.5 text-sky-700 dark:text-sky-400">
-                  E20: {latestInd.ema20 ? toNum(latestInd.ema20).toFixed(1) : "—"}
-                </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-warn">
-                  E50: {latestInd.ema50 ? toNum(latestInd.ema50).toFixed(1) : "—"}
-                </span>
-                <span className="inline-flex items-center rounded bg-elevated px-2 py-0.5 text-ink-primary">
-                  RSI: {latestInd.rsi14 ? toNum(latestInd.rsi14).toFixed(1) : "—"}
-                  <ExplainBadge topic="rsi" />
-                </span>
-                <span className="rounded bg-elevated px-2 py-0.5 text-ink-secondary">
-                  MACD: {latestInd.macd ? toNum(latestInd.macd).toFixed(2) : "—"}
-                </span>
-              </div>
-            ) : (
-              <span className="text-ink-muted">Indicators syncing...</span>
             )}
-            <span className="text-[10px] text-ink-muted">
-              IST: {formatDateTimeIST(quote?.quote_ts)}
-            </span>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {latestInd ? (
+                <>
+                  <span className="rounded bg-elevated px-1.5 py-0.5 text-sky-700 dark:text-sky-400">
+                    E20: {latestInd.ema20 ? toNum(latestInd.ema20).toFixed(1) : "—"}
+                  </span>
+                  <span className="rounded bg-elevated px-1.5 py-0.5 text-warn">
+                    E50: {latestInd.ema50 ? toNum(latestInd.ema50).toFixed(1) : "—"}
+                  </span>
+                  <span className="inline-flex items-center rounded bg-elevated px-1.5 py-0.5 text-ink-primary">
+                    RSI: {latestInd.rsi14 ? toNum(latestInd.rsi14).toFixed(1) : "—"}
+                    <ExplainBadge topic="rsi" />
+                  </span>
+                  <span className="rounded bg-elevated px-1.5 py-0.5 text-ink-secondary">
+                    MACD: {latestInd.macd ? toNum(latestInd.macd).toFixed(2) : "—"}
+                  </span>
+                </>
+              ) : (
+                <span className="text-ink-muted">Indicators syncing...</span>
+              )}
+              <span className="ml-1 text-[10px] text-ink-muted">
+                IST: {formatDateTimeIST(quote?.quote_ts)}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Full-Control Chart Panel with Floating Overlay BUY/SELL Rail & Drawer */}
+        {/* Full-Control Chart Panel with Floating Overlay Drawer (no in-chart BUY/SELL buttons) */}
         <div className="panel relative overflow-hidden p-3 space-y-2.5 border-[#252B35] bg-[#151A21]">
-          {/* Compact vertical BUY / SELL toggle floating on the right edge */}
-          {!mobileOrderDrawerOpen && (
-            <div
-              className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2"
-              aria-label="Quick Buy and Sell controls"
-            >
-              <button
-                type="button"
-                onClick={() => openChartAction("BUY")}
-                className="flex h-14 w-12 flex-col items-center justify-center rounded-lg border border-[#00C087]/50 bg-[#00C087] text-[11px] font-extrabold tracking-wide text-[#0B0E11] shadow-lg transition hover:scale-105 hover:bg-[#00d495]"
-              >
-                BUY
-              </button>
-              <button
-                type="button"
-                onClick={() => openChartAction("SELL")}
-                className="flex h-14 w-12 flex-col items-center justify-center rounded-lg border border-[#F6465D]/50 bg-[#F6465D] text-[11px] font-extrabold tracking-wide text-white shadow-lg transition hover:scale-105 hover:bg-[#ff566c]"
-              >
-                SELL
-              </button>
-            </div>
-          )}
-
           {/* Click-outside backdrop inside chart container (does NOT resize chart) */}
           {mobileOrderDrawerOpen && (
             <div
