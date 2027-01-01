@@ -720,7 +720,7 @@ export const quantApi = {
   }> {
     return apiFetch("/api/v1/funner-scan/run", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: payload,
       timeoutMs: 60000,
     });
   },

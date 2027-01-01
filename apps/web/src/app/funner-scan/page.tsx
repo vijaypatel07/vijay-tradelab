@@ -298,7 +298,7 @@ export default function FunnerScanPage() {
 
       {/* Horizontal Visual Pipeline: Stage 1 → Stage 2 → Stage 3 → Stage 4 → Stage 5 */}
       <div className="overflow-x-auto pb-2">
-        <div className="grid min-w-[1160px] grid-cols-[1fr_24px_1fr_24px_1fr_24px_1fr_24px_1fr] items-stretch gap-1">
+        <div className="grid min-w-[980px] grid-cols-[1fr_18px_1fr_18px_1fr_18px_1fr_18px_1fr] items-stretch gap-1">
           {STAGE_DEFS.map((stage, idx) => {
             const isActive = activeStage === stage.num;
             const isDone = activeStage !== null && stage.num < activeStage;
