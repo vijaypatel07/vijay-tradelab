@@ -656,6 +656,70 @@ export const quantApi = {
     );
   },
 
+  runFunnerScan(payload: {
+    mode: "strict" | "weighted";
+    filters: Record<string, Record<string, string[]>>;
+  }): Promise<{
+    status: "OK" | "GATE_BLOCKED";
+    mode: "strict" | "weighted";
+    as_of_date: string;
+    stage1_status: {
+      regime: string;
+      vix_zone: string;
+      breadth: string;
+      action: string;
+      nifty_ret_20d_pct: number;
+    };
+    funnel_counts: {
+      universe: number;
+      stage1: number;
+      stage2: number;
+      stage3: number;
+      stage4: number;
+      stage5: number;
+    };
+    eliminations: Array<{
+      stage: string;
+      filter: string;
+      removed: number;
+      reason?: string;
+    }>;
+    sectors: Array<{
+      sector: string;
+      rotation_score: number;
+      quadrant: string;
+      rs_vs_nifty: string;
+      stock_count: number;
+    }>;
+    candidates: Array<{
+      symbol: string;
+      company_name: string;
+      sector: string;
+      price: number;
+      ret_20d_pct: number;
+      ema_alignment: string;
+      price_vs_ema: string;
+      ema_slope: string;
+      adx: number;
+      rsi: number;
+      rs_vs_nifty: string;
+      dist_52w_pct: number;
+      rvol: number;
+      vol_trend: string;
+      turnover_cr: number;
+      vol_dry_up: string;
+      delivery_trend: string;
+      score: number;
+      flags: string[];
+    }>;
+  }> {
+    return apiFetch("/api/v1/funner-scan/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60000,
+    });
+  },
+
   getQuotesBatch(
     symbols: string[],
     exchange: Exchange = "NSE"

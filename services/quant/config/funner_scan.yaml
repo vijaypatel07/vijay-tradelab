@@ -1,0 +1,28 @@
+# Funner Scan — Multi-Layer Stock Screening Funnel Thresholds
+universe_min_turnover_cr: 5
+rvol_thresholds:
+  high: 2.0
+  mid: 1.5
+adx_strong: 25
+adx_weak: 20
+rsi_bullish:
+  - 50
+  - 70
+delivery_percentile_window: 60
+consolidation_range_pct: 15
+consolidation_min_bars: 15
+pivot_bars: 5
+proximity_52w_thresholds:
+  - 5
+  - 15
+sector_score_thresholds:
+  strong_in: 65
+  in: 50
+  neutral: 35
+weights:
+  trend: 30
+  rs: 20
+  participation: 25
+  breakout: 15
+  momentum: 10
+default_mode: strict

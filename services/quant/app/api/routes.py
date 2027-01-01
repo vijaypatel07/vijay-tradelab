@@ -402,6 +402,27 @@ def get_market_delivery_scan(
     return svc.get_delivery_scan(timeframe=timeframe, limit=limit)
 
 
+@router.get("/funner-scan/config", tags=["Market Data"])
+def get_funner_scan_config() -> dict[str, Any]:
+    from app.market_data.funner_scan_service import load_funner_config
+
+    return load_funner_config()
+
+
+@router.post("/funner-scan/run", tags=["Market Data"])
+def post_funner_scan_run(
+    payload: dict[str, Any],
+    market_service: MarketDataService = Depends(get_market_service),
+) -> dict[str, Any]:
+    from app.market_data.funner_scan_service import run_funner_scan
+
+    mode = payload.get("mode", "strict")
+    if mode not in ("strict", "weighted"):
+        mode = "strict"
+    filters = payload.get("filters") if isinstance(payload.get("filters"), dict) else {}
+    return run_funner_scan(market_service=market_service, filters=filters, mode=mode)
+
+
 @router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])
 def get_market_quotes_batch(
     symbols: str = Query(..., min_length=1),

@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  Filter,
   FlaskConical,
   GitCompare,
   Globe2,
@@ -87,6 +88,7 @@ const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
   { id: "screens", href: "/screens", label: "Daily Screens", icon: LayoutGrid, section: "Screeners" },
   { id: "swing", href: "/sp1", label: "Scanner", icon: Sparkles, section: "Screeners" },
   { id: "positional", href: "/sp2", label: "Positional Signals", icon: ShieldCheck, section: "Screeners" },
+  { id: "funnerscan", href: "/funner-scan", label: "Funner Scan", icon: Filter, section: "Screeners" },
   { id: "backtest", href: "/backtest", label: "Backtest", icon: FlaskConical, section: "Screeners" },
 
   { id: "charts", href: "/chart", label: "Charts", icon: LineChart, section: "Research" },
@@ -102,7 +104,7 @@ const SIDEBAR_NAV: Array<NavItem & { section: SidebarSection }> = [
 ];
 
 const SIDEBAR_STORAGE_KEY = "vtl_sidebar_collapsed";
-const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v3";
+const SIDEBAR_ORDER_STORAGE_KEY = "vtl_sidebar_nav_order_v4";
 const SIDEBAR_SECTIONS_STORAGE_KEY = "vtl_sidebar_sections_collapsed_v1";
 
 function isActivePath(pathname: string, item: NavItem): boolean {
