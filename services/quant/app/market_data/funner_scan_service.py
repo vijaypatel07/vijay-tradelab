@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -15,6 +18,11 @@ from app.schemas.common import Exchange
 logger = logging.getLogger(__name__)
 
 _CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "funner_scan.yaml"
+
+# Module-level thread-safe snapshot cache: (universe, date, cap) -> (expires_at, data)
+_SNAPSHOT_CACHE_LOCK = threading.Lock()
+_SNAPSHOT_CACHE: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}
+_SNAPSHOT_CACHE_TTL_SEC = 1800.0  # 30 minutes
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "universe_min_turnover_cr": 5.0,
@@ -403,30 +411,74 @@ def run_funner_scan(
             "config": cfg,
         }
 
-    # Fetch universe snapshots
-    snapshots: list[dict[str, Any]] = []
-    excluded_history = 0
-    excluded_liquidity = 0
+    # Fetch or reuse cached universe snapshots (30-min TTL + parallel ThreadPoolExecutor)
+    cache_key = (universe, end_d.isoformat(), cap)
+    now_ts = time.monotonic()
+    cached_bundle: Optional[dict[str, Any]] = None
+    with _SNAPSHOT_CACHE_LOCK:
+        hit = _SNAPSHOT_CACHE.get(cache_key)
+        if hit and hit[0] > now_ts:
+            cached_bundle = hit[1]
+
+    if cached_bundle is not None:
+        snapshots = list(cached_bundle["snapshots"])
+        excluded_history = int(cached_bundle["excluded_history"])
+        excluded_liquidity = int(cached_bundle["excluded_liquidity"])
+        nifty_ret_20d = float(cached_bundle["nifty_ret_20d"])
+        regime = str(cached_bundle["regime"])
+        cache_hit = True
+    else:
+        snapshots = []
+        excluded_history = 0
+        excluded_liquidity = 0
+        min_turn = float(cfg.get("universe_min_turnover_cr", 5.0))
+        batch_syms = universe_symbols[:cap]
+
+        def _fetch_one(sym: str) -> tuple[str, Optional[dict[str, Any]]]:
+            try:
+                bars = market_service.get_historical_bars(
+                    symbol=sym,
+                    exchange=Exchange.NSE,
+                    timeframe="1d",
+                    start_date=start_d,
+                    end_date=end_d,
+                    limit=260,
+                )
+            except Exception:
+                return ("error", None)
+            snap = _compute_stock_snapshot(sym, bars, nifty_ret_20d, cfg)
+            if snap is None:
+                return ("history", None)
+            if snap["turnover_cr"] < min_turn:
+                return ("liquidity", None)
+            return ("ok", snap)
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            futures = [pool.submit(_fetch_one, sym) for sym in batch_syms]
+            for fut in as_completed(futures):
+                status_tag, snap = fut.result()
+                if status_tag == "ok" and snap is not None:
+                    snapshots.append(snap)
+                elif status_tag == "liquidity":
+                    excluded_liquidity += 1
+                else:
+                    excluded_history += 1
+
+        if snapshots:
+            with _SNAPSHOT_CACHE_LOCK:
+                _SNAPSHOT_CACHE[cache_key] = (
+                    now_ts + _SNAPSHOT_CACHE_TTL_SEC,
+                    {
+                        "snapshots": snapshots,
+                        "excluded_history": excluded_history,
+                        "excluded_liquidity": excluded_liquidity,
+                        "nifty_ret_20d": nifty_ret_20d,
+                        "regime": regime,
+                    },
+                )
+        cache_hit = False
+
     min_turn = float(cfg.get("universe_min_turnover_cr", 5.0))
-
-    # Fetch universe snapshots (limit batch to max `cap` symbols so API stays responsive)
-    for sym in universe_symbols[:cap]:
-        try:
-            bars = market_service.get_historical_bars(
-                symbol=sym, exchange=Exchange.NSE, timeframe="1d", start_date=start_d, end_date=end_d, limit=260
-            )
-        except Exception:
-            excluded_history += 1
-            continue
-        snap = _compute_stock_snapshot(sym, bars, nifty_ret_20d, cfg)
-        if snap is None:
-            excluded_history += 1
-            continue
-        if snap["turnover_cr"] < min_turn:
-            excluded_liquidity += 1
-            continue
-        snapshots.append(snap)
-
     if excluded_history > 0:
         eliminations.append({"stage": "Universe", "filter": "<100 bars / unavailable", "removed": excluded_history})
     if excluded_liquidity > 0:
@@ -546,6 +598,7 @@ def run_funner_scan(
         "status": "OK",
         "mode": mode,
         "universe": universe,
+        "cache_hit": cache_hit,
         "up_to_stage": target_stage,
         "max_results": cap,
         "total_before_cap": total_before_cap,

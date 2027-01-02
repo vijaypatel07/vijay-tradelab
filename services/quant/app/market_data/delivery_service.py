@@ -7,6 +7,7 @@ import io
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal, Optional
@@ -29,6 +30,11 @@ _NSE_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://www.nseindia.com/",
 }
+
+# Module-level shared cache so every HTTP request reuses fetched Bhavcopy data
+_DELIVERY_CACHE_LOCK = threading.Lock()
+_DELIVERY_CACHE: dict[tuple[DeliveryTimeframe, int], tuple[float, dict[str, Any]]] = {}
+_DELIVERY_CACHE_TTL_SEC = 1800.0  # 30 minutes
 
 
 @dataclass(frozen=True)
@@ -216,18 +222,16 @@ class DeliveryScannerService:
 
     def __init__(self, database_url: str = "") -> None:
         self._database_url = (database_url or "").strip()
-        self._lock = threading.Lock()
-        self._cache: dict[DeliveryTimeframe, tuple[float, dict[str, Any]]] = {}
-        self._ttl_seconds = 1800.0  # 30 minutes
 
     def get_delivery_scan(
         self,
         timeframe: DeliveryTimeframe = "daily",
         limit: int = 120,
     ) -> dict[str, Any]:
+        cache_key = (timeframe, limit)
         now = time.monotonic()
-        with self._lock:
-            cached = self._cache.get(timeframe)
+        with _DELIVERY_CACHE_LOCK:
+            cached = _DELIVERY_CACHE.get(cache_key)
             if cached and cached[0] > now:
                 return cached[1]
 
@@ -238,8 +242,11 @@ class DeliveryScannerService:
             source = "NSE_BHAVCOPY_LIVE"
 
         payload = aggregate_delivery_rows(rows, timeframe, limit=limit, source=source)
-        with self._lock:
-            self._cache[timeframe] = (now + (self._ttl_seconds if rows else 300.0), payload)
+        with _DELIVERY_CACHE_LOCK:
+            _DELIVERY_CACHE[cache_key] = (
+                now + (_DELIVERY_CACHE_TTL_SEC if rows else 300.0),
+                payload,
+            )
         return payload
 
     def _load_from_db(self) -> list[BhavDeliveryRow]:
@@ -294,28 +301,39 @@ class DeliveryScannerService:
         max_sessions: int = 20,
         max_calendar_days: int = 34,
     ) -> list[BhavDeliveryRow]:
-        collected: list[BhavDeliveryRow] = []
-        sessions_found = 0
         today = date.today()
-        try:
-            with httpx.Client(headers=_NSE_HEADERS, timeout=10.0, follow_redirects=True) as client:
-                for offset in range(max_calendar_days):
-                    if sessions_found >= max_sessions:
-                        break
-                    d = today - timedelta(days=offset)
-                    if d.weekday() >= 5:  # skip Sat/Sun
-                        continue
-                    url = _NSE_BHAV_URL.format(ddmmyyyy=d.strftime("%d%m%Y"))
-                    try:
-                        resp = client.get(url)
-                        if resp.status_code != 200 or not resp.text or "TTL_TRD_QNTY" not in resp.text[:400]:
-                            continue
-                        day_rows = _parse_bhav_csv(resp.text, d)
-                        if day_rows:
-                            collected.extend(day_rows)
-                            sessions_found += 1
-                    except Exception:
-                        continue
-        except Exception as exc:
-            logger.debug("NSE Bhavcopy live fetch failed: %s", exc)
+        candidate_dates = [
+            today - timedelta(days=offset)
+            for offset in range(max_calendar_days)
+            if (today - timedelta(days=offset)).weekday() < 5
+        ]
+
+        def _fetch_day(d: date) -> tuple[date, list[BhavDeliveryRow]]:
+            url = _NSE_BHAV_URL.format(ddmmyyyy=d.strftime("%d%m%Y"))
+            try:
+                with httpx.Client(
+                    headers=_NSE_HEADERS, timeout=8.0, follow_redirects=True
+                ) as client:
+                    resp = client.get(url)
+                    if (
+                        resp.status_code == 200
+                        and resp.text
+                        and "TTL_TRD_QNTY" in resp.text[:400]
+                    ):
+                        return (d, _parse_bhav_csv(resp.text, d))
+            except Exception:
+                pass
+            return (d, [])
+
+        by_date: dict[date, list[BhavDeliveryRow]] = {}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [pool.submit(_fetch_day, d) for d in candidate_dates]
+            for fut in as_completed(futures):
+                d, day_rows = fut.result()
+                if day_rows:
+                    by_date[d] = day_rows
+
+        collected: list[BhavDeliveryRow] = []
+        for d in sorted(by_date.keys(), reverse=True)[:max_sessions]:
+            collected.extend(by_date[d])
         return collected

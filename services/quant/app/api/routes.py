@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal, Optional
@@ -425,7 +427,7 @@ def post_funner_scan_run(
         universe = "nifty500"
     up_to_stage = payload.get("up_to_stage", 5)
     max_results = payload.get("max_results", 200)
-    return run_funner_scan(
+    result = run_funner_scan(
         market_service=market_service,
         filters=filters,
         mode=mode,
@@ -433,6 +435,7 @@ def post_funner_scan_run(
         up_to_stage=int(up_to_stage) if isinstance(up_to_stage, (int, float)) else 5,
         max_results=int(max_results) if isinstance(max_results, (int, float)) else 200,
     )
+    return result
 
 
 @router.get("/market/quotes", response_model=list[QuoteSnapshot], tags=["Market Data"])
@@ -1251,6 +1254,11 @@ def analyze_stock_with_ai(
     return analyst.analyze(req)
 
 
+_SP1_CACHE_LOCK = threading.Lock()
+_SP1_CACHE: dict[tuple[Any, ...], tuple[float, Sp1ScreenerResponse]] = {}
+_SP1_CACHE_TTL_SEC = 1800.0  # 30 minutes
+
+
 @router.post(
     "/ai/sp1-screener",
     response_model=Sp1ScreenerResponse,
@@ -1317,8 +1325,26 @@ def sp1_screener(
         except Exception:  # noqa: BLE001
             pass
 
+    sp1_key = (
+        req.mode,
+        req.universe,
+        req.min_score,
+        req.limit,
+        req.min_turnover_cr,
+        req.min_price,
+        req.exclude_circuit_locked,
+        req.offset,
+        req.batch_size,
+    )
+    now_sp1 = time.monotonic()
+    with _SP1_CACHE_LOCK:
+        sp1_hit = _SP1_CACHE.get(sp1_key)
+        if sp1_hit and sp1_hit[0] > now_sp1:
+            response.headers["X-VTL-Cache"] = "MEMORY_CACHE"
+            return sp1_hit[1]
+
     response.headers["X-VTL-Cache"] = "LIVE_SCAN"
-    return run_sp1_screener(
+    result = run_sp1_screener(
         mode=req.mode,
         universe=req.universe,
         min_score=req.min_score,
@@ -1329,6 +1355,9 @@ def sp1_screener(
         offset=req.offset,
         batch_size=req.batch_size,
     )
+    with _SP1_CACHE_LOCK:
+        _SP1_CACHE[sp1_key] = (now_sp1 + _SP1_CACHE_TTL_SEC, result)
+    return result
 
 
 # ------------------------------------------------------------------
