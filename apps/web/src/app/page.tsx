@@ -13,6 +13,7 @@ import {
 import { CompactGlobalIndicesCard } from "@/components/CompactGlobalIndicesCard";
 import { CompactTopMoversCard } from "@/components/CompactTopMoversCard";
 import { DashboardHighlights } from "@/components/DashboardHighlights";
+import { FollowTheMoney } from "@/components/FollowTheMoney";
 import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGauge";
 import { MiniSparkline } from "@/components/MiniSparkline";
 import { MoneyFlowAndMovers } from "@/components/MoneyFlowAndMovers";
@@ -397,6 +398,24 @@ export default function HomePage() {
           <MorningBriefCard compact />
         </section>
 
+        {/* Follow the money. (NSE orb + Sankey flow graph) */}
+        <FollowTheMoney
+          indices={indices}
+          movers={movers}
+          hits={scan?.items ?? []}
+          asOfSession={asOfSession}
+          loading={loadingOverview || loadingScan}
+          flowData={flowData}
+          flowLoading={flowLoading}
+          timeframe={flowTimeframe}
+          onTimeframeChange={setFlowTimeframe}
+          onRetry={() => {
+            void loadOverview();
+            void loadScan();
+          }}
+          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
+        />
+
         {/* Market Flow: Combined data visualization */}
         <MoneyFlowAndMovers
           movers={movers}
@@ -405,6 +424,11 @@ export default function HomePage() {
           loading={loadingOverview || loadingScan}
           flowData={flowData}
           flowLoading={flowLoading}
+          timeframe={flowTimeframe}
+          onRetry={() => {
+            void loadOverview();
+            void loadScan();
+          }}
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 
