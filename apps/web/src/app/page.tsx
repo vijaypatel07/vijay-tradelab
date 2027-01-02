@@ -398,6 +398,22 @@ export default function HomePage() {
           <MorningBriefCard compact />
         </section>
 
+        {/* Market Flow: Combined data visualization */}
+        <MoneyFlowAndMovers
+          movers={movers}
+          hits={scan?.items ?? []}
+          asOfSession={asOfSession}
+          loading={loadingOverview || loadingScan}
+          flowData={flowData}
+          flowLoading={flowLoading}
+          timeframe={flowTimeframe}
+          onRetry={() => {
+            void loadOverview();
+            void loadScan();
+          }}
+          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
+        />
+
         {/* Follow the money. (NSE orb + Sankey flow graph) */}
         <FollowTheMoney
           indices={indices}
@@ -409,22 +425,6 @@ export default function HomePage() {
           flowLoading={flowLoading}
           timeframe={flowTimeframe}
           onTimeframeChange={setFlowTimeframe}
-          onRetry={() => {
-            void loadOverview();
-            void loadScan();
-          }}
-          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
-        />
-
-        {/* Market Flow: Combined data visualization */}
-        <MoneyFlowAndMovers
-          movers={movers}
-          hits={scan?.items ?? []}
-          asOfSession={asOfSession}
-          loading={loadingOverview || loadingScan}
-          flowData={flowData}
-          flowLoading={flowLoading}
-          timeframe={flowTimeframe}
           onRetry={() => {
             void loadOverview();
             void loadScan();
