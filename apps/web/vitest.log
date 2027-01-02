@@ -1,0 +1,20 @@
+The CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mC:/Users/vijay/Desktop/nse_cloud_trade/apps/web[39m
+
+ [32m✓[39m tests/workspace_prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m tests/popover_position.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/lib/__tests__/format.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 66[2mms[22m[39m
+ [32m✓[39m tests/stock_analysis.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 67[2mms[22m[39m
+ [32m✓[39m tests/order_validation.test.ts [2m([22m[2m12 tests[22m[2m)[22m[90m 75[2mms[22m[39m
+ [32m✓[39m tests/help_content.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 46[2mms[22m[39m
+ [32m✓[39m tests/api_base_url.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m tests/stock_ai_report.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 100[2mms[22m[39m
+ [32m✓[39m tests/help_tip.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 44[2mms[22m[39m
+ [32m✓[39m tests/stock_signal_card.test.tsx [2m([22m[2m13 tests[22m[2m)[22m[33m 1049[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m10 passed[39m[22m[90m (10)[39m
+[2m      Tests [22m [1m[32m57 passed[39m[22m[90m (57)[39m
+[2m   Start at [22m 21:23:35
+[2m   Duration [22m 14.95s[2m (transform 1.38s, setup 0ms, collect 16.60s, tests 1.48s, environment 4.84s, prepare 22.68s)[22m
+

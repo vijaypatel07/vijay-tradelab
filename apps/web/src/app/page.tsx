@@ -13,10 +13,7 @@ import {
 import { CompactGlobalIndicesCard } from "@/components/CompactGlobalIndicesCard";
 import { CompactTopMoversCard } from "@/components/CompactTopMoversCard";
 import { DashboardHighlights } from "@/components/DashboardHighlights";
-import { FiiDiiPanel } from "@/components/FiiDiiPanel";
-import { FollowTheMoney } from "@/components/FollowTheMoney";
 import { MarketMoodGauge, type MoodSubFactor } from "@/components/MarketMoodGauge";
-import { MarketStoriesCarousel } from "@/components/MarketStoriesCarousel";
 import { MiniSparkline } from "@/components/MiniSparkline";
 import { MoneyFlowAndMovers } from "@/components/MoneyFlowAndMovers";
 import { MorningBriefCard } from "@/components/MorningBriefCard";
@@ -216,15 +213,8 @@ export default function HomePage() {
         pct: sensex ? toNum(sensex.change_pct) : null,
         href: "/markets",
       },
-      {
-        label: "INDIA VIX",
-        seed: "INDIAVIX",
-        price: vix ? toNum(vix.last_price) : (vixFallback?.price ?? null),
-        pct: vix ? toNum(vix.change_pct) : (vixFallback?.change_pct ?? null),
-        href: "/my-market",
-      },
     ];
-  }, [overview?.indices, vixFallback]);
+  }, [overview?.indices]);
 
   const indices = useMemo(
     () => pickIndices(overview?.indices ?? []),
@@ -238,11 +228,11 @@ export default function HomePage() {
       gainers: [...withChange]
         .filter((m) => toNum(m.change_pct) > 0)
         .sort((a, b) => toNum(b.change_pct) - toNum(a.change_pct))
-        .slice(0, 5),
+        .slice(0, 3),
       losers: [...withChange]
         .filter((m) => toNum(m.change_pct) < 0)
         .sort((a, b) => toNum(a.change_pct) - toNum(b.change_pct))
-        .slice(0, 5),
+        .slice(0, 3),
     };
   }, [movers]);
 
@@ -286,9 +276,6 @@ export default function HomePage() {
 
   return (
     <div className="space-y-4">
-      {(loadingOverview || loadingScan) && (
-        <div className="vtl-progress-bar -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 lg:-mx-5 lg:-mt-5" />
-      )}
       {/* Row 1: Infinite stock & index ticker marquee directly under topbar */}
       <TickerMarquee
         indices={indices}
@@ -296,7 +283,7 @@ export default function HomePage() {
         onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
       />
 
-      {/* Row 2: Market Pulse Header & 4 Benchmark Index Cards */}
+      {/* Row 2: Market Pulse Header & 3 Benchmark Index Cards */}
       <section className="mx-auto max-w-[1480px] space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -330,11 +317,10 @@ export default function HomePage() {
               )}
             </div>
             <p className="mt-1 text-xs text-ink-secondary sm:text-[13px]">
-              Index trend, breadth, global markets and sector rotation in one view.
+              Index trend, breadth, and market sentiment in one view.
             </p>
             <p className="mt-0.5 text-[11px] text-ink-muted">
-              Data as of {sessionDate},{" "}
-              {marketStatus?.is_open ? "delayed session" : "market close"}
+              Data as of {sessionDate},{" "}{marketStatus?.is_open ? "delayed session" : "market close"}
             </p>
           </div>
 
@@ -355,8 +341,12 @@ export default function HomePage() {
             </Link>
           </div>
         </div>
+      </section>
 
-        <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Market Overview: 3 Index Cards + Morning Brief + Market Flow + Sectors */}
+      <section className="mx-auto max-w-[1480px] space-y-4">
+        {/* Index cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {pulseCards.map((card) => {
             const avail = card.price !== null && Number.isFinite(card.price);
             const pct = card.pct ?? 0;
@@ -401,36 +391,13 @@ export default function HomePage() {
             );
           })}
         </div>
-      </section>
 
-      {/* Morning Brief: Nifty regime, market health & screen counts */}
-      <section className="mx-auto max-w-[1480px]" aria-label="Morning Brief">
-        <MorningBriefCard compact />
-      </section>
+        {/* Morning Brief */}
+        <section className="mx-auto max-w-[1480px]" aria-label="Morning Brief">
+          <MorningBriefCard compact />
+        </section>
 
-      {/* Row 3: 3 Free Highlight Banner Cards */}
-      <div className="mx-auto max-w-[1480px] space-y-4">
-        <DashboardHighlights />
-
-        {/* Row 5: Full-Width Follow the money. (NSE orb + Sankey flow graph) */}
-        <FollowTheMoney
-          indices={indices}
-          movers={movers}
-          hits={scan?.items ?? []}
-          asOfSession={asOfSession}
-          loading={loadingOverview || loadingScan}
-          flowData={flowData}
-          flowLoading={flowLoading}
-          timeframe={flowTimeframe}
-          onTimeframeChange={setFlowTimeframe}
-          onRetry={() => {
-            void loadOverview();
-            void loadScan();
-          }}
-          onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
-        />
-
-        {/* Row 6: Money Flow (fan curves + spines) & Fastest Movers (pulsing bubbles) */}
+        {/* Market Flow: Combined data visualization */}
         <MoneyFlowAndMovers
           movers={movers}
           hits={scan?.items ?? []}
@@ -438,55 +405,19 @@ export default function HomePage() {
           loading={loadingOverview || loadingScan}
           flowData={flowData}
           flowLoading={flowLoading}
-          timeframe={flowTimeframe}
-          onRetry={() => {
-            void loadOverview();
-            void loadScan();
-          }}
           onSelectSymbol={(sym, ex, hit) => openStockDrawer(sym, ex, hit)}
         />
 
-        {/* Row 7: 3-Column Grid (FII/DII Flows | Top Gainers & Losers | Global Indices) */}
-        <section className="grid gap-4 lg:grid-cols-3" aria-label="Flows, Movers and Global Markets">
-          <FiiDiiPanel />
+        {/* Top Movers + Sectors */}
+        <section className="grid gap-4 lg:grid-cols-3" aria-label="Market Sentiment and Sectors">
           <CompactTopMoversCard
             gainers={gainers}
             losers={losers}
             loading={loadingOverview}
             onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
           />
-          <CompactGlobalIndicesCard />
-        </section>
-
-        {/* Row 8: 3-Column Grid (Fear & Greed Gauge | Sectors up | Sectors down) */}
-        <section className="grid gap-4 lg:grid-cols-3" aria-label="Market Sentiment and Sectors">
-          <MarketMoodGauge
-            score={mood.score}
-            label={mood.label}
-            loading={loadingOverview}
-            factors={mood.factors}
-          />
           <SectorsUpDown movers={movers} hits={scan?.items ?? []} />
         </section>
-
-        {/* Rule-based Market Stories carousel */}
-        <div className="vtl-enter" style={{ ["--d" as string]: 4 }}>
-          <MarketStoriesCarousel
-            moodScore={mood.score}
-            moodLabel={mood.label}
-            indices={indices}
-            movers={movers}
-            scan={scan}
-            onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
-          />
-        </div>
-
-        {/* Stock-only Sector Heatmap */}
-        <SectorHeatmap
-          hits={scan?.items ?? []}
-          movers={movers}
-          onSelectSymbol={(sym, ex) => openStockDrawer(sym, ex)}
-        />
 
         {/* Three steps */}
         <section>
@@ -497,32 +428,28 @@ export default function HomePage() {
             </h2>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            {[
-              {
-                step: "1",
-                title: "Find",
-                desc: "Run the S&P1 screener to rank Nifty 500 stocks by Technical + Stock Mood and filter for score ≥ 70. Each hit is tagged Swing, Positional or Both.",
-                href: "/sp1",
-                cta: "Run the screener",
-                icon: Sparkles,
-              },
-              {
-                step: "2",
-                title: "Plan & test",
-                desc: "Every signal includes an entry zone, stop-loss, two targets and reward-to-risk. Stress-test the idea in Backtesting with brokerage, STT and slippage included.",
-                href: "/backtest",
-                cta: "Open backtesting",
-                icon: FlaskConical,
-              },
-              {
-                step: "3",
-                title: "Practise",
-                desc: "Enter the setup on the Paper Trading Desk with virtual money, log your thesis in the Journal and review win rate and drawdown in Analytics.",
-                href: "/desk",
-                cta: "Open paper desk",
-                icon: CandlestickChart,
-              },
-            ].map((s) => (
+            {[{
+              step: "1",
+              title: "Find",
+              desc: "Run the S&P1 screener to rank Nifty 500 stocks by Technical + Stock Mood and filter for score ≥ 70. Each hit is tagged Swing, Positional or Both.",
+              href: "/sp1",
+              cta: "Run the screener",
+              icon: Sparkles,
+            }, {
+              step: "2",
+              title: "Plan & test",
+              desc: "Every signal includes an entry zone, stop-loss, two targets and reward-to-risk. Stress-test the idea in Backtesting with brokerage, STT and slippage included.",
+              href: "/backtest",
+              cta: "Open backtesting",
+              icon: FlaskConical,
+            }, {
+              step: "3",
+              title: "Practise",
+              desc: "Enter the setup on the Paper Trading Desk with virtual money, log your thesis in the Journal and review win rate and drawdown in Analytics.",
+              href: "/desk",
+              cta: "Open paper desk",
+              icon: CandlestickChart,
+            }].map((s) => (
               <div key={s.step} className="ph-card relative overflow-hidden">
                 <div className="absolute right-4 top-3 text-5xl font-extrabold text-elevated">
                   {s.step}
@@ -546,9 +473,9 @@ export default function HomePage() {
             ))}
           </div>
         </section>
-      </div>
+      </section>
 
-      {/* Right-side slide-over stock quick preview drawer */}
+      {/* Stock-only slide-over stock quick preview drawer */}
       <StockQuickDrawer
         stock={drawerStock}
         onClose={() => setDrawerStock(null)}

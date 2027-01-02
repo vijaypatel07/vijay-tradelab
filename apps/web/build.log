@@ -1,0 +1,58 @@
+
+> @vijay-tradelab/web@1.0.0 build
+> next build
+
+   ▲ Next.js 15.5.29
+   - Environments: .env.local
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 8.0s
+   Linting and checking validity of types ...
+
+./src/app/layout.tsx
+38:9  Warning: Custom fonts not added in `pages/_document.js` will only load for a single page. This is discouraged. See: https://nextjs.org/docs/messages/no-page-custom-font  @next/next/no-page-custom-font
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
+   Collecting page data ...
+   Generating static pages (0/27) ...
+   Generating static pages (6/27) 
+   Generating static pages (13/27) 
+   Generating static pages (20/27) 
+ ✓ Generating static pages (27/27)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    15.9 kB         243 kB
+├ ○ /_not-found                            997 B         104 kB
+├ ○ /analytics                           5.08 kB         271 kB
+├ ○ /apple-icon.png                          0 B            0 B
+├ ○ /backtest                            7.17 kB         273 kB
+├ ○ /chart                               7.12 kB         287 kB
+├ ○ /compare                              4.4 kB         191 kB
+├ ○ /desk                                  12 kB         278 kB
+├ ○ /history                             7.13 kB         199 kB
+├ ○ /holdings                              11 kB         202 kB
+├ ○ /icon.svg                                0 B            0 B
+├ ○ /journal                             11.8 kB         220 kB
+├ ○ /markets                             6.12 kB         206 kB
+├ ○ /my-market                           6.59 kB         226 kB
+├ ○ /portfolio                             169 B         103 kB
+├ ○ /scanner                             8.91 kB         217 kB
+├ ○ /screens                             7.12 kB         194 kB
+├ ○ /settings                            10.4 kB         202 kB
+├ ○ /sp1                                 9.24 kB         202 kB
+├ ○ /sp2                                 4.38 kB         205 kB
+├ ○ /strategy-lab                        4.46 kB         118 kB
+├ ○ /tools/position-size                 4.89 kB         118 kB
+├ ○ /treemap                             3.94 kB         194 kB
+├ ○ /verdict                             6.71 kB         194 kB
+└ ○ /watchlist                           6.44 kB         203 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/1255-b84741b894bb9354.js      46.6 kB
+  ├ chunks/4bd1b696-f785427dddbba9fb.js  54.2 kB
+  └ other shared chunks (total)             2 kB
+
+
+○  (Static)  prerendered as static content
+

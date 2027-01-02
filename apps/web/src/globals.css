@@ -1,0 +1,244 @@
+/*!
+  * Vijay TradeLab - Global Styles
+  * Core design system foundation
+  */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom properties for design system */
+:root {
+  /* Color Palette - Vijay TradeBrand */
+  --bg-canvas: #0a0e1a;
+  --bg-surface: #111827;
+  --bg-elevated: #1a2235;
+  --border-subtle: #2a344f;
+  --text-primary: #f0f4f8;
+  --text-secondary: #8b9cb5;
+  --text-muted: #5a6b84;
+  --accent-bull: #ff4757;
+  --accent-bear: #ffa3a3;
+  --accent-brand: #f5f9ff;
+  --accent-gold: #ffd93d;
+  --accent-navy: #1d3e7a;
+
+  /* Semantic */
+  --color-success: #28c840;
+  --color-warning: #f6e05e;
+  --color-error: #ff5630;
+
+  /* Gradients */
+  --gradient-primary: linear-gradient(135deg, var(--accent-navy) 0%, #0f1a3a 100%);
+  --gradient-secondary: linear-gradient(135deg, #1e3a5f 0%, #0d1626 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #0a0e1a;
+    --bg-surface: #111827;
+    --bg-elevated: #1a2235;
+    --border-subtle: #2a344f;
+    --text-primary: #f0f4f8;
+    --text-secondary: #8b9cb5;
+    --text-muted: #5a6b84;
+    --accent-bull: #ff4757;
+    --accent-bear: #ffa3a3;
+    --accent-brand: #f5f9ff;
+    --accent-gold: #ffd93d;
+    --accent-navy: #1d3e7a;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg-canvas: #f8f9fa;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f1f3f5;
+    --border-subtle: #e2e8f0;
+    --text-primary: #1e293b;
+    --text-secondary: #64748b;
+    --text-muted: #94a3b8;
+    --accent-bull: #ef4444;
+    --accent-bear: #f97316;
+    --accent-brand: #0f172a;
+    --accent-gold: #eab308;
+    --accent-navy: #1e40af;
+  }
+}
+
+/* Base element styles */
+html {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-feature-settings: "ss01" "ss02" "ss03";
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+/* Heading styles */
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Instrument Serif", serif;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+/* Link styles */
+a {
+  color: var(--accent-gold);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+a:hover {
+  color: var(--accent-brand);
+}
+
+/* Button styles */
+button {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-feature-settings: inherit;
+  border-radius: 6px;
+  transition: all 0.2s ease;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+/* Focus visible */
+.focus-visible\:outline:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+/* Card base style */
+.card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Skeleton */
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-surface) 25%, var(--bg-elevated) 50%, var(--bg-surface) 75%);
+  background-size: 200% 100%;
+  animation: skeleton 1.5s infinite;
+}
+
+@keyframes skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Reduced padding utility */
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+/* Reduced spacing for tight layouts */
+.gap-1 {
+  gap: 0.25rem;
+}
+
+.gap-2 {
+  gap: 0.5rem;
+}
+
+/* Text truncate */
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Input styles */
+input, select, textarea {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-primary);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+  border-color: var(--accent-gold);
+}
+
+/* Badge styles */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Status badge */
+.status-bull {
+  background: rgba(255, 71, 87, 0.15);
+  color: var(--accent-bull);
+}
+
+.status-bear {
+  background: rgba(255, 163, 163, 0.15);
+  color: var(--accent-bear);
+}
+
+.status-brand {
+  background: rgba(245, 249, 255, 0.2);
+  color: var(--accent-navy);
+}
+
+/* Responsive text */
+.text-sm {
+  font-size: 0.875rem;
+}
+
+.text-xs {
+  font-size: 0.75rem;
+}
+
+/* Reduced mobile padding */
+@media (max-width: 640px) {
+  .px-6 {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  
+  .py-6 {
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+}
